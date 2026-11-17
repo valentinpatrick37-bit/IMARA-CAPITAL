@@ -1,0 +1,19 @@
+{
+  "fred_api_key": "REGENERE-TA-CLE-FRED-ET-COLLE-LA-ICI",
+  "fred_dollar_series": "DTWEXBGS",
+  "poll_seconds": 900,
+  "rate_max_age_calendar_days": 5,
+  "dollar_max_age_calendar_days": 7,
+  "send_degraded_reports": false,
+  "display_timezone": "Europe/Lisbon",
+
+  "supabase_url": "https://XXXX.supabase.co",
+  "supabase_service_key": "CLE-SERVICE-ROLE (reste sur ce PC, jamais dans l'app ni sur GitHub)",
+  "supabase_user_id": "UUID de ton utilisateur (Supabase > Authentication > Users)",
+
+  "eu_calendar_countries": "EU,DE,FR,IT,ES",
+  "eurusd_symbols": ["EURUSD"],
+  "surprise_scoring_enabled": true,
+  "surprise_half_life_hours": 48,
+  "surprise_lookback_days": 7
+}
