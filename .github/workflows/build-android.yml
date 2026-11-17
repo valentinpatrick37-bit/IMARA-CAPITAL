@@ -44,12 +44,35 @@ jobs:
             --org com.imaracapital \
             --project-name imara_capital .
 
+      - name: Install Android SDK 36
+        run: |
+          sdkmanager "platforms;android-36"
+
+      - name: Configure Android compile SDK
+        run: |
+          FILE="android/app/build.gradle.kts"
+
+          if [ -f "$FILE" ]; then
+            sed -i \
+              's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' \
+              "$FILE"
+          else
+            FILE="android/app/build.gradle"
+            sed -i \
+              's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/' \
+              "$FILE"
+          fi
+
+          grep -n "compileSdk" "$FILE"
+
       - name: Configure Android app
         run: |
           M=android/app/src/main/AndroidManifest.xml
+
           grep -q 'android.permission.INTERNET' "$M" || \
             sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\
           <application#' "$M"
+
           sed -i 's#android:label="[^"]*"#android:label="IMARA Capital"#' "$M"
 
       - name: Install Flutter dependencies
