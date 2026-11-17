@@ -1,0 +1,61 @@
+import pytest
+from app.execution_policy import (
+    AccountState, OrderIntent, validate_order, size_volume_by_risk,
+    RISK_PER_TRADE_PCT, MAX_DAILY_LOSS_PCT, MAX_DRAWDOWN_PCT,
+    MAX_SIMULTANEOUS_POSITIONS, ALLOWED_SYMBOLS,
+)
+
+GOOD_STATE = AccountState(10000, 10000, 10000, 10000, 0)
+GOOD_ORDER = OrderIntent("XAUUSD", "BUY", 2000, 1990, 2020, 0.1, 50)
+
+def check(order=GOOD_ORDER, state=GOOD_STATE, **kw):
+    return validate_order(order, state, demo_account=True, execution_enabled=True, **kw)
+
+def test_configured_limits_are_exact():
+    assert RISK_PER_TRADE_PCT == 0.50
+    assert MAX_DAILY_LOSS_PCT == 2.00
+    assert MAX_DRAWDOWN_PCT == 4.00
+    assert MAX_SIMULTANEOUS_POSITIONS == 5
+    assert ALLOWED_SYMBOLS == {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+
+def test_valid_demo_order_passes_policy():
+    assert check() == []
+
+def test_live_account_is_rejected():
+    assert "demo_account_required" in validate_order(GOOD_ORDER, GOOD_STATE, demo_account=False, execution_enabled=True)
+
+def test_execution_off_and_kill_switch_fail_closed():
+    errs = validate_order(GOOD_ORDER, GOOD_STATE, demo_account=True, execution_enabled=False, kill_switch=True)
+    assert "execution_disabled" in errs and "kill_switch_active" in errs
+
+def test_symbol_allowlist_enforced():
+    order = OrderIntent("US30", "BUY", 2000, 1990, 2020, .1, 50)
+    assert "symbol_not_allowed" in check(order)
+
+def test_daily_loss_limit_enforced():
+    state = AccountState(10000, 9799, 10000, 10000, 0)
+    assert "daily_loss_limit_reached" in check(state=state)
+
+def test_drawdown_limit_enforced():
+    state = AccountState(10000, 9599, 10000, 10000, 0)
+    assert "max_drawdown_reached" in check(state=state)
+
+def test_max_positions_enforced():
+    state = AccountState(10000, 10000, 10000, 10000, 5)
+    assert "max_positions_reached" in check(state=state)
+
+def test_risk_per_trade_enforced():
+    order = OrderIntent("EURUSD", "BUY", 1.1, 1.09, 1.12, .1, 50.01)
+    assert "risk_per_trade_exceeded" in check(order)
+
+def test_invalid_sl_tp_rejected():
+    order = OrderIntent("GBPUSD", "BUY", 1.25, 1.26, 1.27, .1, 20)
+    assert "invalid_buy_sl_tp" in check(order)
+
+def test_volume_rounds_down_and_never_exceeds_risk():
+    v = size_volume_by_risk(10000, .5, 1000, .01, 100, .01)
+    assert v == pytest.approx(.05)
+    assert v * 1000 <= 50
+
+def test_volume_below_minimum_returns_zero():
+    assert size_volume_by_risk(100, .5, 10000, .01, 10, .01) == 0

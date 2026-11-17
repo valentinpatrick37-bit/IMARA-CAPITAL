@@ -1,0 +1,136 @@
+from fastapi import FastAPI, Depends, HTTPException
+from datetime import datetime, timezone
+from .db import db
+from .security import resolve_terminal
+from .schemas import SyncBatch, MacroObservation, ExecutionAck
+from .fonda import build_report
+
+app = FastAPI(title="IMARA Capital API", version="2.0.0")
+
+@app.get("/health")
+def health():
+    return {"status":"ok", "service":"imara-capital-api", "version":"2.0.0"}
+
+@app.post("/v1/tradesync/sync")
+def sync_trades(payload: SyncBatch, terminal=Depends(resolve_terminal)):
+    client = db()
+    owner = terminal["user_id"]
+    accounts = client.table("accounts").select("id").eq("user_id", owner).eq("mt5_login", payload.mt5_login).eq("mt5_server", payload.mt5_server).execute().data
+    if not accounts:
+        raise HTTPException(404, "MT5 account not registered. Create the account in IMARA first.")
+    account_id = accounts[0]["id"]
+    rows = []
+    seen_fingerprints = set()
+    for t in payload.trades:
+        if t.fingerprint in seen_fingerprints:
+            raise HTTPException(422, f"Duplicate fingerprint in batch: {t.fingerprint}")
+        seen_fingerprints.add(t.fingerprint)
+        rows.append({
+            "user_id":owner, "account_id":account_id, "fingerprint":t.fingerprint,
+            "source":"mt5", "position_id":t.position_id, "symbol":t.symbol, "side":t.side,
+            "volume":t.volume, "open_time":t.open_time.isoformat(),
+            "close_time":t.close_time.isoformat() if t.close_time else None,
+            "entry_price":t.entry_price, "exit_price":t.exit_price,
+            "initial_sl":t.initial_sl, "sl":t.sl, "tp":t.tp,
+            "commission":t.commission, "swap":t.swap, "profit":t.profit,
+            "risk_amount":t.risk_amount, "r_multiple":t.r_multiple, "strategy":t.strategy
+        })
+    if rows:
+        client.table("trades").upsert(rows, on_conflict="user_id,fingerprint").execute()
+    client.table("mt5_account_snapshots").insert({
+        "user_id":owner, "account_id":account_id, "balance":payload.balance,
+        "equity":payload.equity, "margin":payload.margin,
+        "free_margin":payload.free_margin, "currency":payload.currency
+    }).execute()
+    client.table("mt5_terminal_tokens").update({"last_seen_at":datetime.now(timezone.utc).isoformat()}).eq("id", terminal["id"]).execute()
+    return {"account_id":account_id, "received":len(rows), "upserted":len(rows),
+            "balance":payload.balance, "equity":payload.equity, "currency":payload.currency}
+
+@app.post("/v1/fonda/observations")
+def save_observation(payload: MacroObservation, terminal=Depends(resolve_terminal)):
+    db().table("fonda_observations").insert({
+        "user_id":terminal["user_id"], **payload.model_dump(mode="json")
+    }).execute()
+    return {"saved":True}
+
+@app.post("/v1/fonda/score")
+def score_fonda(body: dict):
+    pillars = body.get("pillars")
+    if not isinstance(pillars, dict):
+        raise HTTPException(400, "pillars object required")
+    try:
+        return build_report(pillars, str(body.get("notes","")))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+@app.post("/v1/fonda/publish")
+def publish_fonda(body: dict, terminal=Depends(resolve_terminal)):
+    report = build_report(body.get("pillars", {}), str(body.get("notes","")))
+    db().table("fonda_reports").upsert({
+        "user_id":terminal["user_id"], "report_date":report["report_date"],
+        "slot":body.get("slot","morning"), "slot_idx":int(body.get("slot_idx",0)),
+        "pillars":report["pillars"], "scores":report["scores"], "notes":report["notes"]
+    }, on_conflict="user_id,report_date,slot").execute()
+    return report
+
+
+@app.get("/v1/tradesync/execution-config")
+def execution_config(mt5_login: int, mt5_server: str, terminal=Depends(resolve_terminal)):
+    """Return owner-scoped execution policy to the exact registered MT5 account."""
+    client = db()
+    accounts = client.table("accounts").select("id,kind").eq("user_id", terminal["user_id"]).eq("mt5_login", mt5_login).eq("mt5_server", mt5_server).execute().data
+    if not accounts:
+        raise HTTPException(404, "MT5 account not registered")
+    row = client.table("app_settings").select("data").eq("user_id", terminal["user_id"]).maybe_single().execute().data or {}
+    data = row.get("data") or {}
+    policy = data.get("execution_policy") or {}
+    allowed = [s for s in policy.get("allowed_symbols", ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"])
+               if s in {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}]
+    risk = float(policy.get("risk_per_trade_pct", 0.50))
+    daily = float(policy.get("max_daily_loss_pct", 2.00))
+    drawdown = float(policy.get("max_drawdown_pct", 4.00))
+    positions = int(policy.get("max_simultaneous_positions", 5))
+    if not (0 < risk <= 2 and 0 < daily <= 10 and 0 < drawdown <= 20 and 1 <= positions <= 20) or not allowed:
+        raise HTTPException(422, "Invalid execution policy; execution config rejected")
+    return {"account_id": accounts[0]["id"], "account_kind": accounts[0].get("kind"),
+            "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
+            "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
+            "allowed_symbols_csv": ",".join(allowed),
+            "execution_enabled": bool(policy.get("execution_enabled", False)),
+            "kill_switch": bool(policy.get("kill_switch", True))}
+
+@app.get("/v1/tradesync/commands/next")
+def next_execution_command(mt5_login: int, mt5_server: str, terminal=Depends(resolve_terminal)):
+    """Atomically claim at most one unexpired command for this exact registered account."""
+    client = db()
+    rows = client.table("accounts").select("id,kind").eq("user_id", terminal["user_id"]).eq("mt5_login", mt5_login).eq("mt5_server", mt5_server).execute().data
+    if not rows:
+        raise HTTPException(404, "MT5 account not registered for this terminal owner")
+    account = rows[0]
+    approvals = client.table("mt5_execution_approvals").select("demo_tests_passed").eq("user_id", terminal["user_id"]).eq("account_id", account["id"]).execute().data
+    demo_approved = bool(account.get("kind") == "demo" and approvals and approvals[0].get("demo_tests_passed") is True)
+    if not demo_approved:
+        return {"command": None, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": False}
+    claimed = client.rpc("imara_claim_mt5_command", {"p_account_id": account["id"]}).execute().data or []
+    if not claimed:
+        return {"command": None, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": True}
+    command = claimed[0]
+    return {"command": command, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": True}
+
+@app.post("/v1/tradesync/commands/{command_id}/ack")
+def acknowledge_execution(command_id: str, payload: ExecutionAck,
+                          mt5_login: int, mt5_server: str,
+                          terminal=Depends(resolve_terminal)):
+    client = db()
+    accounts = client.table("accounts").select("id").eq("user_id", terminal["user_id"]).eq("mt5_login", mt5_login).eq("mt5_server", mt5_server).execute().data
+    if not accounts:
+        raise HTTPException(404, "MT5 account not registered")
+    account_id = accounts[0]["id"]
+    result = client.table("mt5_commands").update({
+        "status": payload.status, "result": payload.result,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "terminal_result_at": datetime.now(timezone.utc).isoformat()
+    }).eq("id", command_id).eq("user_id", terminal["user_id"]).eq("account_id", account_id).eq("status", "claimed").execute()
+    if not result.data:
+        raise HTTPException(409, "Command not found, not claimed, or already acknowledged")
+    return {"acknowledged": True, "command_id": command_id, "status": payload.status}

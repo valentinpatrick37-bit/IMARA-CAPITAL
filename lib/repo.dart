@@ -1,0 +1,159 @@
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+typedef Rows = List<Map<String, dynamic>>;
+
+/// Incrémenté après chaque écriture : les onglets se rechargent.
+final ValueNotifier<int> refreshTick = ValueNotifier<int>(0);
+void bump() => refreshTick.value++;
+
+/// Compte sélectionné (null = tous).
+final ValueNotifier<String?> selectedAccountId = ValueNotifier<String?>(null);
+
+class Repo {
+  static SupabaseClient get sb => Supabase.instance.client;
+  static String get uid => sb.auth.currentUser!.id;
+
+  // ---------- Comptes ----------
+  static Future<Rows> accounts() async {
+    final r = await sb.from('accounts').select().order('created_at');
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<void> addAccount({
+    required String name,
+    required String kind,
+    required String currency,
+    String? broker,
+    int? mt5Login,
+    String? mt5Server,
+  }) async {
+    await sb.from('accounts').insert({
+      'user_id': uid,
+      'name': name,
+      'kind': kind,
+      'currency': currency,
+      'broker': broker,
+      if (mt5Login != null) 'mt5_login': mt5Login,
+      if (mt5Server != null && mt5Server.trim().isNotEmpty) 'mt5_server': mt5Server.trim(),
+    });
+  }
+
+  // ---------- Trades réels ----------
+  static Future<Rows> trades() async {
+    final r = await sb.from('trades').select().order('close_time', ascending: false).limit(2000);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<Rows> similarTrades(String symbol, String side, DateTime openUtc) async {
+    final u = openUtc.toUtc();
+    final a = u.subtract(const Duration(minutes: 10)).toIso8601String();
+    final b = u.add(const Duration(minutes: 10)).toIso8601String();
+    final r = await sb
+        .from('trades')
+        .select('id')
+        .eq('symbol', symbol)
+        .eq('side', side)
+        .gte('open_time', a)
+        .lte('open_time', b);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<void> insertTrade(Map<String, dynamic> row) async {
+    await sb.from('trades').insert({...row, 'user_id': uid});
+  }
+
+  // ---------- Signaux Pine ----------
+  static Future<Rows> signals() async {
+    final r = await sb
+        .from('signals')
+        .select('id,fingerprint,strategy,time_utc,side,entry,sl,tp,rr,result,r,session,quality_score,fonda_score')
+        .order('time_utc', ascending: false)
+        .limit(1000);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<Map<String, Map<String, dynamic>>> existingSignals(List<String> fps) async {
+    final out = <String, Map<String, dynamic>>{};
+    for (var i = 0; i < fps.length; i += 60) {
+      final chunk = fps.sublist(i, math.min(i + 60, fps.length));
+      final r = await sb.from('signals').select('fingerprint,result,r').inFilter('fingerprint', chunk);
+      for (final m in r) {
+        out[m['fingerprint'] as String] = Map<String, dynamic>.from(m);
+      }
+    }
+    return out;
+  }
+
+  static Future<void> upsertSignals(Rows rows) async {
+    for (var i = 0; i < rows.length; i += 100) {
+      final chunk = rows.sublist(i, math.min(i + 100, rows.length));
+      final withUser = chunk.map((r) => {...r, 'user_id': uid}).toList();
+      await sb.from('signals').upsert(withUser, onConflict: 'user_id,fingerprint');
+    }
+  }
+
+  // ---------- Fonda ----------
+  static Future<Rows> fondaReports({int limit = 30}) async {
+    final r = await sb
+        .from('fonda_reports')
+        .select()
+        .order('report_date', ascending: false)
+        .order('slot_idx', ascending: false)
+        .limit(limit);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<void> saveFonda({
+    required String day,
+    required String slot,
+    required int slotIdx,
+    required Map<String, dynamic> pillars,
+    required Map<String, dynamic> scores,
+    required String notes,
+  }) async {
+    await sb.from('fonda_reports').upsert({
+      'user_id': uid,
+      'report_date': day,
+      'slot': slot,
+      'slot_idx': slotIdx,
+      'pillars': pillars,
+      'scores': scores,
+      'notes': notes,
+    }, onConflict: 'user_id,report_date,slot');
+  }
+
+  // ---------- Réglages ----------
+  static Future<Map<String, dynamic>> settings() async {
+    final r = await sb.from('app_settings').select().eq('user_id', uid).maybeSingle();
+    final raw = r?['data'];
+    final data = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    return <String, dynamic>{'gate_enabled': true, 'gate_threshold': 30, ...data};
+  }
+
+  static Future<void> saveSettings(Map<String, dynamic> data) async {
+    await sb.from('app_settings').upsert({'user_id': uid, 'data': data}, onConflict: 'user_id');
+  }
+
+  // ---------- Calendrier économique ----------
+  static Future<Rows> upcomingEvents({int daysAhead = 14}) async {
+    final from = DateTime.now().toUtc().subtract(const Duration(hours: 3)).toIso8601String();
+    final to = DateTime.now().toUtc().add(Duration(days: daysAhead)).toIso8601String();
+    final r = await sb
+        .from('calendar_events')
+        .select()
+        .gte('event_time', from)
+        .lte('event_time', to)
+        .order('event_time');
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<void> addEvent(Map<String, dynamic> row) async {
+    await sb.from('calendar_events').insert({...row, 'user_id': uid});
+  }
+
+  static Future<void> deleteEvent(String id) async {
+    await sb.from('calendar_events').delete().eq('id', id);
+  }
+}
