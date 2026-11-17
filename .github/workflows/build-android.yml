@@ -16,27 +16,32 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Retrieve IMARA source code
       - name: Checkout IMARA source
         uses: actions/checkout@v4
 
+      # 2. Configure Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Configure Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
+      # 4. Verify project structure
       - name: Check Flutter project
         run: |
           test -f pubspec.yaml
           test -f lib/main.dart
           flutter --version
 
+      # 5. Generate Android project
       - name: Generate Android platform
         run: |
           flutter create \
@@ -44,46 +49,85 @@ jobs:
             --org com.imaracapital \
             --project-name imara_capital .
 
+      # 6. Configure Android SDK command-line tools
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      # 7. Install Android API 36
       - name: Install Android SDK 36
         run: |
-          sdkmanager "platforms;android-36"
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
+          yes | sdkmanager --licenses
+
+      # 8. Configure compileSdk
       - name: Configure Android compile SDK
+        shell: bash
         run: |
-          FILE="android/app/build.gradle.kts"
+          set -e
 
-          if [ -f "$FILE" ]; then
+          if [ -f android/app/build.gradle.kts ]; then
+            FILE="android/app/build.gradle.kts"
+
             sed -i \
               's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' \
               "$FILE"
-          else
+
+          elif [ -f android/app/build.gradle ]; then
             FILE="android/app/build.gradle"
+
             sed -i \
               's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/' \
               "$FILE"
+
+          else
+            echo "Android app Gradle file not found"
+            exit 1
           fi
 
           grep -n "compileSdk" "$FILE"
 
+      # 9. Configure Android manifest
       - name: Configure Android app
+        shell: bash
         run: |
-          M=android/app/src/main/AndroidManifest.xml
+          set -e
 
-          grep -q 'android.permission.INTERNET' "$M" || \
-            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\
+          M="android/app/src/main/AndroidManifest.xml"
+
+          test -f "$M"
+
+          if ! grep -q 'android.permission.INTERNET' "$M"; then
+            sed -i \
+              's#<application#<uses-permission android:name="android.permission.INTERNET"/>\
           <application#' "$M"
+          fi
 
-          sed -i 's#android:label="[^"]*"#android:label="IMARA Capital"#' "$M"
+          sed -i \
+            's#android:label="[^"]*"#android:label="IMARA Capital"#' \
+            "$M"
 
+      # 10. Install Flutter dependencies
       - name: Install Flutter dependencies
-        run: flutter pub get
+        run: |
+          flutter pub get
 
+      # 11. Build Android release APK
       - name: Build Release APK
         run: |
           flutter build apk --release \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
 
+      # 12. Verify APK
+      - name: Verify APK
+        run: |
+          test -f build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
+
+      # 13. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
