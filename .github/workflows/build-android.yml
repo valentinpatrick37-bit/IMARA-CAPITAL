@@ -16,32 +16,33 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Retrieve IMARA source code
+      # 1. Checkout source
       - name: Checkout IMARA source
         uses: actions/checkout@v4
 
-      # 2. Configure Java
+      # 2. Setup Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Configure Flutter
+      # 3. Setup Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      # 4. Verify project structure
+      # 4. Verify Flutter project
       - name: Check Flutter project
         run: |
+          set -e
           test -f pubspec.yaml
           test -f lib/main.dart
           flutter --version
 
-      # 5. Generate Android project
+      # 5. Generate Android platform
       - name: Generate Android platform
         run: |
           flutter create \
@@ -49,9 +50,11 @@ jobs:
             --org com.imaracapital \
             --project-name imara_capital .
 
-      # 6. Configure Android SDK command-line tools
+      # 6. Setup Android SDK - IMPORTANT: v4
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       # 7. Install Android API 36
       - name: Install Android SDK 36
@@ -60,9 +63,7 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-          yes | sdkmanager --licenses
-
-      # 8. Configure compileSdk
+      # 8. Configure compile SDK
       - name: Configure Android compile SDK
         shell: bash
         run: |
@@ -83,13 +84,13 @@ jobs:
               "$FILE"
 
           else
-            echo "Android app Gradle file not found"
+            echo "Android Gradle file not found"
             exit 1
           fi
 
           grep -n "compileSdk" "$FILE"
 
-      # 9. Configure Android manifest
+      # 9. Configure Internet permission and app name
       - name: Configure Android app
         shell: bash
         run: |
@@ -111,17 +112,16 @@ jobs:
 
       # 10. Install Flutter dependencies
       - name: Install Flutter dependencies
-        run: |
-          flutter pub get
+        run: flutter pub get
 
-      # 11. Build Android release APK
+      # 11. Build release APK
       - name: Build Release APK
         run: |
           flutter build apk --release \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
 
-      # 12. Verify APK
+      # 12. Verify generated APK
       - name: Verify APK
         run: |
           test -f build/app/outputs/flutter-apk/app-release.apk
