@@ -1,49 +1,93 @@
-name: Build Android APK
+
+name: Build IMARA Capital Android APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Android Release APK
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+    steps:
+      - name: Checkout IMARA source
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      # Génère le squelette Android puis restaure nos sources
-      - name: Create Android scaffold
+      - name: Check Flutter project
         run: |
-          flutter create --platforms=android --org com.imaracapital --project-name imara_capital .
-          git checkout -- lib pubspec.yaml
-          rm -rf test
+          test -f pubspec.yaml
+          test -f lib/main.dart
+          flutter --version
 
-      - name: Android manifest (INTERNET + nom de l'app)
+      - name: Generate Android platform
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.imaracapital \
+            --project-name imara_capital .
+
+      - name: Install Android SDK 36
+        run: |
+          sdkmanager "platforms;android-36"
+
+      - name: Configure Android compile SDK
+        run: |
+          FILE="android/app/build.gradle.kts"
+
+          if [ -f "$FILE" ]; then
+            sed -i \
+              's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' \
+              "$FILE"
+          else
+            FILE="android/app/build.gradle"
+            sed -i \
+              's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/' \
+              "$FILE"
+          fi
+
+          grep -n "compileSdk" "$FILE"
+
+      - name: Configure Android app
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<manifest xmlns:android="http://schemas.android.com/apk/res/android">#&\n    <uses-permission android:name="android.permission.INTERNET"/>#' $M
-          sed -i 's#android:label="[^"]*"#android:label="IMARA Capital"#' $M
-          grep -n "INTERNET\|android:label" $M
 
-      - run: flutter pub get
+          grep -q 'android.permission.INTERNET' "$M" || \
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\
+          <application#' "$M"
 
-      - name: Build APK
+          sed -i 's#android:label="[^"]*"#android:label="IMARA Capital"#' "$M"
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: imara-capital-apk
+          name: IMARA-Capital-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
