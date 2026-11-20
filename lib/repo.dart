@@ -124,6 +124,19 @@ class Repo {
     }, onConflict: 'user_id,report_date,slot');
   }
 
+
+
+  // ---------- Piliers FONDA automatiques ----------
+  static Future<Rows> fondaAuto({int limit = 10}) async {
+    final r = await sb
+        .from('fonda_auto')
+        .select()
+        .order('report_date', ascending: false)
+        .order('slot_idx', ascending: false)
+        .limit(limit);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
   // ---------- Réglages ----------
   static Future<Map<String, dynamic>> settings() async {
     final r = await sb.from('app_settings').select().eq('user_id', uid).maybeSingle();
