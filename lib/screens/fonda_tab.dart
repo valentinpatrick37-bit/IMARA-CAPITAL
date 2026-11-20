@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import '../fonda_logic.dart';
 import '../repo.dart';
@@ -16,6 +18,7 @@ class _FondaTabState extends State<FondaTab> {
   bool saving = false;
   String? error;
   Rows reports = [];
+  Rows autoReports = [];
   Map<String, dynamic> settings = {'gate_enabled': true, 'gate_threshold': 30};
   String slot = currentSlotId();
   DateTime day = DateTime.now();
@@ -42,11 +45,16 @@ class _FondaTabState extends State<FondaTab> {
 
   Future<void> load() async {
     try {
-      final r = await Future.wait<dynamic>([Repo.fondaReports(limit: 60), Repo.settings()]);
+      final r = await Future.wait<dynamic>([
+        Repo.fondaReports(limit: 60),
+        Repo.fondaAuto(limit: 10),
+        Repo.settings(),
+      ]);
       if (!mounted) return;
       setState(() {
         reports = r[0] as Rows;
-        settings = r[1] as Map<String, dynamic>;
+        autoReports = r[1] as Rows;
+        settings = r[2] as Map<String, dynamic>;
         loading = false;
         error = null;
         _apply();
@@ -118,13 +126,208 @@ class _FondaTabState extends State<FondaTab> {
     }
   }
 
+  Map<String, dynamic> _asMap(dynamic value) {
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return <String, dynamic>{};
+  }
+
+  String _signed(dynamic value) {
+    final n = toD(value);
+    if (n == null) return '—';
+    return '${n > 0 ? '+' : ''}${n.toStringAsFixed(0)}';
+  }
+
+  Widget _autoPillars(Map<String, dynamic> pillars) {
+    if (pillars.isEmpty) {
+      return const Text(
+        'Aucun pilier automatique disponible.',
+        style: TextStyle(color: Palette.muted),
+      );
+    }
+
+    const assetOrder = ['usd', 'eur', 'gold'];
+    final keys = [
+      ...assetOrder.where(pillars.containsKey),
+      ...pillars.keys.where((k) => !assetOrder.contains(k)),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final assetKey in keys) ...[
+          Text(
+            assetKey.toUpperCase(),
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ..._asMap(pillars[assetKey]).entries.map(
+                (entry) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.key.replaceAll('_', ' '),
+                          style: const TextStyle(color: Palette.muted),
+                        ),
+                      ),
+                      Text(
+                        _signed(entry.value),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: entry.value == null
+                              ? Palette.muted
+                              : rColor(toD(entry.value) ?? 0),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  Widget _autoScores(Map<String, dynamic> scores) {
+    if (scores.isEmpty) {
+      return const Text(
+        'Scores automatiques indisponibles.',
+        style: TextStyle(color: Palette.muted),
+      );
+    }
+
+    const scoreOrder = ['usd', 'eur', 'gold', 'eurusd', 'xauusd'];
+    final keys = [
+      ...scoreOrder.where(scores.containsKey),
+      ...scores.keys.where((k) => !scoreOrder.contains(k)),
+    ];
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final key in keys)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: Palette.surface2,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '${key.toUpperCase()}  ${_signed(scores[key])}',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: rColor(toD(scores[key]) ?? 0),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _autoSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionTitle('Piliers automatiques'),
+        if (autoReports.isEmpty)
+          const Panel(
+            child: Text(
+              'Aucune donnée automatique reçue. Vérifie que le moteur FONDA a bien publié ses données dans fonda_auto.',
+              style: TextStyle(color: Palette.muted),
+            ),
+          )
+        else
+          for (final row in autoReports)
+            Panel(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${row['report_date'] ?? 'Date inconnue'} · ${row['slot'] ?? 'Créneau inconnu'}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Pill(
+                        '${row['quality'] ?? 'N/D'}',
+                        row['quality'] == 'FULL'
+                            ? Palette.green
+                            : Palette.amber,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Moteur ${row['engine_version'] ?? 'version inconnue'}',
+                    style: const TextStyle(
+                      color: Palette.muted,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const Divider(height: 20),
+                  _autoScores(_asMap(row['partial_scores'])),
+                  const SizedBox(height: 14),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Détail des piliers automatiques',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    children: [
+                      _autoPillars(_asMap(row['auto_pillars'])),
+                    ],
+                  ),
+                  if (_asMap(row['details']).isNotEmpty)
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Explications et sources',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: SelectableText(
+                            const JsonEncoder.withIndent('  ').convert(
+                              row['details'],
+                            ),
+                            style: const TextStyle(
+                              color: Palette.muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (loading) return const LoadingBox();
     if (error != null) return ErrorBox(message: error!, onRetry: load);
     final sc = allScores(vals);
     final todayStr = isoDay(day);
-    final doneSlots = reports.where((r) => r['report_date'] == todayStr).map((r) => r['slot']).toSet();
+    final doneSlots = reports
+        .where((r) => r['report_date'] == todayStr)
+        .map((r) => r['slot'])
+        .toSet();
 
     return RefreshIndicator(
       color: Palette.gold,
@@ -132,13 +335,16 @@ class _FondaTabState extends State<FondaTab> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _autoSection(),
           const SectionTitle('Recap fonda'),
           Wrap(
             spacing: 8,
             children: [
               for (final s in slots)
                 ChoiceChip(
-                  label: Text('${s.label} ${s.time}${doneSlots.contains(s.id) ? ' ✓' : ''}'),
+                  label: Text(
+                    '${s.label} ${s.time}${doneSlots.contains(s.id) ? ' ✓' : ''}',
+                  ),
                   selected: slot == s.id,
                   onSelected: (_) => setState(() {
                     slot = s.id;
@@ -152,7 +358,8 @@ class _FondaTabState extends State<FondaTab> {
             children: [
               Text(fmtDate(day), style: const TextStyle(color: Palette.muted)),
               const SizedBox(width: 8),
-              if (carried) const Pill('REPRIS DU DERNIER RECAP', Palette.amber),
+              if (carried)
+                const Pill('REPRIS DU DERNIER RECAP', Palette.amber),
             ],
           ),
           const SizedBox(height: 12),
@@ -180,7 +387,8 @@ class _FondaTabState extends State<FondaTab> {
             width: double.infinity,
             child: SegmentedButton<String>(
               segments: [
-                for (final e in assetLabels.entries) ButtonSegment(value: e.key, label: Text(e.value)),
+                for (final e in assetLabels.entries)
+                  ButtonSegment(value: e.key, label: Text(e.value)),
               ],
               selected: {asset},
               onSelectionChanged: (s) => setState(() => asset = s.first),
@@ -195,14 +403,34 @@ class _FondaTabState extends State<FondaTab> {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: Text(p.label, style: const TextStyle(fontWeight: FontWeight.w800))),
-                      Text('${p.weight}%', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+                      Expanded(
+                        child: Text(
+                          p.label,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Text(
+                        '${p.weight}%',
+                        style: const TextStyle(
+                          color: Palette.muted,
+                          fontSize: 12,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(p.hint, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+                  Text(
+                    p.hint,
+                    style: const TextStyle(
+                      color: Palette.muted,
+                      fontSize: 11,
+                    ),
+                  ),
                   const SizedBox(height: 10),
-                  _steps(vals[asset]![p.key] ?? 0, (v) => setState(() => vals[asset]![p.key] = v)),
+                  _steps(
+                    vals[asset]![p.key] ?? 0,
+                    (v) => setState(() => vals[asset]![p.key] = v),
+                  ),
                 ],
               ),
             ),
@@ -210,13 +438,19 @@ class _FondaTabState extends State<FondaTab> {
             controller: notes,
             minLines: 2,
             maxLines: 5,
-            decoration: const InputDecoration(labelText: 'Notes du recap (contexte, risques, niveaux)'),
+            decoration: const InputDecoration(
+              labelText: 'Notes du recap (contexte, risques, niveaux)',
+            ),
           ),
           const SizedBox(height: 12),
           ElevatedButton(
             onPressed: saving ? null : save,
             child: saving
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Text('ENREGISTRER LE RECAP'),
           ),
           const SizedBox(height: 20),
@@ -228,7 +462,10 @@ class _FondaTabState extends State<FondaTab> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Refuser les signaux contre le fonda'),
-                  subtitle: const Text('OFF = tous les signaux sont acceptés', style: TextStyle(color: Palette.muted)),
+                  subtitle: const Text(
+                    'OFF = tous les signaux sont acceptés',
+                    style: TextStyle(color: Palette.muted),
+                  ),
                   value: gateOn,
                   activeColor: Palette.gold,
                   onChanged: (v) {
@@ -236,7 +473,10 @@ class _FondaTabState extends State<FondaTab> {
                     saveSettings();
                   },
                 ),
-                Text('Seuil : ${thr.round()} / 100', style: const TextStyle(color: Palette.muted)),
+                Text(
+                  'Seuil : ${thr.round()} / 100',
+                  style: const TextStyle(color: Palette.muted),
+                ),
                 Slider(
                   value: thr.clamp(10.0, 60.0).toDouble(),
                   min: 10,
@@ -244,7 +484,8 @@ class _FondaTabState extends State<FondaTab> {
                   divisions: 10,
                   label: thr.round().toString(),
                   activeColor: Palette.gold,
-                  onChanged: (v) => setState(() => settings['gate_threshold'] = v.round()),
+                  onChanged: (v) =>
+                      setState(() => settings['gate_threshold'] = v.round()),
                   onChangeEnd: (_) => saveSettings(),
                 ),
                 const SizedBox(height: 4),
@@ -253,11 +494,19 @@ class _FondaTabState extends State<FondaTab> {
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
                       children: [
-                        SizedBox(width: 80, child: Text(sym.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w700))),
+                        SizedBox(
+                          width: 80,
+                          child: Text(
+                            sym.toUpperCase(),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
                         for (final side in const ['LONG', 'SHORT']) ...[
                           Pill(
                             '$side ${!gateOn || gateAllows(side, sc[sym]!, thr) ? 'OK' : 'REFUSÉ'}',
-                            !gateOn || gateAllows(side, sc[sym]!, thr) ? Palette.green : Palette.red,
+                            !gateOn || gateAllows(side, sc[sym]!, thr)
+                                ? Palette.green
+                                : Palette.red,
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -269,7 +518,12 @@ class _FondaTabState extends State<FondaTab> {
           ),
           const SectionTitle('Historique'),
           if (reports.isEmpty)
-            const Panel(child: Text('Aucun recap enregistré.', style: TextStyle(color: Palette.muted)))
+            const Panel(
+              child: Text(
+                'Aucun recap enregistré.',
+                style: TextStyle(color: Palette.muted),
+              ),
+            )
           else
             for (final r in reports.take(12))
               Panel(
@@ -282,10 +536,18 @@ class _FondaTabState extends State<FondaTab> {
                 }),
                 child: Row(
                   children: [
-                    Expanded(child: Text('${r['report_date']} · ${r['slot']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                    Expanded(
+                      child: Text(
+                        '${r['report_date']} · ${r['slot']}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
                     Text(
                       'XAU ${(toD((r['scores'] as Map?)?['xauusd']) ?? 0).toStringAsFixed(0)}  EUR ${(toD((r['scores'] as Map?)?['eurusd']) ?? 0).toStringAsFixed(0)}',
-                      style: const TextStyle(color: Palette.muted, fontSize: 12),
+                      style: const TextStyle(
+                        color: Palette.muted,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),
@@ -298,9 +560,23 @@ class _FondaTabState extends State<FondaTab> {
   Widget _score(String label, double v) => Expanded(
         child: Column(
           children: [
-            Text(label, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Palette.muted,
+                fontSize: 11,
+                letterSpacing: 1,
+              ),
+            ),
             const SizedBox(height: 4),
-            Text(v.toStringAsFixed(0), style: TextStyle(color: rColor(v), fontSize: 22, fontWeight: FontWeight.w900)),
+            Text(
+              v.toStringAsFixed(0),
+              style: TextStyle(
+                color: rColor(v),
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
           ],
         ),
       );
@@ -308,11 +584,27 @@ class _FondaTabState extends State<FondaTab> {
   Widget _bias(String label, double v) => Expanded(
         child: Column(
           children: [
-            Text(label, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Palette.muted,
+                fontSize: 11,
+                letterSpacing: 1,
+              ),
+            ),
             const SizedBox(height: 4),
-            Text(biasLabel(v, thr),
-                style: TextStyle(color: rColor(v.abs() >= thr ? v : 0.0), fontSize: 18, fontWeight: FontWeight.w900)),
-            Text('${v.toStringAsFixed(0)}/100', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+            Text(
+              biasLabel(v, thr),
+              style: TextStyle(
+                color: rColor(v.abs() >= thr ? v : 0.0),
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            Text(
+              '${v.toStringAsFixed(0)}/100',
+              style: const TextStyle(color: Palette.muted, fontSize: 12),
+            ),
           ],
         ),
       );
@@ -329,12 +621,19 @@ class _FondaTabState extends State<FondaTab> {
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: value == v ? (v > 0 ? Palette.green : (v < 0 ? Palette.red : Palette.amber)) : Palette.surface2,
+                  color: value == v
+                      ? (v > 0
+                          ? Palette.green
+                          : (v < 0 ? Palette.red : Palette.amber))
+                      : Palette.surface2,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   v > 0 ? '+$v' : '$v',
-                  style: TextStyle(color: value == v ? Colors.black : Palette.muted, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: value == v ? Colors.black : Palette.muted,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
