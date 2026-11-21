@@ -15,6 +15,8 @@ import io
 import json
 import math
 import re
+import ssl
+import certifi
 import sys
 import time
 import urllib.error
@@ -47,7 +49,7 @@ NEWS_FEEDS = [
     ("Federal Reserve · Discours", "https://www.federalreserve.gov/feeds/speeches.xml"),
 ]
 USER_AGENT = "FONDA-IMARA/1.2.5 (personal macro analytics; contact configured locally)"
-TIMEOUT_SECONDS = 8
+TIMEOUT_SECONDS = 25
 _LAST_SRC: dict[str, Any] = {}  # v1.3 : dernières sources collectées par compute_report
 
 DEFAULT_CONFIG = {
@@ -93,9 +95,18 @@ def ms(dt: datetime) -> int:
 
 
 def http_get(url: str, accept: str = "*/*") -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept": accept},
+    )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as response:
+        # Use certifi's maintained CA bundle while keeping TLS verification enabled.
+        ssl_context = ssl.create_default_context(cafile=certifi.where())
+        with urllib.request.urlopen(
+            req,
+            timeout=TIMEOUT_SECONDS,
+            context=ssl_context,
+        ) as response:
             body = response.read(2_000_001)
             if len(body) > 2_000_000:
                 raise SourceError("Réponse trop volumineuse (limite 2 Mo)")
