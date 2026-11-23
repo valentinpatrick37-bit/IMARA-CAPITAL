@@ -516,6 +516,37 @@ class _FondaTabState extends State<FondaTab> {
               ],
             ),
           ),
+          const SectionTitle('Stratégies'),
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final st in const [
+                  ['strat_ema', 'EMA Pullback'],
+                  ['strat_asian_reint', 'Asian Réintégration'],
+                  ['strat_asian_brk', 'Asian Breakout'],
+                  ['strat_wick', 'Wick Impulse'],
+                ])
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(st[1]),
+                    value: settings[st[0]] != false,
+                    activeColor: Palette.gold,
+                    onChanged: (v) {
+                      setState(() => settings[st[0]] = v);
+                      saveSettings();
+                    },
+                  ),
+                const SizedBox(height: 4),
+                const Text(
+                  'OFF = plus de nouveau signal ni de trade pour cette stratégie. '
+                  'Les positions déjà ouvertes restent gérées (BE, trailing). '
+                  'Le bot relit ce réglage toutes les 30 s.',
+                  style: TextStyle(color: Palette.muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
           const SectionTitle('Historique'),
           if (reports.isEmpty)
             const Panel(
