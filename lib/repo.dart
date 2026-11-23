@@ -124,8 +124,6 @@ class Repo {
     }, onConflict: 'user_id,report_date,slot');
   }
 
-
-
   // ---------- Piliers FONDA automatiques ----------
   static Future<Rows> fondaAuto({int limit = 10}) async {
     final r = await sb
@@ -158,7 +156,7 @@ class Repo {
         .select()
         .gte('event_time', from)
         .lte('event_time', to)
-        .order('event_time');
+        .order('event_time', ascending: true);
     return List<Map<String, dynamic>>.from(r);
   }
 
