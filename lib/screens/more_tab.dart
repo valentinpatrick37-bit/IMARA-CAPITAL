@@ -215,6 +215,10 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   final Map<String, Map<String, dynamic>> _policies = {};
   String? _selectedId;
   final _risk = TextEditingController();
+  final _riskEma = TextEditingController();
+  final _riskBreakout = TextEditingController();
+  final _riskReintegration = TextEditingController();
+  final _riskWick = TextEditingController();
   final _daily = TextEditingController();
   final _drawdown = TextEditingController();
   final _positions = TextEditingController();
@@ -233,13 +237,19 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
 
   @override
   void dispose() {
-    _risk.dispose(); _daily.dispose(); _drawdown.dispose();
+    _risk.dispose(); _riskEma.dispose(); _riskBreakout.dispose();
+    _riskReintegration.dispose(); _riskWick.dispose();
+    _daily.dispose(); _drawdown.dispose();
     _positions.dispose(); _tradesDay.dispose(); super.dispose();
   }
 
   Map<String, dynamic> _defaults(String id) => {
     'account_id': id,
     'risk_per_trade_pct': 0.50,
+    'risk_ema_pullback_pct': 0.50,
+    'risk_asian_range_breakout_pct': 0.50,
+    'risk_asian_range_reintegration_pct': 0.50,
+    'risk_wick_impulse_pct': 0.50,
     'max_daily_loss_pct': 2.00,
     'max_drawdown_pct': 4.00,
     'max_simultaneous_positions': 5,
@@ -273,6 +283,10 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     if (id == null) return;
     final p = {..._defaults(id), ...?_policies[id]};
     _risk.text = '${p['risk_per_trade_pct']}';
+    _riskEma.text = '${p['risk_ema_pullback_pct']}';
+    _riskBreakout.text = '${p['risk_asian_range_breakout_pct']}';
+    _riskReintegration.text = '${p['risk_asian_range_reintegration_pct']}';
+    _riskWick.text = '${p['risk_wick_impulse_pct']}';
     _daily.text = '${p['max_daily_loss_pct']}';
     _drawdown.text = '${p['max_drawdown_pct']}';
     _positions.text = '${p['max_simultaneous_positions']}';
@@ -289,6 +303,10 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _policies[id] = {
       ..._defaults(id),
       'risk_per_trade_pct': double.tryParse(_risk.text.replaceAll(',', '.')) ?? -1,
+      'risk_ema_pullback_pct': double.tryParse(_riskEma.text.replaceAll(',', '.')) ?? -1,
+      'risk_asian_range_breakout_pct': double.tryParse(_riskBreakout.text.replaceAll(',', '.')) ?? -1,
+      'risk_asian_range_reintegration_pct': double.tryParse(_riskReintegration.text.replaceAll(',', '.')) ?? -1,
+      'risk_wick_impulse_pct': double.tryParse(_riskWick.text.replaceAll(',', '.')) ?? -1,
       'max_daily_loss_pct': double.tryParse(_daily.text.replaceAll(',', '.')) ?? -1,
       'max_drawdown_pct': double.tryParse(_drawdown.text.replaceAll(',', '.')) ?? -1,
       'max_simultaneous_positions': int.tryParse(_positions.text) ?? -1,
@@ -309,12 +327,17 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     }
     for (final p in _policies.values) {
       final risk = (p['risk_per_trade_pct'] as num).toDouble();
+      final strategyRisks = [
+        p['risk_ema_pullback_pct'], p['risk_asian_range_breakout_pct'],
+        p['risk_asian_range_reintegration_pct'], p['risk_wick_impulse_pct'],
+      ].map((v) => (v as num).toDouble()).toList();
       final daily = (p['max_daily_loss_pct'] as num).toDouble();
       final dd = (p['max_drawdown_pct'] as num).toDouble();
       final positions = p['max_simultaneous_positions'] as int;
       final trades = p['max_trades_per_day'] as int;
       final symbols = List<String>.from(p['allowed_symbols'] ?? []);
-      if (risk <= 0 || risk > 2 || daily <= 0 || daily > 10 ||
+      if (risk <= 0 || risk > 2 || strategyRisks.any((v) => v <= 0 || v > 2) ||
+          daily <= 0 || daily > 10 ||
           dd <= 0 || dd > 20 || positions < 1 || positions > 20 ||
           trades < 1 || trades > 50 || symbols.isEmpty ||
           symbols.any((s) => !_defaultSymbols.contains(s))) {
@@ -366,8 +389,14 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
             }),
           ),
           const SizedBox(height: 18),
-          const SectionTitle('Gestion du risque'),
-          _number('Risque maximum par trade', _risk, '%'),
+          const SectionTitle('Risque par stratégie'),
+          const Text('Chaque stratégie possède son propre risque sur ce compte. Le moteur rejette tout ordre dont la stratégie est absente ou inconnue.'),
+          _number('EMA Pullback', _riskEma, '%'),
+          _number('Asian Range Breakout', _riskBreakout, '%'),
+          _number('Asian Range Reintegration', _riskReintegration, '%'),
+          _number('Wick Impulse', _riskWick, '%'),
+          const SectionTitle('Limites globales du compte'),
+          _number('Risque global historique (compatibilité)', _risk, '%'),
           _number('Perte quotidienne maximale', _daily, '%'),
           _number('Drawdown maximal', _drawdown, '%'),
           _number('Positions simultanées maximum', _positions, 'positions'),
