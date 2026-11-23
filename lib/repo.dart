@@ -156,7 +156,15 @@ class Repo {
     final r = await sb.from('app_settings').select().eq('user_id', uid).maybeSingle();
     final raw = r?['data'];
     final data = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-    return <String, dynamic>{'gate_enabled': true, 'gate_threshold': 30, ...data};
+    return <String, dynamic>{
+      'gate_enabled': true,
+      'gate_threshold': 30,
+      'strat_ema': true,
+      'strat_asian_reint': true,
+      'strat_asian_brk': true,
+      'strat_wick': true,
+      ...data,
+    };
   }
 
   static Future<void> saveSettings(Map<String, dynamic> data) async {
