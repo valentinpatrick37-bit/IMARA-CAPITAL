@@ -14,6 +14,7 @@ import email.utils
 import io
 import json
 import math
+import os
 import re
 import ssl
 import certifi
@@ -113,10 +114,12 @@ def http_get(url: str, accept: str = "*/*") -> bytes:
             if response.status < 200 or response.status >= 300:
                 raise SourceError(f"HTTP {response.status}")
             return body
+    except SourceError:
+        raise
     except Exception as exc:
-        if isinstance(exc, SourceError):
-            raise
-        raise SourceError(f"Source inaccessible: {exc.__class__.__name__}: {exc}") from exc
+        raise SourceError(
+            f"Source inaccessible: {exc.__class__.__name__}: {exc}"
+        ) from exc
 
 
 def parse_float(v: Any) -> float | None:
@@ -2338,12 +2341,13 @@ def compute_report_v13(config: dict[str, Any], now: datetime | None = None) -> d
     return report
 
 
-def _supabase_upsert(url: str, key: str, table: str, rows: list[dict[str, Any]], on_conflict: str) -> int:
+def _supabase_upsert(url: str, key: str, table: str, rows: list[dict[str, Any]], on_conflict: str,
+                     resolution: str = "merge-duplicates") -> int:
     if not rows:
         return 0
     endpoint = f"{url}/rest/v1/{table}?on_conflict={urllib.parse.quote(on_conflict, safe=',')}"
     headers = {"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json",
-               "Prefer": "resolution=merge-duplicates,return=minimal", "User-Agent": USER_AGENT}
+               "Prefer": f"resolution={resolution},return=minimal", "User-Agent": USER_AGENT}
     for i in range(0, len(rows), 200):
         chunk = rows[i:i + 200]
         req = urllib.request.Request(endpoint, data=json.dumps(chunk, ensure_ascii=False).encode("utf-8"), method="POST", headers=headers)
@@ -2359,6 +2363,56 @@ def _supabase_upsert(url: str, key: str, table: str, rows: list[dict[str, Any]],
         except Exception as exc:
             raise SourceError(f"Supabase {table} : {exc.__class__.__name__}: {exc}") from exc
     return len(rows)
+
+
+def _supabase_get(url: str, key: str, path_query: str) -> list[dict[str, Any]]:
+    req = urllib.request.Request(f"{url}/rest/v1/{path_query}", method="GET",
+                                 headers={"apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json",
+                                          "User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            data = json.loads(response.read().decode("utf-8"))
+            return data if isinstance(data, list) else []
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:300]
+        raise SourceError(f"Supabase GET {path_query.split('?')[0]} : HTTP {exc.code} {detail}") from exc
+    except Exception as exc:
+        raise SourceError(f"Supabase GET {path_query.split('?')[0]} : {exc.__class__.__name__}: {exc}") from exc
+
+
+def _autosave_recap(url: str, key: str, uid: str, local_day: str, slot: str, slot_idx: int, v13: dict[str, Any]) -> str:
+    """Option A : enregistre le recap du créneau dans fonda_reports (comme le bouton ENREGISTRER de l'app).
+
+    - piliers auto du moteur + jugements manuels repris du dernier recap (même logique que l'app) ;
+    - n'écrase JAMAIS un recap déjà présent pour ce jour/créneau (ignore-duplicates) : une saisie
+      manuelle reste prioritaire, et un relancement du moteur ne change rien.
+    Retourne "created" ou "skipped: ...".
+    """
+    if v13.get("quality") in (None, "NONE"):
+        return "skipped: aucun pilier automatique disponible"
+    last = _supabase_get(url, key, f"fonda_reports?select=pillars&user_id=eq.{urllib.parse.quote(uid)}"
+                                   "&order=report_date.desc,slot_idx.desc&limit=1")
+    base = (last[0].get("pillars") if last else None) or {}
+    pillars: dict[str, dict[str, int]] = {}
+    for asset, weights in V13_PILLAR_WEIGHTS.items():
+        prev = base.get(asset) if isinstance(base.get(asset), dict) else {}
+        pillars[asset] = {}
+        for k in weights:
+            v = prev.get(k)
+            pillars[asset][k] = max(-2, min(2, int(round(v)))) if isinstance(v, (int, float)) else 0
+    for asset, d in (v13.get("auto_pillars") or {}).items():
+        for k, v in d.items():
+            if v is not None and asset in pillars and k in pillars[asset]:
+                pillars[asset][k] = max(-2, min(2, int(v)))
+    def asset_score(asset: str) -> float:
+        return sum(w * pillars[asset][k] / 2.0 for k, w in V13_PILLAR_WEIGHTS[asset].items())
+    usd, eur, gold = asset_score("usd"), asset_score("eur"), asset_score("gold")
+    scores = {"usd": usd, "eur": eur, "gold": gold, "xauusd": gold, "eurusd": (eur - usd) / 2.0}
+    row = {"user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
+           "pillars": pillars, "scores": scores,
+           "notes": f"Auto {VERSION} ({v13.get('quality')}) : piliers auto + jugements repris du dernier recap"}
+    _supabase_upsert(url, key, "fonda_reports", [row], "user_id,report_date,slot", resolution="ignore-duplicates")
+    return "created"
 
 
 def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool = True, now: datetime | None = None) -> dict[str, Any]:
@@ -2392,6 +2446,11 @@ def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool 
                 result["slot"] = f"{local_day} {slot}"
             except SourceError as exc:
                 result["auto_error"] = str(exc)
+            else:
+                try:
+                    result["fonda_recap"] = _autosave_recap(url, key, uid, local_day, slot, slot_idx, v13)
+                except SourceError as exc:
+                    result["recap_error"] = str(exc)
     return result
 
 
@@ -2488,8 +2547,15 @@ def main() -> int:
     parser.add_argument("--supabase", action="store_true", help="v1.3 : publier calendrier et piliers auto vers Supabase (app mobile)")
     args = parser.parse_args()
     save_default_config()
-    config = load_json(CONFIG_PATH, DEFAULT_CONFIG) or DEFAULT_CONFIG
+    config = dict(load_json(CONFIG_PATH, DEFAULT_CONFIG) or DEFAULT_CONFIG)
+    # Exécution GitHub Actions : les secrets viennent de l'environnement, jamais d'un fichier du dépôt.
+    for env_name, cfg_key in (("SUPABASE_URL", "supabase_url"), ("SUPABASE_SERVICE_KEY", "supabase_service_key"),
+                              ("SUPABASE_USER_ID", "supabase_user_id"), ("FRED_API_KEY", "fred_api_key")):
+        env_value = os.environ.get(env_name, "").strip()
+        if env_value:
+            config[cfg_key] = env_value
     interval = max(300, int(config.get("poll_seconds", 900)))
+    publish_failed = False
     if args.schedule:
         return run_schedule(config, interval)
     while True:
@@ -2498,7 +2564,10 @@ def main() -> int:
             describe_report(report)
             describe_v13(report)
             if args.supabase:
-                print("\nSupabase :", json.dumps(publish_v13(report, config, with_auto=True), ensure_ascii=False))
+                pub = publish_v13(report, config, with_auto=True)
+                print("\nSupabase :", json.dumps(pub, ensure_ascii=False))
+                if any(k in pub for k in ("skipped", "calendar_error", "auto_error", "auto_skipped", "recap_error")):
+                    publish_failed = True
             if args.send:
                 allowed, reason = report_send_allowed(report, config)
                 if not allowed:
@@ -2515,7 +2584,7 @@ def main() -> int:
             if not args.watch:
                 return 1
         if not args.watch:
-            return 0
+            return 1 if publish_failed else 0
         print(f"\nProchaine collecte dans {interval} secondes. Ctrl+C pour arrêter.")
         try:
             time.sleep(interval)
