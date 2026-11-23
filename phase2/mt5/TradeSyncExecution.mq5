@@ -17,9 +17,11 @@ input int    InpCommandMaxAgeSeconds = 60;
 
 // Values refreshed from the authenticated IMARA app policy endpoint. Fail closed until loaded.
 double gRiskPerTradePct=0.50, gMaxDailyLossPct=2.00, gMaxDrawdownPct=4.00;
-int gMaxPositions=5;
+double gRiskEmaPullbackPct=0.50, gRiskAsianBreakoutPct=0.50;
+double gRiskAsianReintegrationPct=0.50, gRiskWickImpulsePct=0.50;
+int gMaxPositions=5, gMaxTradesPerDay=5;
 string gAllowedSymbols="";
-bool gRemoteExecutionEnabled=false, gRemoteKillSwitch=true, gConfigLoaded=false;
+bool gRemoteExecutionEnabled=false, gRemoteKillSwitch=true, gFondaEnabled=true, gConfigLoaded=false;
 
 string Trim(string s) { StringTrimLeft(s); StringTrimRight(s); return s; }
 string UrlEncode(string s)
@@ -77,6 +79,20 @@ int CountPositions()
 {
    int n=0; for(int i=0;i<PositionsTotal();i++) { ulong t=PositionGetTicket(i); if(t>0) n++; } return n;
 }
+int CountTodayEntries()
+{
+   MqlDateTime now; TimeToStruct(TimeCurrent(),now);
+   now.hour=0; now.min=0; now.sec=0;
+   datetime day_start=StructToTime(now);
+   if(!HistorySelect(day_start,TimeCurrent())) return -1;
+   int n=0;
+   for(int i=0;i<HistoryDealsTotal();i++) {
+      ulong ticket=HistoryDealGetTicket(i);
+      if(ticket==0) continue;
+      if((long)HistoryDealGetInteger(ticket,DEAL_ENTRY)==DEAL_ENTRY_IN) n++;
+   }
+   return n;
+}
 bool RiskStateOK(string &reason)
 {
    if(!gConfigLoaded) { reason="IMARA app execution policy not loaded"; return false; }
@@ -86,6 +102,9 @@ bool RiskStateOK(string &reason)
    if(equity<=InpDayStartEquity*(1.0-gMaxDailyLossPct/100.0)) { reason="Daily loss limit reached"; return false; }
    if(equity<=InpEquityHighWatermark*(1.0-gMaxDrawdownPct/100.0)) { reason="Maximum drawdown reached"; return false; }
    if(CountPositions()>=gMaxPositions) { reason="Maximum simultaneous positions reached"; return false; }
+   int today_entries=CountTodayEntries();
+   if(today_entries<0) { reason="Unable to verify daily trade count"; return false; }
+   if(today_entries>=gMaxTradesPerDay) { reason="Maximum trades per day reached"; return false; }
    return true;
 }
 bool ExecuteOpenMarket(string command_id,string payload,string &reason)
@@ -94,6 +113,13 @@ bool ExecuteOpenMarket(string command_id,string payload,string &reason)
    if(InpEmergencyKillSwitch || gRemoteKillSwitch) { reason="Emergency kill switch active"; return false; }
    if(AccountInfoInteger(ACCOUNT_TRADE_MODE)!=ACCOUNT_TRADE_MODE_DEMO) { reason="Demo account required; live execution blocked"; return false; }
    string symbol=JsonString(payload,"symbol"), side=JsonString(payload,"side");
+   string strategy=JsonString(payload,"strategy");
+   double strategyRisk=0.0;
+   if(strategy=="ema_pullback") strategyRisk=gRiskEmaPullbackPct;
+   else if(strategy=="asian_range_breakout") strategyRisk=gRiskAsianBreakoutPct;
+   else if(strategy=="asian_range_reintegration") strategyRisk=gRiskAsianReintegrationPct;
+   else if(strategy=="wick_impulse") strategyRisk=gRiskWickImpulsePct;
+   else { reason="Missing or unknown strategy ID; order rejected"; return false; }
    double sl=JsonNumber(payload,"stop_loss"), tp=JsonNumber(payload,"take_profit");
    if(!IsAllowedSymbol(symbol)) { reason="Symbol outside IMARA allowlist"; return false; }
    if(side!="BUY" && side!="SELL") { reason="Invalid side"; return false; }
@@ -114,7 +140,7 @@ bool ExecuteOpenMarket(string command_id,string payload,string &reason)
    double loss_one_lot=0; ENUM_ORDER_TYPE ot=(side=="BUY"?ORDER_TYPE_BUY:ORDER_TYPE_SELL);
    if(!OrderCalcProfit(ot,symbol,1.0,entry,sl,loss_one_lot)) { reason="Cannot calculate stop-loss risk"; return false; }
    loss_one_lot=MathAbs(loss_one_lot); if(loss_one_lot<=0) { reason="Invalid calculated risk"; return false; }
-   double risk_cash=AccountInfoDouble(ACCOUNT_BALANCE)*gRiskPerTradePct/100.0;
+   double risk_cash=AccountInfoDouble(ACCOUNT_BALANCE)*strategyRisk/100.0;
    double raw_volume=risk_cash/loss_one_lot;
    double vmin=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN), vmax=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX), step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
    if(step<=0 || vmin<=0) { reason="Broker volume constraints unavailable"; return false; }
@@ -140,10 +166,20 @@ bool RefreshExecutionConfig()
    string response; int code;
    if(!HttpRequest("GET",path,"",response,code)) { gConfigLoaded=false; return false; }
    double risk=JsonNumber(response,"risk_per_trade_pct"), daily=JsonNumber(response,"max_daily_loss_pct"), dd=JsonNumber(response,"max_drawdown_pct");
+   double risk_ema=JsonNumber(response,"risk_ema_pullback_pct");
+   double risk_breakout=JsonNumber(response,"risk_asian_range_breakout_pct");
+   double risk_reintegration=JsonNumber(response,"risk_asian_range_reintegration_pct");
+   double risk_wick=JsonNumber(response,"risk_wick_impulse_pct");
    int positions=(int)JsonNumber(response,"max_simultaneous_positions");
+   int trades_day=(int)JsonNumber(response,"max_trades_per_day");
    string symbols=JsonString(response,"allowed_symbols_csv");
-   if(risk<=0 || risk>2 || daily<=0 || daily>10 || dd<=0 || dd>20 || positions<1 || positions>20 || symbols=="") { gConfigLoaded=false; return false; }
-   gRiskPerTradePct=risk; gMaxDailyLossPct=daily; gMaxDrawdownPct=dd; gMaxPositions=positions; gAllowedSymbols=symbols;
+   if(risk<=0 || risk>2 || risk_ema<=0 || risk_ema>2 || risk_breakout<=0 || risk_breakout>2 ||
+      risk_reintegration<=0 || risk_reintegration>2 || risk_wick<=0 || risk_wick>2 ||
+      daily<=0 || daily>10 || dd<=0 || dd>20 || positions<1 || positions>20 || trades_day<1 || trades_day>50 || symbols=="") { gConfigLoaded=false; return false; }
+   gRiskPerTradePct=risk; gRiskEmaPullbackPct=risk_ema; gRiskAsianBreakoutPct=risk_breakout;
+   gRiskAsianReintegrationPct=risk_reintegration; gRiskWickImpulsePct=risk_wick;
+   gMaxDailyLossPct=daily; gMaxDrawdownPct=dd; gMaxPositions=positions; gMaxTradesPerDay=trades_day; gAllowedSymbols=symbols;
+   gFondaEnabled=(StringFind(response,"\\"fonda_enabled\\":false")<0);
    gRemoteExecutionEnabled=(StringFind(response,"\"execution_enabled\":true")>=0);
    gRemoteKillSwitch=(StringFind(response,"\"kill_switch\":true")>=0);
    gConfigLoaded=true; return true;

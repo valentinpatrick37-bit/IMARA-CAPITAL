@@ -76,28 +76,52 @@ def publish_fonda(body: dict, terminal=Depends(resolve_terminal)):
 
 @app.get("/v1/tradesync/execution-config")
 def execution_config(mt5_login: int, mt5_server: str, terminal=Depends(resolve_terminal)):
-    """Return owner-scoped execution policy to the exact registered MT5 account."""
+    """Return the policy for this exact owner + MT5 login/server; no global fallback."""
     client = db()
     accounts = client.table("accounts").select("id,kind").eq("user_id", terminal["user_id"]).eq("mt5_login", mt5_login).eq("mt5_server", mt5_server).execute().data
     if not accounts:
         raise HTTPException(404, "MT5 account not registered")
-    row = client.table("app_settings").select("data").eq("user_id", terminal["user_id"]).maybe_single().execute().data or {}
-    data = row.get("data") or {}
-    policy = data.get("execution_policy") or {}
-    allowed = [s for s in policy.get("allowed_symbols", ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"])
+    account = accounts[0]
+    policy_rows = client.table("mt5_account_policies").select(
+        "risk_per_trade_pct,risk_ema_pullback_pct,risk_asian_range_breakout_pct,"
+        "risk_asian_range_reintegration_pct,risk_wick_impulse_pct,"
+        "max_daily_loss_pct,max_drawdown_pct,max_simultaneous_positions,"
+        "max_trades_per_day,allowed_symbols,execution_enabled,kill_switch,fonda_enabled"
+    ).eq("user_id", terminal["user_id"]).eq("account_id", account["id"]).execute().data
+    # Missing policy fails closed: no execution, emergency stop on, FONDA on.
+    policy = policy_rows[0] if policy_rows else {}
+    allowed = [s for s in (policy.get("allowed_symbols") or ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"])
                if s in {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}]
     risk = float(policy.get("risk_per_trade_pct", 0.50))
+    strategy_risks = {
+        "ema_pullback": float(policy.get("risk_ema_pullback_pct", 0.50)),
+        "asian_range_breakout": float(policy.get("risk_asian_range_breakout_pct", 0.50)),
+        "asian_range_reintegration": float(policy.get("risk_asian_range_reintegration_pct", 0.50)),
+        "wick_impulse": float(policy.get("risk_wick_impulse_pct", 0.50)),
+    }
     daily = float(policy.get("max_daily_loss_pct", 2.00))
     drawdown = float(policy.get("max_drawdown_pct", 4.00))
     positions = int(policy.get("max_simultaneous_positions", 5))
-    if not (0 < risk <= 2 and 0 < daily <= 10 and 0 < drawdown <= 20 and 1 <= positions <= 20) or not allowed:
-        raise HTTPException(422, "Invalid execution policy; execution config rejected")
-    return {"account_id": accounts[0]["id"], "account_kind": accounts[0].get("kind"),
-            "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
-            "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
-            "allowed_symbols_csv": ",".join(allowed),
-            "execution_enabled": bool(policy.get("execution_enabled", False)),
-            "kill_switch": bool(policy.get("kill_switch", True))}
+    trades_day = int(policy.get("max_trades_per_day", 5))
+    if not (0 < risk <= 2 and all(0 < v <= 2 for v in strategy_risks.values()) and
+            0 < daily <= 10 and 0 < drawdown <= 20 and
+            1 <= positions <= 20 and 1 <= trades_day <= 50) or not allowed:
+        raise HTTPException(422, "Invalid per-account execution policy; execution config rejected")
+    return {
+        "account_id": account["id"], "account_kind": account.get("kind"),
+        "risk_per_trade_pct": risk, "strategy_risk_pct": strategy_risks,
+        "risk_ema_pullback_pct": strategy_risks["ema_pullback"],
+        "risk_asian_range_breakout_pct": strategy_risks["asian_range_breakout"],
+        "risk_asian_range_reintegration_pct": strategy_risks["asian_range_reintegration"],
+        "risk_wick_impulse_pct": strategy_risks["wick_impulse"],
+        "max_daily_loss_pct": daily,
+        "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
+        "max_trades_per_day": trades_day, "allowed_symbols_csv": ",".join(allowed),
+        "execution_enabled": bool(policy.get("execution_enabled", False)),
+        "kill_switch": bool(policy.get("kill_switch", True)),
+        "fonda_enabled": bool(policy.get("fonda_enabled", True)),
+        "policy_configured": bool(policy_rows)
+    }
 
 @app.get("/v1/tradesync/commands/next")
 def next_execution_command(mt5_login: int, mt5_server: str, terminal=Depends(resolve_terminal)):
@@ -115,7 +139,15 @@ def next_execution_command(mt5_login: int, mt5_server: str, terminal=Depends(res
     if not claimed:
         return {"command": None, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": True}
     command = claimed[0]
-    return {"command": command, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": True}
+    # Keep the nested object for API clients and mirror the fields at the root
+    # because the current MT5 EA parser reads id/command_type/payload at root.
+    return {
+        **command,
+        "command": command,
+        "account_id": account["id"],
+        "account_kind": account.get("kind"),
+        "demo_tests_passed": True
+    }
 
 @app.post("/v1/tradesync/commands/{command_id}/ack")
 def acknowledge_execution(command_id: str, payload: ExecutionAck,

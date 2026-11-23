@@ -40,6 +40,22 @@ class Repo {
     });
   }
 
+  // ---------- TradeSync : politiques par compte ----------
+  static Future<Rows> accountPolicies() async {
+    final r = await sb.from('mt5_account_policies').select();
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<void> saveAccountPolicies(Rows policies) async {
+    if (policies.isEmpty) return;
+    final rows = policies.map((p) => {
+      ...p,
+      'user_id': uid,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).toList();
+    await sb.from('mt5_account_policies').upsert(rows, onConflict: 'account_id');
+  }
+
   // ---------- Trades réels ----------
   static Future<Rows> trades() async {
     final r = await sb.from('trades').select().order('close_time', ascending: false).limit(2000);
@@ -140,7 +156,15 @@ class Repo {
     final r = await sb.from('app_settings').select().eq('user_id', uid).maybeSingle();
     final raw = r?['data'];
     final data = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-    return <String, dynamic>{'gate_enabled': true, 'gate_threshold': 30, ...data};
+    return <String, dynamic>{
+      'gate_enabled': true,
+      'gate_threshold': 30,
+      'strat_ema': true,
+      'strat_asian_reint': true,
+      'strat_asian_brk': true,
+      'strat_wick': true,
+      ...data,
+    };
   }
 
   static Future<void> saveSettings(Map<String, dynamic> data) async {
