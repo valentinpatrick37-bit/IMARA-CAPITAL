@@ -181,6 +181,10 @@ create table if not exists public.mt5_account_policies (
   account_id uuid primary key references public.accounts(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   risk_per_trade_pct numeric(5,2) not null default 0.50 check (risk_per_trade_pct > 0 and risk_per_trade_pct <= 2),
+  risk_ema_pullback_pct numeric(5,2) not null default 0.50 check (risk_ema_pullback_pct > 0 and risk_ema_pullback_pct <= 2),
+  risk_asian_range_breakout_pct numeric(5,2) not null default 0.50 check (risk_asian_range_breakout_pct > 0 and risk_asian_range_breakout_pct <= 2),
+  risk_asian_range_reintegration_pct numeric(5,2) not null default 0.50 check (risk_asian_range_reintegration_pct > 0 and risk_asian_range_reintegration_pct <= 2),
+  risk_wick_impulse_pct numeric(5,2) not null default 0.50 check (risk_wick_impulse_pct > 0 and risk_wick_impulse_pct <= 2),
   max_daily_loss_pct numeric(5,2) not null default 2.00 check (max_daily_loss_pct > 0 and max_daily_loss_pct <= 10),
   max_drawdown_pct numeric(5,2) not null default 4.00 check (max_drawdown_pct > 0 and max_drawdown_pct <= 20),
   max_simultaneous_positions integer not null default 5 check (max_simultaneous_positions between 1 and 20),
@@ -206,3 +210,10 @@ create policy "own mt5 account policies" on public.mt5_account_policies
     )
   );
 create index if not exists mt5_account_policies_user_idx on public.mt5_account_policies(user_id);
+
+-- Idempotent upgrade for strategy-specific risk caps.
+alter table public.mt5_account_policies
+  add column if not exists risk_ema_pullback_pct numeric(5,2) not null default 0.50 check (risk_ema_pullback_pct > 0 and risk_ema_pullback_pct <= 2),
+  add column if not exists risk_asian_range_breakout_pct numeric(5,2) not null default 0.50 check (risk_asian_range_breakout_pct > 0 and risk_asian_range_breakout_pct <= 2),
+  add column if not exists risk_asian_range_reintegration_pct numeric(5,2) not null default 0.50 check (risk_asian_range_reintegration_pct > 0 and risk_asian_range_reintegration_pct <= 2),
+  add column if not exists risk_wick_impulse_pct numeric(5,2) not null default 0.50 check (risk_wick_impulse_pct > 0 and risk_wick_impulse_pct <= 2);
