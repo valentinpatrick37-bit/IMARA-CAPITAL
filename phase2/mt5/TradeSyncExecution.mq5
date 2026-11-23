@@ -17,9 +17,9 @@ input int    InpCommandMaxAgeSeconds = 60;
 
 // Values refreshed from the authenticated IMARA app policy endpoint. Fail closed until loaded.
 double gRiskPerTradePct=0.50, gMaxDailyLossPct=2.00, gMaxDrawdownPct=4.00;
-int gMaxPositions=5;
+int gMaxPositions=5, gMaxTradesPerDay=5;
 string gAllowedSymbols="";
-bool gRemoteExecutionEnabled=false, gRemoteKillSwitch=true, gConfigLoaded=false;
+bool gRemoteExecutionEnabled=false, gRemoteKillSwitch=true, gFondaEnabled=true, gConfigLoaded=false;
 
 string Trim(string s) { StringTrimLeft(s); StringTrimRight(s); return s; }
 string UrlEncode(string s)
@@ -77,6 +77,20 @@ int CountPositions()
 {
    int n=0; for(int i=0;i<PositionsTotal();i++) { ulong t=PositionGetTicket(i); if(t>0) n++; } return n;
 }
+int CountTodayEntries()
+{
+   MqlDateTime now; TimeToStruct(TimeCurrent(),now);
+   now.hour=0; now.min=0; now.sec=0;
+   datetime day_start=StructToTime(now);
+   if(!HistorySelect(day_start,TimeCurrent())) return -1;
+   int n=0;
+   for(int i=0;i<HistoryDealsTotal();i++) {
+      ulong ticket=HistoryDealGetTicket(i);
+      if(ticket==0) continue;
+      if((long)HistoryDealGetInteger(ticket,DEAL_ENTRY)==DEAL_ENTRY_IN) n++;
+   }
+   return n;
+}
 bool RiskStateOK(string &reason)
 {
    if(!gConfigLoaded) { reason="IMARA app execution policy not loaded"; return false; }
@@ -86,6 +100,9 @@ bool RiskStateOK(string &reason)
    if(equity<=InpDayStartEquity*(1.0-gMaxDailyLossPct/100.0)) { reason="Daily loss limit reached"; return false; }
    if(equity<=InpEquityHighWatermark*(1.0-gMaxDrawdownPct/100.0)) { reason="Maximum drawdown reached"; return false; }
    if(CountPositions()>=gMaxPositions) { reason="Maximum simultaneous positions reached"; return false; }
+   int today_entries=CountTodayEntries();
+   if(today_entries<0) { reason="Unable to verify daily trade count"; return false; }
+   if(today_entries>=gMaxTradesPerDay) { reason="Maximum trades per day reached"; return false; }
    return true;
 }
 bool ExecuteOpenMarket(string command_id,string payload,string &reason)
@@ -141,9 +158,11 @@ bool RefreshExecutionConfig()
    if(!HttpRequest("GET",path,"",response,code)) { gConfigLoaded=false; return false; }
    double risk=JsonNumber(response,"risk_per_trade_pct"), daily=JsonNumber(response,"max_daily_loss_pct"), dd=JsonNumber(response,"max_drawdown_pct");
    int positions=(int)JsonNumber(response,"max_simultaneous_positions");
+   int trades_day=(int)JsonNumber(response,"max_trades_per_day");
    string symbols=JsonString(response,"allowed_symbols_csv");
-   if(risk<=0 || risk>2 || daily<=0 || daily>10 || dd<=0 || dd>20 || positions<1 || positions>20 || symbols=="") { gConfigLoaded=false; return false; }
-   gRiskPerTradePct=risk; gMaxDailyLossPct=daily; gMaxDrawdownPct=dd; gMaxPositions=positions; gAllowedSymbols=symbols;
+   if(risk<=0 || risk>2 || daily<=0 || daily>10 || dd<=0 || dd>20 || positions<1 || positions>20 || trades_day<1 || trades_day>50 || symbols=="") { gConfigLoaded=false; return false; }
+   gRiskPerTradePct=risk; gMaxDailyLossPct=daily; gMaxDrawdownPct=dd; gMaxPositions=positions; gMaxTradesPerDay=trades_day; gAllowedSymbols=symbols;
+   gFondaEnabled=(StringFind(response,"\\"fonda_enabled\\":false")<0);
    gRemoteExecutionEnabled=(StringFind(response,"\"execution_enabled\":true")>=0);
    gRemoteKillSwitch=(StringFind(response,"\"kill_switch\":true")>=0);
    gConfigLoaded=true; return true;
