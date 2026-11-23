@@ -389,7 +389,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('FONDA activé pour ce compte'),
-              subtitle: const Text('ON : les règles macro FONDA s’appliquent à ce compte. OFF : FONDA ne bloque pas ses signaux. Les limites de risque restent actives.'),
+              subtitle: const Text('Active ou désactive FONDA pour ce compte. Ce réglage est enregistré séparément ; le raccordement du filtre macro au moteur qui crée les ordres reste à finaliser. Les limites de risque restent actives.'),
               value: _fondaEnabled,
               onChanged: (v) => setState(() => _fondaEnabled = v),
             ),
