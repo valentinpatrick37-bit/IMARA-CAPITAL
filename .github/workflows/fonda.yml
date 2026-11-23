@@ -51,7 +51,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
 
       - name: Installer les dépendances
         if: steps.guard.outputs.run == 'true'
