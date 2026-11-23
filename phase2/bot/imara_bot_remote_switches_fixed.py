@@ -1,0 +1,1725 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+IMARA CAPITAL - Bot + App Python
+Port du Pine "Gold Signals - EMA Pullback + ASIAN RANGE + WICK IMPULSE M5".
+
+Installation :   pip install MetaTrader5 pandas numpy requests tzdata
+Lancer l'app :   python imara_bot.py
+Sans fenetre :   python imara_bot.py --headless
+Backtest :       python imara_bot.py --backtest XAUUSD      (rejoue le moteur sur l'historique MT5, ecrit un CSV)
+
+- TOUS les parametres sont dans SCHEMA (juste en dessous), avec les valeurs par defaut du Pine.
+  Ils sont tous modifiables dans l'app (un onglet par groupe, comme les groupes du Pine) et sauvegardes dans imara_params.json.
+- Le moteur est evalue UNIQUEMENT a la cloture de bougie (comme onlyOnClose=true dans le Pine).
+- Le meme moteur sert au live, a l'historique (tableau + stats) et au backtest.
+- FONDA : relu toutes les N minutes (fonda_refresh_min=15) ; sert de gate de direction + blackout news.
+- Teste d'abord sur un compte DEMO.
+"""
+import os, sys, json, math, time, re, threading, queue, argparse, traceback
+from datetime import datetime, timezone, timedelta
+from functools import lru_cache
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+import numpy as np
+import pandas as pd
+
+try:
+    import MetaTrader5 as mt5
+except ImportError:
+    mt5 = None
+try:
+    import requests
+except ImportError:
+    requests = None
+
+PARAMS_FILE = "imara_params.json"
+STATE_FILE = "imara_live_state.json"
+
+# =====================================================================================
+#  PARAMETRES  (groupe, cle, defaut, libelle, options)   -> valeurs par defaut = Pine
+# =====================================================================================
+SCHEMA = []
+def P(g, k, d, label, opts=None):
+    SCHEMA.append((g, k, d, label, opts))
+
+G = "01 Connexion MT5 / Execution"
+P(G, "mt5_login", 0, "Login MT5 (compte DEMO)")
+P(G, "mt5_password", "", "Mot de passe MT5")
+P(G, "mt5_server", "", "Serveur MT5 (ex: Broker-Demo)")
+P(G, "mt5_path", "", "Chemin terminal64.exe (optionnel)")
+P(G, "symbols", "XAUUSD", "Symboles broker, separes par des virgules (ex: XAUUSD,EURUSD)")
+P(G, "chart_tf", "M5", "Timeframe du bot (M5 obligatoire pour Wick Impulse)", ["M5", "M15", "M30"])
+P(G, "server_utc_offset_h", 99.0, "Decalage heure serveur broker vs UTC en heures (99 = auto)")
+P(G, "pip_override", 0.0, "Taille d'un pip en prix (0 = auto : XAU 0.1, XAG 0.01, forex point*10)")
+P(G, "history_bars", 4000, "Bougies chargees au demarrage (warm-up + historique)")
+P(G, "execute_trades", True, "Envoyer les ordres sur MT5 (False = signaux + Telegram seulement)")
+P(G, "magic", 26111901, "Magic number")
+P(G, "deviation", 30, "Deviation max (points)")
+P(G, "max_pos_per_strat", 1, "Positions ouvertes max par strategie et par symbole")
+P(G, "max_signal_age_bars", 1.5, "Age max d'un signal pour etre execute (en bougies)")
+P(G, "max_entry_slip_pips", 0.0, "Slippage max entre entry du signal et prix reel (pips, 0 = off)")
+P(G, "live_equity", True, "Lots calcules sur l'equity reelle MT5 (False = capital Compte A)")
+P(G, "poll_seconds", 1.0, "Frequence de la boucle (secondes)")
+
+G = "02 General / Strategies"
+P(G, "symbolMode", "Auto (symbole)", "Mode de fonctionnement", ["Auto (symbole)", "EMA + Asian", "Wick Impulse"])
+P(G, "asianOnForex", True, "Asian Range ON/OFF sur EURUSD / Forex (en plus de Wick Impulse)")
+P(G, "asianFxScale", 0.2, "Echelle des seuils Asian sur Forex (1.0 = reglages Gold)")
+P(G, "asianFxContract", 100000.0, "Contrat Forex (unites par lot) pour les lots des signaux")
+P(G, "asianFxMode", "Les deux", "Mode Asian sur EURUSD / Forex", ["Reintegration", "Breakout", "Les deux"])
+P(G, "atrLen", 14, "ATR length (mesure de conviction)")
+P(G, "cooldownBars", 5, "Cooldown entre 2 signaux (bougies)")
+P(G, "dispTz", "Europe/Lisbon", "Fuseau d'affichage des heures")
+P(G, "useEMAStrat", True, "Activer EMA Pullback")
+P(G, "useAsianStrat", True, "Activer Asian Range (fake-break / reintegration)")
+P(G, "strat_ema_on", True, "ON/OFF TRADES : EMA Pullback (OFF = ni signal Telegram ni ordre ; positions deja ouvertes toujours gerees)")
+P(G, "strat_asian_reint_on", True, "ON/OFF TRADES : Asian Reintegration")
+P(G, "strat_asian_brk_on", True, "ON/OFF TRADES : Asian Breakout")
+P(G, "strat_wick_on", True, "ON/OFF TRADES : Wick Impulse")
+
+G = "03 Sessions (EMA Pullback)"
+P(G, "useSessionFilter", True, "Filtrer les signaux par session")
+P(G, "useLondonSession", True, "Autoriser London")
+P(G, "useNewYorkSession", True, "Autoriser New York")
+P(G, "useAsianSession", False, "Autoriser Asian / Tokyo")
+P(G, "londonSession", "0800-1700", "London (heure locale Europe/London)")
+P(G, "newYorkSession", "0800-1700", "New York (heure locale America/New_York)")
+P(G, "asianSession", "0900-1800", "Asian / Tokyo (heure locale Asia/Tokyo)")
+
+G = "04 Comptes A / B (lots)"
+P(G, "accAName", "Compte A", "A - Nom")
+P(G, "accAEquity", 10000.0, "A - Capital ($) (utilise si equity reelle desactivee + affichage)")
+P(G, "accARisk", 0.5, "A - Risque par trade (%)  <- compte MT5 branche")
+P(G, "accAContract", 100.0, "A - Taille contrat/lot (oz)")
+P(G, "accALotStep", 0.01, "A - Pas de lot")
+P(G, "accAMinLot", 0.01, "A - Lot minimum")
+P(G, "accAMaxLot", 50.0, "A - Lot maximum")
+P(G, "accBName", "Compte B", "B - Nom (stats / projection)")
+P(G, "accBEquity", 5000.0, "B - Capital ($)")
+P(G, "accBRisk", 0.5, "B - Risque par trade (%)")
+P(G, "accBContract", 100.0, "B - Taille contrat/lot (oz)")
+P(G, "accBLotStep", 0.01, "B - Pas de lot")
+P(G, "accBMinLot", 0.01, "B - Lot minimum")
+P(G, "accBMaxLot", 50.0, "B - Lot maximum")
+
+G = "05 Biais H1 + ADX"
+P(G, "htfTimeframe", "H1", "Timeframe du biais", ["M15", "M30", "H1", "H4"])
+P(G, "emaH1Len", 50, "EMA H1")
+P(G, "slopeLookback", 5, "Lookback pente H1 (bougies)")
+P(G, "minSlopePips", 5.0, "Pente min H1 (pips)")
+P(G, "useEMA200", False, "Exiger EMA50 > EMA200 (bull) / < (bear) sur H1")
+P(G, "emaH1SlowLen", 200, "EMA H1 lente")
+P(G, "adxLen", 14, "ADX : DI length")
+P(G, "adxSmooth", 14, "ADX : smoothing")
+P(G, "useADXH1", True, "Filtre ADX H1")
+P(G, "adxMinH1", 15.0, "ADX H1 minimum")
+P(G, "useADXM5", True, "Filtre ADX M5 (timeframe du bot)")
+P(G, "adxMinM5", 12.0, "ADX M5 minimum")
+P(G, "adxReqDIH1", True, "Exiger +DI > -DI (long) / inverse (short) sur H1")
+P(G, "adxReqDIM5", True, "Exiger +DI > -DI sur M5")
+P(G, "adxReqRising", False, "Exiger ADX en hausse sur les filtres actifs")
+P(G, "adxRiseLb", 3, "Lookback ADX en hausse (bougies)")
+
+G = "06 EMA Pullback"
+P(G, "emaFastLen", 20, "EMA rapide")
+P(G, "pullbackTolPips", 15.0, "Tolerance zone EMA20 (pips)")
+P(G, "pbTouchLookback", 6, "Fenetre de recherche du touch EMA (bougies avant le rejet)")
+P(G, "pbSLBufferPips", 10.0, "Buffer SL Pullback (pips)")
+P(G, "depthATRThresh", 1.0, "Seuil profondeur pullback (x ATR)")
+P(G, "bodyATRThresh", 0.5, "Seuil conviction bougie (x ATR)")
+
+G = "07 EMA - Break Even / Trailing"
+P(G, "useBE", True, "Activer Break Even (EMA)")
+P(G, "beTriggerR", 1.0, "Declenchement BE (R)")
+P(G, "beProfitR", 0.25, "SL apres BE (R)")
+P(G, "useTrail", True, "Activer trailing additionnel (EMA)")
+P(G, "trailTriggerR", 2.0, "Declenchement trailing (R)")
+P(G, "trailProfitR", 1.0, "SL apres trailing (R)")
+P(G, "useFollow", True, "Activer trailing SUIVEUR a paliers (EMA)")
+P(G, "followStartR", 3.0, "Suiveur : debut (R)")
+P(G, "followStepR", 1.0, "Suiveur : pas (R)")
+P(G, "followLagR", 1.0, "Suiveur : retard du SL (R)")
+
+G = "08 Profil Timeframe / Quality"
+P(G, "qualityMode", "Auto", "Profil Timeframe", ["Auto", "M5", "M30"])
+P(G, "tpM5R", 2.0, "TP cible M5 (R)")
+P(G, "tpM30R", 3.75, "TP cible M30 (R)")
+P(G, "qualityM5", 71, "Score minimum M5")
+P(G, "qualityM30", 70, "Score minimum M30")
+
+G = "09 Asian Range"
+P(G, "arBrokerMode", "Europe/Lisbon", "Fuseau horaire Asian Range")
+P(G, "arTfMin", 15, "Timeframe de reference de l'EA en minutes (15 = M15, 0 = tous)")
+P(G, "arAllowM5", True, "Autoriser aussi M5 (retests convertis x3)")
+P(G, "arOnePos", True, "1 seul trade Asian ouvert a la fois")
+P(G, "arAsianStart", 0, "Range : debut de construction (h)")
+P(G, "arAsianEnd", 7, "Range : fin de construction = verrouillage (h)")
+P(G, "arTradeStart", -1, "Debut du trading (h, -1 = des la fin du range)")
+P(G, "arEndMon", 17, "Lundi : fin fenetre d'entree (h)")
+P(G, "arEndTue", 17, "Mardi : fin")
+P(G, "arEndWed", 17, "Mercredi : fin")
+P(G, "arEndThu", 17, "Jeudi : fin")
+P(G, "arEndFri", 17, "Vendredi : fin (8 = 7h uniquement)")
+for h_, d_ in ((8, True), (9, False), (10, False), (11, True), (12, True), (13, True), (14, True), (15, True), (16, True)):
+    P(G, "arBlk%02d" % h_, d_, "Bloquer %02dh" % h_)
+for k_, n_ in (("Mon", "Lundi"), ("Tue", "Mardi"), ("Wed", "Mercredi"), ("Thu", "Jeudi"), ("Fri", "Vendredi")):
+    P(G, "arTr" + k_, True, "Jour tradable : " + n_)
+P(G, "arMinRange", 50.0, "Range min (pips)")
+P(G, "arMaxRange", 1000.0, "Range max (pips)")
+P(G, "arUseFake", True, "Mode REINTEGRATION (Gold/BTC)")
+P(G, "arUseBrk", False, "Mode BREAKOUT (Gold/BTC)")
+P(G, "arMinSweep", 10.0, "Sweep min (pips)")
+P(G, "arMaxSweep", 250.0, "Sweep max (pips)")
+P(G, "arMinRatio", 1.5, "Force rejection min : meche / corps")
+P(G, "arReqClose", True, "Exiger la cloture de reintegration dans le range")
+P(G, "arReBuf", 5.0, "Marge autour de la borne (pips)")
+P(G, "arMinReDepth", 10.0, "% min de la bougie qui doit revenir dans le range")
+P(G, "arAllowSame", True, "Reintegration sur la bougie du sweep autorisee")
+P(G, "arRetestMin", 0, "Retest : bougies min")
+P(G, "arRetestMax", 20, "Retest : bougies max")
+P(G, "arRetestTol", 15.0, "Breakout : tolerance retest (pips)")
+P(G, "arSLBuf", 50.0, "Buffer SL (pips)")
+P(G, "arTpMode", "Fixed RR", "Mode TP", ["Opposite Range", "Range Projection", "Fixed RR"])
+P(G, "arTpMult", 1.0, "Projection du range : multiple")
+P(G, "arRRFixed", 7.0, "RR fixe")
+
+G = "10 Asian - BE / Trailing"
+P(G, "arUseBE", True, "Gold/BTC : Activer BE")
+P(G, "arBeTrigR", 1.0, "Gold/BTC : declenchement BE (R)")
+P(G, "arBeProfitR", 0.25, "Gold/BTC : SL apres BE (R)")
+P(G, "arUseTrail", True, "Gold/BTC : trailing additionnel")
+P(G, "arTrailTrigR", 2.0, "Gold/BTC : declenchement trailing (R)")
+P(G, "arTrailProfitR", 1.0, "Gold/BTC : SL apres trailing (R)")
+P(G, "arUseFollow", True, "Gold/BTC : suiveur")
+P(G, "arFollowStartR", 4.0, "Gold/BTC : suiveur debut (R)")
+P(G, "arFollowStepR", 2.0, "Gold/BTC : suiveur pas (R)")
+P(G, "arFollowLagR", 1.0, "Gold/BTC : suiveur retard (R)")
+P(G, "arFxUseBE", True, "Forex : Activer BE")
+P(G, "arFxBeTrigR", 1.0, "Forex : declenchement BE (R)")
+P(G, "arFxBeProfitR", 0.25, "Forex : SL apres BE (R)")
+P(G, "arFxUseTrail", True, "Forex : trailing additionnel")
+P(G, "arFxTrailTrigR", 2.0, "Forex : declenchement trailing (R)")
+P(G, "arFxTrailProfitR", 1.0, "Forex : SL apres trailing (R)")
+P(G, "arFxUseFollow", True, "Forex : suiveur")
+P(G, "arFxFollowStartR", 3.0, "Forex : suiveur debut (R)")
+P(G, "arFxFollowStepR", 1.0, "Forex : suiveur pas (R)")
+P(G, "arFxFollowLagR", 1.0, "Forex : suiveur retard (R)")
+
+G = "11 Asian - Filtres / Score"
+P(G, "arUseAdxH1", False, "Filtre ADX H1")
+P(G, "arAdxH1Min", 15.0, "ADX H1 min")
+P(G, "arAdxH1Max", 60.0, "ADX H1 max")
+P(G, "arUseAdxM", False, "Filtre ADX du timeframe du bot")
+P(G, "arAdxMMin", 15.0, "ADX bot min")
+P(G, "arAdxMMax", 60.0, "ADX bot max")
+P(G, "arBiasMode", "Off", "Biais H1 (EMA50 + pente)", ["Off", "Avec biais H1", "Contre biais H1"])
+P(G, "arMinSLPips", 0.0, "SL min (pips, 0 = off)")
+P(G, "arMaxSLPips", 0.0, "SL max (pips, 0 = off)")
+P(G, "arMinRR", 0.5, "RR minimum (TP/SL) (0 = off)")
+P(G, "arMinScore", 0, "Score Asian minimum (0 = off)")
+P(G, "arScRngMin", 150.0, "Score - Range min (pips)")
+P(G, "arScRngMax", 400.0, "Score - Range max (pips)")
+P(G, "arScDepMin", 10.0, "Score - Sweep profondeur min (pips)")
+P(G, "arScDepMax", 120.0, "Score - Sweep profondeur max (pips)")
+P(G, "arScRatioMin", 1.5, "Score - meche/corps min")
+P(G, "arScReMin", 30.0, "Score - reintegration min (%)")
+P(G, "arScRetMax", 10, "Score - retest max (bougies M15)")
+P(G, "arScSlMin", 70.0, "Score - SL min (pips)")
+P(G, "arScSlMax", 250.0, "Score - SL max (pips)")
+P(G, "arScAdxMin", 15.0, "Score - ADX H1 min")
+P(G, "arScAdxMax", 45.0, "Score - ADX H1 max")
+
+G = "12 Wick Impulse"
+P(G, "wk_iSessTZ", "Europe/Lisbon", "Fuseau des sessions")
+P(G, "wk_iEmaF", 9, "EMA rapide M5 (pente)")
+P(G, "wk_iEmaS", 21, "EMA21 (biais)")
+P(G, "wk_iBiasTF", "M15", "Timeframe du biais", ["M15", "M30", "H1"])
+P(G, "wk_iAtrP", 14, "ATR periode")
+P(G, "wk_iWickMin", 0.50, "Wick/range min (bougie A)")
+P(G, "wk_iBodyMaxA", 0.35, "Corps/range max (bougie A)")
+P(G, "wk_iImpMin", 0.65, "Corps/range min (bougie C impulsion)")
+P(G, "wk_iScoreMin", 70, "Score minimum")
+P(G, "wk_iSlopeThr", 0.0001, "Seuil pente EMA (prix, 6 barres)")
+P(G, "wk_iSlopeAuto", True, "Seuil pente adaptatif au pip")
+P(G, "wk_iScBase", 50.0, "Score de base")
+P(G, "wk_iScSlope", 15.0, "Bonus pente OK")
+P(G, "wk_iScImpCap", 15.0, "Bonus corps/ATR (plafond)")
+P(G, "wk_iScM5Body", 20.0, "Bonus corps M5 >= 60%")
+P(G, "wk_iScSess", 5.0, "Bonus session")
+P(G, "wk_iScPat", 6.0, "Bonus/malus engulfing M5")
+P(G, "wk_iUseSess", False, "Filtrer par session")
+P(G, "wk_iS1H", 8, "Fenetre 1 debut (h)")
+P(G, "wk_iS1M", 0, "Fenetre 1 debut (min)")
+P(G, "wk_iE1H", 11, "Fenetre 1 fin (h)")
+P(G, "wk_iE1M", 0, "Fenetre 1 fin (min)")
+P(G, "wk_iUseW2", False, "Activer fenetre 2")
+P(G, "wk_iS2H", 13, "Fenetre 2 debut (h)")
+P(G, "wk_iS2M", 30, "Fenetre 2 debut (min)")
+P(G, "wk_iE2H", 16, "Fenetre 2 fin (h)")
+P(G, "wk_iE2M", 30, "Fenetre 2 fin (min)")
+P(G, "wk_iAtrMult", 0.30, "Multiplicateur ATR M5 (SL)")
+P(G, "wk_iBaseStop", 8, "Plancher SL (pips) - 8 auto si JPY")
+P(G, "wk_iSimSpread", 20.0, "Spread simule (points) - historique/backtest")
+P(G, "wk_iMaxSpread", 30.0, "Spread max autorise (points) - live compare au spread reel")
+P(G, "wk_iContractA", 100000.0, "Contrat EURUSD - Compte A")
+P(G, "wk_iContractB", 100000.0, "Contrat EURUSD - Compte B")
+P(G, "wk_iOneTrade", False, "1 trade par jour")
+P(G, "wk_iMaxSL", 2, "Max SL par jour")
+P(G, "wk_iBETrig", 0.9, "BE : declenchement (R)")
+P(G, "wk_iBELock", 0.25, "BE : SL verrouille a (R)")
+P(G, "wk_iLockAt", 2.0, "Lock : declenchement (R)")
+P(G, "wk_iLockR", 1.0, "Lock : SL verrouille a (R)")
+P(G, "wk_iTrailR", 1.5, "Trailing : debut (R)")
+P(G, "wk_iTrailMult", 1.5, "Trailing : multiplicateur ATR M15")
+P(G, "wk_iTpR", 0.0, "TP fixe (R) - 0 = trailing only")
+P(G, "wk_iMaxBars", 0, "Sortie temps : max barres (0 = off)")
+P(G, "wk_iMgmt", "Close", "Prix utilise pour la gestion", ["Close", "High-Low"])
+
+G = "13 Fonda / News"
+P(G, "fonda_on", True, "Fonda actif")
+P(G, "fonda_refresh_min", 15, "Relecture du fonda toutes les N minutes")
+P(G, "fonda_gate_on", True, "GATE : pas de trade contre la direction fonda")
+P(G, "fonda_block_neutral", False, "Bloquer aussi quand le fonda est NEUTRE")
+P(G, "fonda_thr", 0.25, "Seuil de score pour BULL / BEAR (-1..+1)")
+P(G, "fonda_dxy_symbol", "USDX", "Symbole indice dollar chez ton broker (vide = off)")
+P(G, "fonda_us10y_symbol", "", "Symbole US 10 ans chez ton broker (vide = off)")
+P(G, "fonda_eur_symbol", "EURUSD", "Symbole EURUSD chez ton broker")
+P(G, "fonda_w_dxy", 0.6, "Poids dollar (inverse pour l'or)")
+P(G, "fonda_w_y10", 0.4, "Poids rendements US 10 ans (inverse pour l'or)")
+P(G, "fonda_manual_gold", "Auto", "Direction OR forcee", ["Auto", "BULL", "BEAR", "NEUTRE"])
+P(G, "fonda_manual_eur", "Auto", "Direction EURUSD forcee", ["Auto", "BULL", "BEAR", "NEUTRE"])
+P(G, "fonda_external_json", "", "Fichier JSON fonda externe (ex: {\"gold\":\"BULL\",\"eur\":\"BEAR\"}) relu toutes les N min")
+P(G, "news_blackout_on", True, "Blackout news (pas de nouveau trade autour des grosses news)")
+P(G, "news_before_min", 60, "Blackout : minutes AVANT")
+P(G, "news_after_min", 60, "Blackout : minutes APRES")
+P(G, "news_keywords", "CPI,FOMC,Fed,Powell,Non-Farm,NFP,Federal Funds,PCE,Unemployment Rate,ECB,Lagarde", "Mots-cles des news (high impact USD/EUR)")
+P(G, "news_calendar_url", "https://nfs.faireconomy.media/ff_calendar_thisweek.json", "URL calendrier eco (JSON)")
+P(G, "news_manual_events", "", "News manuelles UTC 'YYYY-MM-DD HH:MM;YYYY-MM-DD HH:MM'")
+P(G, "fonda_recap_times", "07:45,14:00,20:00", "Heures du recap fonda Telegram (fuseau affichage)")
+
+G = "14 Telegram"
+P(G, "tg_on", True, "Telegram actif")
+P(G, "tg_token", "", "Bot token")
+P(G, "tg_chat_id", "", "Chat ID")
+P(G, "tg_ev_start", True, "Message : bot actif")
+P(G, "tg_ev_setup", True, "Message : signal / setup")
+P(G, "tg_ev_range", True, "Message : range asiatique pret / invalide + sweep")
+P(G, "tg_ev_be", True, "Message : trade passe en BE / trailing")
+P(G, "tg_ev_sl", True, "Message : SL touche")
+P(G, "tg_ev_tp", True, "Message : TP touche")
+P(G, "tg_ev_fonda", True, "Message : changement de direction fonda + recap")
+
+G = "15 Controle distant (app)"
+P(G, "remote_on", False, "Lire les ON/OFF des strategies depuis l'app (Supabase app_settings)")
+P(G, "remote_refresh_s", 30, "Relecture toutes les N secondes (min 10)")
+P(G, "supabase_url", "", "Supabase URL (ou variable SUPABASE_URL)")
+P(G, "supabase_service_key", "", "Supabase service_role key (ou variable SUPABASE_SERVICE_KEY)")
+P(G, "supabase_user_id", "", "Supabase user id (ou variable SUPABASE_USER_ID)")
+
+
+def _cast(default, v):
+    if isinstance(default, bool):
+        return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "oui", "yes", "on")
+    if isinstance(default, int):
+        return int(float(v))
+    if isinstance(default, float):
+        return float(v)
+    return str(v)
+
+class Cfg:
+    def __init__(self):
+        self.__dict__["v"] = {k: d for _, k, d, _, _ in SCHEMA}
+        self.__dict__["defaults"] = {k: d for _, k, d, _, _ in SCHEMA}
+    def __getattr__(self, k):
+        try:
+            return self.__dict__["v"][k]
+        except KeyError:
+            raise AttributeError(k)
+    def set(self, k, val):
+        self.v[k] = _cast(self.defaults[k], val)
+    def load(self, path=PARAMS_FILE):
+        if os.path.exists(path):
+            try:
+                for k, val in json.load(open(path, encoding="utf-8")).items():
+                    if k in self.defaults:
+                        self.set(k, val)
+            except Exception as e:
+                print("Params illisibles:", e)
+    def save(self, path=PARAMS_FILE):
+        json.dump(self.v, open(path, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+
+# =====================================================================================
+#  OUTILS
+# =====================================================================================
+TFMIN = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240}
+CCY = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "NOK", "SEK", "MXN", "ZAR", "SGD", "HKD", "TRY", "PLN", "CZK", "HUF", "CNH"}
+
+def tf_const(name):
+    return {"M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5, "M15": mt5.TIMEFRAME_M15, "M30": mt5.TIMEFRAME_M30,
+            "H1": mt5.TIMEFRAME_H1, "H4": mt5.TIMEFRAME_H4}[name]
+
+@lru_cache(None)
+def Z(name):
+    return ZoneInfo(name)
+
+def ldt(ts, tz):
+    return datetime.fromtimestamp(int(ts), Z(tz))
+
+def parse_sess(s):
+    a, b = s.split(":")[0].split("-")
+    return int(a[:2]) * 60 + int(a[2:]), int(b[:2]) * 60 + int(b[2:])
+
+def in_sess(ts, sess, tz):
+    d = ldt(ts, tz)
+    m = d.hour * 60 + d.minute
+    a, b = parse_sess(sess)
+    return (a <= m < b) if a <= b else (m >= a or m < b)
+
+def is_forex(sym):
+    m = re.match(r"^([A-Z]{3})([A-Z]{3})", sym.upper())
+    return bool(m) and m.group(1) in CCY and m.group(2) in CCY
+
+def rnd(x):  # math.round Pine (demi vers le haut)
+    return int(math.floor(x + 0.5))
+
+def ema(x, n):
+    return pd.Series(x).ewm(span=n, adjust=False).mean().values
+
+def rma(x, n):
+    return pd.Series(x).ewm(alpha=1.0 / n, adjust=False).mean().values
+
+def tr_(h, l, c):
+    pc = np.concatenate(([np.nan], c[:-1]))
+    return np.nanmax(np.vstack([h - l, np.abs(h - pc), np.abs(l - pc)]), axis=0)
+
+def atr_(h, l, c, n):
+    return rma(tr_(h, l, c), n)
+
+def dmi_(h, l, c, n, sm):
+    with np.errstate(all="ignore"):
+        up = np.diff(h, prepend=np.nan)
+        dn = -np.diff(l, prepend=np.nan)
+        pdm = np.where((up > dn) & (up > 0), up, 0.0)
+        mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
+        trr = rma(tr_(h, l, c), n)
+        pdi = 100 * rma(pdm, n) / trr
+        mdi = 100 * rma(mdm, n) / trr
+        sm_ = pdi + mdi
+        sm_ = np.where(sm_ == 0, 1.0, sm_)
+        adx = 100 * rma(np.abs(pdi - mdi) / sm_, sm)
+    return adx, pdi, mdi
+
+def rising(x, lb):
+    r = np.zeros(len(x), dtype=bool)
+    if len(x) > lb:
+        with np.errstate(all="ignore"):
+            r[lb:] = x[lb:] > x[:-lb]
+    return r
+
+def shift(x, k):
+    o = np.full(len(x), np.nan)
+    if k < len(x):
+        o[k:] = x[:len(x) - k]
+    return o
+
+def map_htf(t_chart, t_htf_open, htf_min, series):
+    """Valeur de la derniere bougie HTF CLOTUREE a l'ouverture de chaque bougie du chart."""
+    end = t_htf_open + htf_min * 60
+    idx = np.searchsorted(end, t_chart, side="right") - 1
+    out = []
+    for s_ in series:
+        s_ = np.asarray(s_, dtype=float)
+        out.append(np.where(idx >= 0, s_[np.clip(idx, 0, None)], np.nan))
+    return out
+
+def calc_lots(dist, equity, risk_pct, contract, step, mn, mx):
+    risk_amt = equity * risk_pct / 100.0
+    per_lot = dist * contract
+    lots = risk_amt / per_lot if per_lot > 0 else 0.0
+    lots = math.floor(lots / step + 1e-9) * step
+    lots = max(mn, min(mx, lots))
+    return round(lots, 4)
+
+def f2(x):
+    try:
+        return "%.2f" % x
+    except Exception:
+        return str(x)
+
+def mg(C, kind, fx=False):
+    if kind == "ema":
+        return SimpleNamespace(useBE=C.useBE, beT=C.beTriggerR, beP=C.beProfitR, useTr=C.useTrail, trT=C.trailTriggerR,
+                               trP=C.trailProfitR, useFo=C.useFollow, foT=C.followStartR, foS=C.followStepR, foL=C.followLagR)
+    if fx:
+        return SimpleNamespace(useBE=C.arFxUseBE, beT=C.arFxBeTrigR, beP=C.arFxBeProfitR, useTr=C.arFxUseTrail, trT=C.arFxTrailTrigR,
+                               trP=C.arFxTrailProfitR, useFo=C.arFxUseFollow, foT=C.arFxFollowStartR, foS=C.arFxFollowStepR, foL=C.arFxFollowLagR)
+    return SimpleNamespace(useBE=C.arUseBE, beT=C.arBeTrigR, beP=C.arBeProfitR, useTr=C.arUseTrail, trT=C.arTrailTrigR,
+                           trP=C.arTrailProfitR, useFo=C.arUseFollow, foT=C.arFollowStartR, foS=C.arFollowStepR, foL=C.arFollowLagR)
+
+STRAT_NAME = {1: "EMA PB", 2: "ASIAN REINT", 3: "ASIAN BRK", 4: "WICK"}
+
+# =====================================================================================
+#  SIMULATION D'UN TRADE EMA / ASIAN (historique : BE + trailing + suiveur, comme le Pine)
+# =====================================================================================
+class Sim:
+    def __init__(s, sig, bidx):
+        s.sig = sig; s.dir = sig.side; s.entry = sig.entry; s.sl0 = sig.sl; s.tp = sig.tp
+        s.risk = abs(sig.entry - sig.sl); s.stop = sig.sl; s.m = sig.mgmt; s.rr = sig.rr
+        s.be = False; s.trail = False; s.fo = False; s.stat = 0; s.R = 0.0; s.bidx = bidx; s.closeT = 0
+
+    def _close(s, stat, R, t):
+        s.stat = stat; s.R = R; s.closeT = t
+
+    def manage(s, h, l, t):
+        if s.stat != 0 or s.risk <= 0:
+            return
+        d = s.dir; m = s.m; e = s.entry; r = s.risk
+        trig = e + d * m.beT * r
+        slHit = (l <= s.stop) if d == 1 else (h >= s.stop)
+        tpHit = (h >= s.tp) if d == 1 else (l <= s.tp)
+        trigHit = (h >= trig) if d == 1 else (l <= trig)
+        if not s.be:
+            if slHit:
+                s._close(-1, -1.0, t)
+            elif m.useBE and trigHit:
+                s.stop = e + d * m.beP * r
+                s.be = True
+            elif tpHit:
+                s._close(1, s.rr, t)
+        else:
+            trP = e + d * m.trT * r
+            trHit = (h >= trP) if d == 1 else (l <= trP)
+            if slHit:
+                s._close(2, (s.stop - e) / r * d, t)
+            elif m.useTr and not s.trail and trHit and s.rr > m.trT:
+                new = e + d * m.trP * r
+                s.stop = max(s.stop, new) if d == 1 else min(s.stop, new)
+                s.trail = True
+            elif tpHit:
+                s._close(1, s.rr, t)
+        if s.stat == 0 and m.useFo and m.foS > 0:
+            fav = (h - e) / r if d == 1 else (e - l) / r
+            if fav >= m.foT:
+                lvl = m.foT + math.floor((fav - m.foT) / m.foS + 1e-9) * m.foS
+                ns = e + d * (lvl - m.foL) * r
+                best = max(s.stop, ns) if d == 1 else min(s.stop, ns)
+                if best != s.stop:
+                    s.stop = best; s.be = True; s.fo = True
+
+    def label(s):
+        if s.stat == 0: return "OPEN"
+        if s.stat == 1: return "+%sR" % f2(s.R)
+        if s.stat == 2: return "%s +%sR" % ("SUIVEUR" if s.fo else "TRAIL" if s.trail else "BE", f2(s.R))
+        return "-1R"
+
+def wick_target(C, d, e, r, ref, cur_sl, stage, m15atr):
+    """Palier de gestion Wick (BE -> lock -> trailing ATR M15). Retourne (nouveau SL ou None, nouveau stage)."""
+    rn = (ref - e) / r * d
+    nsl = None; ns = stage
+    if rn >= C.wk_iTrailR:
+        nsl = ref - d * C.wk_iTrailMult * m15atr; ns = 3
+    elif rn >= C.wk_iLockAt:
+        nsl = e + d * C.wk_iLockR * r; ns = 2
+    elif rn >= C.wk_iBETrig:
+        nsl = e + d * C.wk_iBELock * r; ns = 1
+    if nsl is not None and not (np.isnan(nsl)):
+        if (nsl > cur_sl) if d == 1 else (nsl < cur_sl):
+            return nsl, max(stage, ns)
+    return None, stage
+
+def stats(rows):
+    n = len(rows); w = b = l = o = 0; net = 0.0; eq = pk = dd = 0.0; gp = gl = 0.0; ls = ms = 0
+    for r in rows:
+        st = r["stat"]
+        if st == 0: o += 1; continue
+        R = -1.0 if st == -1 else r["R"]
+        net += R; eq += R; pk = max(pk, eq); dd = max(dd, pk - eq)
+        if st == 1: w += 1
+        elif st == 2: b += 1
+        else: l += 1
+        if st == -1: ls += 1; ms = max(ms, ls); gl += 1.0
+        else:
+            ls = 0
+            if R > 0: gp += R
+    cl = w + b + l
+    return dict(n=n, w=w, be=b, l=l, open=o, wr=(100.0 * w / cl if cl else 0.0), net=net, dd=dd,
+                pf=(gp / gl if gl > 0 else float("nan")), avg=(net / cl if cl else 0.0), ls=ms)
+
+def stats_txt(st):
+    return "%d trades | W %d | BE/Trail %d | L %d | Open %d | WR %.1f%% | Net %sR | MaxDD -%sR | PF %s | R/trade %s | LS %d" % (
+        st["n"], st["w"], st["be"], st["l"], st["open"], st["wr"], f2(st["net"]), f2(st["dd"]),
+        "-" if np.isnan(st["pf"]) else f2(st["pf"]), f2(st["avg"]), st["ls"])
+
+# =====================================================================================
+#  MACHINE D'ETATS ASIAN RANGE (1 instance reintegration, 1 instance breakout)
+# =====================================================================================
+class ArM:
+    def __init__(s, fk):
+        s.fk = fk; s.reset()
+    def reset(s):
+        s.st = 4; s.attL = False; s.attS = False; s.brk = None; s.brkT = 0; s.rtx = None; s.rtb = 0
+        s.swD = s.swW = s.swB = s.swR = s.reen = 0.0
+
+    def step(s, E, go, dayNew, lockOK, phase, j):
+        C = E.C; pip = E.pip; S = E.arS; fk = s.fk
+        out = dict(L=False, S=False, ev=0, sig=None)
+        if not go:
+            return out
+        O_, H_, L_, C_ = E.O[j], E.H[j], E.L[j], E.Cl[j]; T_ = int(E.T[j])
+        tpm = "Range Projection" if (not fk and C.arTpMode == "Opposite Range") else C.arTpMode
+        if dayNew: s.reset()
+        if lockOK: s.st = 1
+        if s.st != 4 and phase == 2:
+            s.st = 4
+        elif s.st != 4 and phase == 1:
+            if s.st == 1:
+                if fk:
+                    if not s.attL and L_ < E.arLow:
+                        dep = (E.arLow - L_) / pip; bdy = abs(C_ - O_) / pip; lw = (min(O_, C_) - L_) / pip; rat = lw / max(bdy, 0.1)
+                        if C.arMinSweep * S <= dep <= C.arMaxSweep * S and rat >= C.arMinRatio:
+                            s.brk = E.arLow; s.brkT = T_; s.rtx = L_; s.rtb = 0
+                            s.swD = dep; s.swW = lw; s.swB = bdy; s.swR = rat; s.reen = 0.0; s.st = 2; out["ev"] = 1
+                    if not s.attS and s.st == 1 and H_ > E.arHigh:
+                        dep = (H_ - E.arHigh) / pip; bdy = abs(C_ - O_) / pip; uw = (H_ - max(O_, C_)) / pip; rat = uw / max(bdy, 0.1)
+                        if C.arMinSweep * S <= dep <= C.arMaxSweep * S and rat >= C.arMinRatio:
+                            s.brk = E.arHigh; s.brkT = T_; s.rtx = H_; s.rtb = 0
+                            s.swD = dep; s.swW = uw; s.swB = bdy; s.swR = rat; s.reen = 0.0; s.st = 3; out["ev"] = -1
+                else:
+                    if not s.attL and C_ > E.arHigh:
+                        s.brk = E.arHigh; s.brkT = T_; s.rtx = L_; s.rtb = 0
+                        s.swD = s.swW = s.swB = s.swR = 0.0; s.st = 2; out["ev"] = 1
+                    elif not s.attS and C_ < E.arLow:
+                        s.brk = E.arLow; s.brkT = T_; s.rtx = H_; s.rtb = 0
+                        s.swD = s.swW = s.swB = s.swR = 0.0; s.st = 3; out["ev"] = -1
+            elif s.st in (2, 3):
+                isL = s.st == 2
+                s.rtb += 1
+                if isL:
+                    if L_ < s.rtx: s.rtx = L_
+                else:
+                    if H_ > s.rtx: s.rtx = H_
+                if fk:
+                    candle = max(H_ - L_, E.mintick)
+                    depIn = max(0.0, C_ - E.arLow) if isL else max(0.0, E.arHigh - C_)
+                    s.reen = 100.0 * depIn / candle
+                    touched = (L_ <= s.brk + C.arReBuf * S * pip) if isL else (H_ >= s.brk - C.arReBuf * S * pip)
+                    closeIn = E.arLow < C_ < E.arHigh
+                    conf = touched and closeIn and s.reen >= C.arMinReDepth and (C.arAllowSame or T_ > s.brkT)
+                else:
+                    touched = (L_ <= s.brk + C.arRetestTol * S * pip) if isL else (H_ >= s.brk - C.arRetestTol * S * pip)
+                    conf = touched and ((C_ > s.brk) if isL else (C_ < s.brk))
+                if s.rtb >= max(0, E.retMinE):
+                    if conf and not (C.arOnePos and E.hasOpen):
+                        e_ = C_
+                        sl_ = (s.rtx - C.arSLBuf * S * pip) if isL else (s.rtx + C.arSLBuf * S * pip)
+                        d_ = (e_ - sl_) if isL else (sl_ - e_)
+                        if d_ > 0:
+                            if isL:
+                                tp_ = E.arHigh if tpm == "Opposite Range" else (e_ + (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ + C.arRRFixed * d_)
+                                tp_ = max(tp_, e_ + E.mintick); rr_ = (tp_ - e_) / d_
+                            else:
+                                tp_ = E.arLow if tpm == "Opposite Range" else (e_ - (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ - C.arRRFixed * d_)
+                                tp_ = min(tp_, e_ - E.mintick); rr_ = (e_ - tp_) / d_
+                            slp = d_ / pip; rng = (E.arHigh - E.arLow) / pip
+                            sc = E.ar_score(fk, rng, s.swD, s.swR, s.reen, s.rtb, slp, E.cur["adxH"])
+                            if E.ar_filters(isL, slp, rr_, sc):
+                                out["L" if isL else "S"] = True
+                                out["sig"] = dict(entry=e_, sl=sl_, tp=tp_, rt=s.rtb, score=sc, rtx=s.rtx, dep=s.swD, wk=s.swW,
+                                                  bd=s.swB, ra=s.swR, re=s.reen)
+                        if isL: s.attL = True; s.st = 4 if s.attS else 1
+                        else: s.attS = True; s.st = 4 if s.attL else 1
+                    elif s.rtb > E.retMaxE:
+                        if isL: s.attL = True; s.st = 4 if s.attS else 1
+                        else: s.attS = True; s.st = 4 if s.attL else 1
+        return out
+
+# =====================================================================================
+#  MOTEUR (1 par symbole) : EMA Pullback + Asian Range + Wick Impulse
+# =====================================================================================
+class Engine:
+    def __init__(s, bot, sym):
+        s.bot = bot; s.C = bot.C; s.sym = sym
+        s.point = 0.01; s.digits = 2; s.mintick = 0.01; s.pip = 0.1; s.quoteUSD = 1.0
+        s.reset()
+
+    def reset(s):
+        s.last_t = 0; s.bidx = 0; s.sims = []; s.openSims = []; s.wk_trades = []; s.sig_counter = 0
+        s.lastPbL = None; s.lastPbS = None
+        s.arCurDay = 0; s.arStartBar = None; s.arHigh = None; s.arLow = None
+        s.arLocked = False; s.arRangeOk = False; s.hasOpen = False; s.arRangePips = None
+        s.mf = ArM(True); s.mb = ArM(False)
+        s.events = []; s.cur = {"adxH": float("nan")}; s.dash = {}
+        s.wk = SimpleNamespace(inTrade=False, dir=0, bar=0, tTime=0, entry=0.0, sl=0.0, sl0=0.0, risk=0.0, tp=None, mfe=0.0, mae=0.0,
+                               stage=0, score=0.0, curDay=0, slToday=0, closedToday=False, dayLocked=False, lots=(0, 0), slPips=0.0,
+                               cum=0.0, tOpenIdx=0)
+
+    def setup(s, info, quote_rate=1.0):
+        C = s.C
+        s.point = info.point; s.digits = info.digits; s.mintick = info.point
+        up = s.sym.upper()
+        if C.pip_override > 0: s.pip = C.pip_override
+        elif "XAU" in up or "GOLD" in up: s.pip = 0.1
+        elif "XAG" in up or "SILVER" in up: s.pip = 0.01
+        else: s.pip = info.point * 10
+        s.quoteUSD = quote_rate
+
+    # ---------- routage par symbole ----------
+    def route(s):
+        C = s.C; up = s.sym.upper()
+        gold = any(k in up for k in ("XAU", "XAG", "GOLD", "SILVER", "BTC", "ETH"))
+        s.wickAuto = ("EURUSD" in up) or (is_forex(up) and not gold)
+        auto = C.symbolMode.startswith("Auto")
+        s.wickOn = C.symbolMode == "Wick Impulse" or (auto and s.wickAuto)
+        s.emaOn = C.symbolMode == "EMA + Asian" or (auto and not s.wickAuto)
+        s.asianExtra = C.asianOnForex and s.wickOn
+        s.arS = C.asianFxScale if s.wickAuto else 1.0
+        s.tfm = TFMIN[C.chart_tf]; s.tfsec = s.tfm * 60
+        s.arTfOk = C.arTfMin == 0 or (s.tfm == C.arTfMin or (C.arAllowM5 and s.tfm == 5))
+        s.arTfScale = (C.arTfMin / s.tfm) if (C.arTfMin > 0 and s.tfm < C.arTfMin) else 1.0
+        s.retMinE = rnd(C.arRetestMin * s.arTfScale); s.retMaxE = rnd(C.arRetestMax * s.arTfScale)
+        # Remote switches are applied before strategy generation, not only at execution.
+        s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and C.strat_asian_reint_on
+        s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and C.strat_asian_brk_on
+        s.arActive = (s.emaOn or s.asianExtra) and C.useAsianStrat and s.arTfOk and (s.arFakeOn or s.arBrkOn)
+        s.cA = C.asianFxContract if s.wickAuto else C.accAContract
+        s.cB = C.asianFxContract if s.wickAuto else C.accBContract
+
+    # ---------- donnees ----------
+    def update_data(s, dc, dh, db, dm):
+        C = s.C; s.route()
+        s.T = dc["time"].values.astype(np.int64)
+        s.O = dc["open"].values; s.H = dc["high"].values; s.L = dc["low"].values; s.Cl = dc["close"].values
+        n = len(s.T)
+        s.ef = ema(s.Cl, C.emaFastLen)
+        s.atr = atr_(s.H, s.L, s.Cl, C.atrLen)
+        s.adxC, s.dipC, s.dimC = dmi_(s.H, s.L, s.Cl, C.adxLen, C.adxSmooth)
+        s.riseC = rising(s.adxC, C.adxRiseLb)
+        # biais H1 : derniere bougie H1 cloturee a l'ouverture de la bougie courante
+        hm = TFMIN[C.htfTimeframe]
+        e50 = ema(dh["close"].values, C.emaH1Len); e200 = ema(dh["close"].values, C.emaH1SlowLen)
+        ax, dp, dm_ = dmi_(dh["high"].values, dh["low"].values, dh["close"].values, C.adxLen, C.adxSmooth)
+        rs = rising(ax, C.adxRiseLb).astype(float)
+        m = map_htf(s.T, dh["time"].values.astype(np.int64), hm, [e50, e200, dh["close"].values, shift(e50, C.slopeLookback), ax, dp, dm_, rs])
+        s.h = dict(ema=m[0], slow=m[1], close=m[2], past=m[3], adx=m[4], dip=m[5], dim=m[6], rise=m[7])
+        # Wick : biais (M15 par defaut) et ATR M15 (derniere bougie cloturee a l'ouverture)
+        s.ema9 = ema(s.Cl, C.wk_iEmaF); s.atrW = atr_(s.H, s.L, s.Cl, C.wk_iAtrP)
+        bm = TFMIN[C.wk_iBiasTF]
+        mb = map_htf(s.T, db["time"].values.astype(np.int64), bm, [db["close"].values, ema(db["close"].values, C.wk_iEmaS)])
+        s.bc, s.be_ = mb
+        s.m15atr = map_htf(s.T, dm["time"].values.astype(np.int64), 15, [atr_(dm["high"].values, dm["low"].values, dm["close"].values, C.wk_iAtrP)])[0]
+
+    def process_new(s, start_min=60):
+        sigs = []
+        for j in range(len(s.T)):
+            if j < start_min or int(s.T[j]) <= s.last_t:
+                continue
+            sigs += s.process_bar(j)
+            s.last_t = int(s.T[j])
+        return sigs
+
+    # ---------- helpers Asian ----------
+    def ar_score(s, fk, rng, dep, rat, reen, retb, slp, adxv):
+        C = s.C; S = s.arS; pts = 0
+        pts += 1 if C.arScRngMin * S <= rng <= C.arScRngMax * S else 0
+        pts += 1 if (not fk) or (C.arScDepMin * S <= dep <= C.arScDepMax * S) else 0
+        pts += 1 if (not fk) or rat >= C.arScRatioMin else 0
+        pts += 1 if (not fk) or reen >= C.arScReMin else 0
+        pts += 1 if retb <= C.arScRetMax * s.arTfScale else 0
+        pts += 1 if C.arScSlMin * S <= slp <= C.arScSlMax * S else 0
+        pts += 1 if (not np.isnan(adxv)) and C.arScAdxMin <= adxv <= C.arScAdxMax else 0
+        return rnd(100.0 * pts / 7.0)
+
+    def ar_filters(s, isL, slp, rr, score):
+        C = s.C; S = s.arS; c = s.cur; ok = True
+        if C.arUseAdxH1: ok = ok and (not np.isnan(c["adxH"])) and C.arAdxH1Min <= c["adxH"] <= C.arAdxH1Max
+        if C.arUseAdxM: ok = ok and (not np.isnan(c["adxC"])) and C.arAdxMMin <= c["adxC"] <= C.arAdxMMax
+        if C.arBiasMode == "Avec biais H1": ok = ok and (c["bull"] if isL else c["bear"])
+        elif C.arBiasMode == "Contre biais H1": ok = ok and (c["bear"] if isL else c["bull"])
+        if C.arMinSLPips > 0: ok = ok and slp >= C.arMinSLPips * S
+        if C.arMaxSLPips > 0: ok = ok and slp <= C.arMaxSLPips * S
+        if C.arMinRR > 0: ok = ok and rr >= C.arMinRR
+        if C.arMinScore > 0: ok = ok and score >= C.arMinScore
+        return ok
+
+    def quality(s, isL, j, atr, h1Dist, slope, isM5):
+        C = s.C; pip = s.pip
+        h1D = h1Dist if isL else -h1Dist; slD = slope if isL else -slope
+        depth = abs(s.L[j - 2] - s.ef[j - 2]) / atr if isL else abs(s.H[j - 2] - s.ef[j - 2]) / atr
+        c = s.Cl[j]; o = s.O[j]; body = abs(c - o); rng = s.H[j] - s.L[j]
+        bR = body / rng if rng > 0 else 0.0; bA = body / atr if atr > 0 else 0.0
+        dEma = abs(c - s.ef[j]) / atr; rej = abs(s.Cl[j - 1] - s.ef[j - 1]) / pip
+        adxC = s.adxC[j]; adxH = s.cur["adxH"]; sc = 0.0
+        if isM5:
+            sc += 20 if h1D <= 180 else 14 if h1D <= 280 else 7 if h1D <= 400 else 0
+            sc += 20 if dEma <= 1.15 else 13 if dEma <= 1.45 else 6 if dEma <= 1.75 else 0
+            sc += 15 if depth <= 0.55 else 10 if depth <= 0.85 else 4 if depth <= 1.10 else 0
+            sc += 15 if 10 <= rej <= 25 else 9 if 5 <= rej <= 35 else 3
+            sc += 10 if bR <= 0.82 else 6 if bR <= 0.90 else 2
+            sc += 10 if 0.55 <= bA <= 1.05 else 5 if bA <= 1.30 else 1
+            sc += 10 if 18 <= adxC <= 25 else 6 if 15 <= adxC <= 28 else 2
+        else:
+            sc += 5 if h1D < 100 else 12 if h1D < 250 else 20 if h1D <= 650 else 10 if h1D <= 900 else 0
+            sc += 10 if slD >= 20 else 7 if slD > 0 else 2
+            sc += 20 if bA >= 0.85 else 14 if bA >= 0.65 else 8 if bA >= 0.50 else 2
+            sc += 15 if 0.65 <= bR <= 0.85 else 10 if 0.55 <= bR <= 0.95 else 3
+            sc += 15 if 1.0 <= dEma <= 1.8 else 10 if 0.70 <= dEma <= 2.0 else 3
+            sc += 10 if 50 <= rej <= 130 else 6 if 30 <= rej <= 180 else 2
+            sc += 5 if depth <= 0.80 else 3 if depth <= 1.20 else 0
+            sc += 5 if 20 <= adxH <= 32 else 3 if 18 <= adxH <= 38 else 1
+        return rnd(min(100.0, max(0.0, sc))), depth
+
+    def mk_sig(s, strat, side, t, entry, sl, tp, score, mgmt, info, lotsA=None, lotsB=None):
+        d = abs(entry - sl)
+        s.sig_counter += 1
+        return SimpleNamespace(id=s.sig_counter, sym=s.sym, strat=strat, side=side, t=t, entry=entry, sl=sl, tp=tp,
+                               rr=(abs(tp - entry) / d if (tp and d > 0) else 0.0), slPips=d / s.pip, score=score, mgmt=mgmt,
+                               info=info, lotA=lotsA, lotB=lotsB, fresh=False)
+
+    # =====================================================================
+    #  UNE BOUGIE CLOTUREE
+    # =====================================================================
+    def process_bar(s, j):
+        C = s.C; pip = s.pip; sigs = []
+        t = int(s.T[j]); o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
+        s.bidx += 1; s.route()
+        atr = s.atr[j]
+        emaH1 = s.h["ema"][j]; slowH1 = s.h["slow"][j]; h1c = s.h["close"][j]; past = s.h["past"][j]
+        adxH = s.h["adx"][j]; dipH = s.h["dip"][j]; dimH = s.h["dim"][j]; riseH = s.h["rise"][j] > 0.5
+        adxC = s.adxC[j]; dipC = s.dipC[j]; dimC = s.dimC[j]; riseC = s.riseC[j]
+        slope = (emaH1 - past) / pip; h1Dist = (h1c - emaH1) / pip
+        bull = bool(slope >= C.minSlopePips and h1c > emaH1 and (not C.useEMA200 or emaH1 > slowH1))
+        bear = bool(slope <= -C.minSlopePips and h1c < emaH1 and (not C.useEMA200 or emaH1 < slowH1))
+        s.cur = dict(adxH=adxH, adxC=adxC, bull=bull, bear=bear)
+
+        def adx_ok(isL):
+            ok = True
+            if C.useADXH1:
+                ok = ok and (not np.isnan(adxH)) and adxH >= C.adxMinH1
+                ok = ok and (not C.adxReqRising or riseH)
+                ok = ok and (not C.adxReqDIH1 or ((dipH > dimH) if isL else (dimH > dipH)))
+            if C.useADXM5:
+                ok = ok and (not np.isnan(adxC)) and adxC >= C.adxMinM5
+                ok = ok and (not C.adxReqRising or riseC)
+                ok = ok and (not C.adxReqDIM5 or ((dipC > dimC) if isL else (dimC > dipC)))
+            return ok
+
+        inL = in_sess(t, C.londonSession, "Europe/London"); inNY = in_sess(t, C.newYorkSession, "America/New_York")
+        inA = in_sess(t, C.asianSession, "Asia/Tokyo")
+        sessOK = (not C.useSessionFilter) or ((C.useLondonSession and inL) or (C.useNewYorkSession and inNY) or (C.useAsianSession and inA))
+
+        # ---------------- EMA PULLBACK ----------------
+        isM5 = C.qualityMode == "M5" or (C.qualityMode == "Auto" and s.tfm == 5)
+        isM30 = C.qualityMode == "M30" or (C.qualityMode == "Auto" and s.tfm == 30)
+        profRR = C.tpM30R if isM30 else C.tpM5R
+        minQ = C.qualityM30 if isM30 else C.qualityM5
+        pbL = pbS = False; qL = qS = 0; lagL = lagS = None; depL = depS = 0.0; forte = False
+        if s.emaOn and C.useEMAStrat and C.strat_ema_on and atr > 0 and not np.isnan(emaH1):
+            tol = C.pullbackTolPips * pip
+            for i in range(2, C.pbTouchLookback + 2):
+                if lagL is None and s.L[j - i] <= s.ef[j - i] + tol: lagL = i
+                if lagS is None and s.H[j - i] >= s.ef[j - i] - tol: lagS = i
+            rejL = s.Cl[j - 1] > s.O[j - 1] and s.Cl[j - 1] > s.ef[j - 1]
+            rejS = s.Cl[j - 1] < s.O[j - 1] and s.Cl[j - 1] < s.ef[j - 1]
+            forte = abs(c - o) / atr >= C.bodyATRThresh
+            cfL = lagL is not None and rejL and c > o and c > s.ef[j] and c > s.Cl[j - 1] and forte
+            cfS = lagS is not None and rejS and c < o and c < s.ef[j] and c < s.Cl[j - 1] and forte
+            readyL = s.lastPbL is None or s.bidx - s.lastPbL >= C.cooldownBars
+            readyS = s.lastPbS is None or s.bidx - s.lastPbS >= C.cooldownBars
+            baseL = bull and adx_ok(True) and cfL and readyL
+            baseS = bear and adx_ok(False) and cfS and readyS
+            if baseL: qL, depL = s.quality(True, j, atr, h1Dist, slope, isM5)
+            if baseS: qS, depS = s.quality(False, j, atr, h1Dist, slope, isM5)
+            pbL = baseL and qL >= minQ and sessOK
+            pbS = baseS and qS >= minQ and sessOK
+            if pbL: s.lastPbL = s.bidx
+            if pbS: s.lastPbS = s.bidx
+        emaAny = pbL or pbS
+
+        # ---------------- ASIAN RANGE ----------------
+        newDay = False; lockOK = False; phase = 0
+        if s.arActive:
+            d = ldt(t, C.arBrokerMode); hr = d.hour; mq = (d.weekday() + 1) % 7; dk = d.year * 10000 + d.month * 100 + d.day
+            trDay = {1: C.arTrMon, 2: C.arTrTue, 3: C.arTrWed, 4: C.arTrThu, 5: C.arTrFri}.get(mq, False)
+            endH = {1: C.arEndMon, 2: C.arEndTue, 3: C.arEndWed, 4: C.arEndThu, 5: C.arEndFri}.get(mq, 0)
+            tsE = max(C.arTradeStart, C.arAsianEnd) if C.arTradeStart >= 0 else C.arAsianEnd
+            if dk != s.arCurDay:
+                newDay = True; s.arCurDay = dk; s.arHigh = None; s.arLow = None; s.arLocked = False; s.arRangeOk = False; s.arRangePips = None
+            a0, a1 = C.arAsianStart, C.arAsianEnd
+            inWin = (a0 <= hr < a1) if a0 <= a1 else (hr >= a0 or hr < a1)
+            if not trDay:
+                phase = 0
+            elif a0 <= a1 and hr < a0:
+                phase = 0
+            elif inWin:
+                if s.arHigh is None: s.arStartBar = s.bidx
+                s.arHigh = h if s.arHigh is None else max(s.arHigh, h)
+                s.arLow = l if s.arLow is None else min(s.arLow, l)
+            else:
+                if not s.arLocked:
+                    if s.arHigh is None or s.arLow is None:
+                        s.arLocked = True
+                    else:
+                        rp = (s.arHigh - s.arLow) / pip
+                        valid = C.arMinRange * s.arS <= rp <= C.arMaxRange * s.arS
+                        s.arRangePips = rp
+                        s.events.append((t, "range", "%s ASIAN RANGE %s %s\nHigh: %s | Low: %s\nRange: %s pips (autorise %s - %s)" % (
+                            "🟡" if valid else "⚠️", "PRET" if valid else "INVALIDE", s.sym, ("%." + str(s.digits) + "f") % s.arHigh,
+                            ("%." + str(s.digits) + "f") % s.arLow, f2(rp), f2(C.arMinRange * s.arS), f2(C.arMaxRange * s.arS))))
+                        if valid: s.arRangeOk = True; lockOK = True
+                        s.arLocked = True
+                if s.arRangeOk:
+                    if hr < tsE: phase = 0
+                    elif not (tsE <= hr < endH): phase = 2
+                    elif getattr(C, "arBlk%02d" % hr, False) if 8 <= hr <= 16 else False: phase = 0
+                    else: phase = 1
+        goF = s.arActive and s.arFakeOn; goB = s.arActive and s.arBrkOn
+        rf = s.mf.step(s, goF, newDay, lockOK, phase, j)
+        rb = s.mb.step(s, goB, newDay, lockOK, phase, j)
+        for enabled, r_, nm in ((s.arFakeOn, rf, "REINTEGRATION"), (s.arBrkOn, rb, "BREAKOUT")):
+            if enabled and r_["ev"] != 0:
+                s.events.append((t, "setup", "🎯 ASIAN %s %s %s\\nAttente du retest / de la reintegration (max %d bougies)." % (
+                    nm, "🟢 BUY" if r_["ev"] == 1 else "🔴 SELL", s.sym, s.retMaxE)))
+        # An OFF strategy must not win priority and mask the enabled Asian strategy.
+        pickF = bool(s.arFakeOn and (rf["L"] or rf["S"]))
+        pickB = bool(s.arBrkOn and (rb["L"] or rb["S"]))
+        src = rf if pickF else rb
+        arLong = bool((pickF or pickB) and src["L"])
+        arShort = bool((pickF or pickB) and src["S"])
+        arLongUse = arLong and not emaAny; arShortUse = arShort and not emaAny; arAny = arLongUse or arShortUse
+        sigAny = emaAny or arAny; sigLong = pbL or arLongUse
+
+        # ---------------- gestion des sims (avant le nouveau signal, comme le Pine) ----------------
+        for sm in s.openSims:
+            if sm.sig.t < t:
+                sm.manage(h, l, t)
+        s.openSims = [x for x in s.openSims if x.stat == 0]
+
+        newSig = None
+        if sigAny and (not s.sims or s.sims[-1].sig.t != t):
+            qf = s.quoteUSD if s.wickAuto else 1.0
+            if arAny:
+                x = src["sig"]; strat = 2 if pickF else 3
+                dist = abs(x["entry"] - x["sl"]) * qf
+                info = dict(range=(s.arHigh - s.arLow) / pip, high=s.arHigh, low=s.arLow, dep=x["dep"], ratio=x["ra"], reen=x["re"], rt=x["rt"])
+                newSig = s.mk_sig(strat, 1 if arLongUse else -1, t, x["entry"], x["sl"], x["tp"], x["score"], mg(C, "ar", s.wickAuto), info,
+                                  calc_lots(dist, C.accAEquity, C.accARisk, s.cA, C.accALotStep, C.accAMinLot, C.accAMaxLot),
+                                  calc_lots(dist, C.accBEquity, C.accBRisk, s.cB, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
+            else:
+                swL = min(s.L[j], s.L[j - 1], s.L[j - 2]); swH = max(s.H[j], s.H[j - 1], s.H[j - 2])
+                if sigLong:
+                    sl_ = swL - C.pbSLBufferPips * pip; tp_ = c + profRR * (c - sl_)
+                else:
+                    sl_ = swH + C.pbSLBufferPips * pip; tp_ = c - profRR * (sl_ - c)
+                dist = abs(c - sl_)
+                info = dict(depth=(depL if sigLong else depS), lag=(lagL if sigLong else lagS), distEma=abs(c - s.ef[j]) / atr, adxH=adxH)
+                newSig = s.mk_sig(1, 1 if sigLong else -1, t, c, sl_, tp_, (qL if sigLong else qS), mg(C, "ema"), info,
+                                  calc_lots(dist, C.accAEquity, C.accARisk, C.accAContract, C.accALotStep, C.accAMinLot, C.accAMaxLot),
+                                  calc_lots(dist, C.accBEquity, C.accBRisk, C.accBContract, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
+            sm_ = Sim(newSig, s.bidx); s.sims.append(sm_); s.openSims.append(sm_); sigs.append(newSig)
+            if len(s.sims) > 1000: s.sims.pop(0)
+        s.hasOpen = any(x.sig.strat >= 2 for x in s.openSims) if (C.arOnePos and s.arActive) else False
+
+        # ---------------- WICK IMPULSE ----------------
+        if s.wickOn and s.tfm == 5:
+            ws = s.wick_step(j)
+            if ws is not None: sigs.append(ws)
+
+        # ---------------- dashboard ----------------
+        st_txt = "OFF" if not s.arActive else (("ATTENTE RANGE / JOUR OFF" if s.arHigh is None else "RANGE EN COURS") if not s.arLocked else
+                 "RANGE INVALIDE" if not s.arRangeOk else "TERMINE" if (((not s.arFakeOn) or s.mf.st == 4) and ((not s.arBrkOn) or s.mb.st == 4)) else "ACTIF")
+        s.dash = dict(bias="BULL" if bull else "BEAR" if bear else "NEUTRE", adxH=adxH, adxC=adxC, asian=st_txt,
+                      range=(None if s.arHigh is None or s.arLow is None else (s.arHigh - s.arLow) / pip), t=t, wickOn=s.wickOn, emaOn=s.emaOn,
+                      wbias=("BULL" if s.bc[j] > s.be_[j] else "BEAR" if s.bc[j] < s.be_[j] else "NEUTRE"), wlock=s.wk.dayLocked,
+                      reint=s.mf.st if s.arFakeOn else None, brk=s.mb.st if s.arBrkOn else None)
+        return sigs
+
+    # ---------------- WICK IMPULSE : une bougie M5 cloturee ----------------
+    def wick_step(s, j):
+        C = s.C; w = s.wk; pip = s.pip
+        t = int(s.T[j]); tclose = t + s.tfsec
+        o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
+        wpip = C.pip_override if C.pip_override > 0 else s.point * (10 if (round(-math.log10(s.point)) % 2 == 1) else 1)
+        isJPY = "JPY" in s.sym.upper(); spread = C.wk_iSimSpread * s.mintick
+        w.dayLocked = w.slToday >= C.wk_iMaxSL or (w.closedToday and C.wk_iOneTrade)   # evalue AVANT le reset de jour (comme le Pine)
+        d_ = ldt(tclose, C.wk_iSessTZ); dk = d_.year * 10000 + d_.month * 100 + d_.day
+        if dk != w.curDay:
+            w.curDay = dk; w.slToday = 0; w.closedToday = False
+        slLossThr = 0.1 / max(0.01, min(C.accARisk, C.accBRisk))
+        # --- gestion du trade simule ---
+        if w.inTrade and s.bidx > w.bar:
+            isBuy = w.dir == 1; spr = 0.0 if isBuy else spread
+            hi = h + spr; lo = l + spr; cl = c + spr; op = o + spr
+            favR = (hi - w.entry) / w.risk if isBuy else (w.entry - lo) / w.risk
+            advR = (lo - w.entry) / w.risk if isBuy else (w.entry - hi) / w.risk
+            w.mfe = max(w.mfe, favR); w.mae = min(w.mae, advR)
+            hitSL = lo <= w.sl if isBuy else hi >= w.sl
+            hitTP = w.tp is not None and (hi >= w.tp if isBuy else lo <= w.tp)
+            ex = None; why = ""
+            if hitSL:
+                ex = min(op, w.sl) if isBuy else max(op, w.sl); why = ["SL", "BE", "LOCK", "TRAIL"][w.stage]
+            elif hitTP:
+                ex = max(op, w.tp) if isBuy else min(op, w.tp); why = "TP"
+            elif C.wk_iMaxBars > 0 and s.bidx - w.bar >= C.wk_iMaxBars:
+                ex = cl; why = "TIME"
+            if ex is None:
+                ref = cl if C.wk_iMgmt == "Close" else (hi if isBuy else lo)
+                nsl, w.stage = wick_target(C, w.dir, w.entry, w.risk, ref, w.sl, w.stage, s.m15atr[j])
+                if nsl is not None: w.sl = nsl
+            else:
+                rr = ((ex - w.entry) if isBuy else (w.entry - ex)) / w.risk
+                w.closedToday = True
+                if rr < -slLossThr: w.slToday += 1
+                s.wk_trades.append(dict(id=len(s.wk_trades) + 1, sym=s.sym, strat=4, open=w.tTime, close=t, side=w.dir, stat=(1 if rr > 0.05 else -1 if rr < -0.05 else 2),
+                                        R=rr, score=w.score, why=why, entry=w.entry, sl=w.sl0, mfe=w.mfe))
+                if len(s.wk_trades) > 1000: s.wk_trades.pop(0)
+                w.inTrade = False
+        # --- nouvelle entree ---
+        bc = s.bc[j]; be = s.be_[j]
+        bias = 1 if bc > be else -1 if bc < be else 0
+        aO, aC, aH, aL = s.O[j - 2], s.Cl[j - 2], s.H[j - 2], s.L[j - 2]
+        rngA = max(1e-9, aH - aL); bodyA = abs(aC - aO); wickA = rngA - bodyA
+        rngC = max(1e-9, h - l); bodyC = abs(c - o)
+        candDir = 1 if (bias == 1 and c > aH) else -1 if (bias == -1 and c < aL) else 0
+        wickOK = wickA / rngA >= C.wk_iWickMin and bodyA / rngA <= C.wk_iBodyMaxA
+        impOK = bodyC / rngC >= C.wk_iImpMin
+        setup = (wickOK and aC > aO and impOK and c > o and c > aH) or (wickOK and aC < aO and impOK and c < o and c < aL)
+        sigDir = candDir if setup else 0
+        hm = d_.hour * 60 + d_.minute
+        inS = (C.wk_iS1H * 60 + C.wk_iS1M <= hm < C.wk_iE1H * 60 + C.wk_iE1M) or (C.wk_iUseW2 and C.wk_iS2H * 60 + C.wk_iS2M <= hm < C.wk_iE2H * 60 + C.wk_iE2M)
+        sessOK = (not C.wk_iUseSess) or inS
+        thr = C.wk_iSlopeThr * wpip / 0.0001 if C.wk_iSlopeAuto else C.wk_iSlopeThr
+        slopeOK = abs(s.ema9[j] - s.ema9[j - 5]) >= thr
+        rng5 = max(1e-9, h - l); bR = abs(c - o) / rng5
+        bull0 = s.Cl[j - 1] > s.O[j - 1]; bull1 = c > o
+        engB = bull1 and (not bull0) and o <= s.Cl[j - 1] and c >= s.O[j - 1] and bR >= 0.6
+        engS = (not bull1) and bull0 and o >= s.Cl[j - 1] and c <= s.O[j - 1] and bR >= 0.6
+        pat = 1 if engB else -1 if engS else 0
+        atrPrev = s.atrW[j - 1]
+        edge = C.wk_iScBase + (C.wk_iScSlope if slopeOK else 0.0)
+        edge += min(C.wk_iScImpCap, 100.0 * bodyC / atrPrev * 0.15) if atrPrev > 0 else 0.0
+        edge += C.wk_iScM5Body if bR >= 0.6 else 0.0
+        edge += C.wk_iScSess if inS else 0.0
+        edge = max(0.0, min(100.0, edge))
+        pb = 0.0 if pat == 0 else (C.wk_iScPat if pat == sigDir else -C.wk_iScPat)
+        score = max(0.0, min(100.0, edge + pb))
+        basePips = 8 if isJPY else C.wk_iBaseStop
+        atrPips = atrPrev / wpip if wpip > 0 else 0.0
+        stopPips = max(basePips, math.ceil(atrPips * C.wk_iAtrMult)) if not np.isnan(atrPips) else basePips
+        stopDist = stopPips * wpip
+        spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
+        # Existing Wick trades are managed above even when the strategy is OFF.
+        # This switch gates only the creation of a new Wick entry.
+        if C.strat_wick_on and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
+            entry = c + spread if sigDir == 1 else c
+            sl = l - stopDist if sigDir == 1 else h + stopDist
+            risk = abs(entry - sl)
+            if risk > 0:
+                qf = s.quoteUSD
+                l1 = calc_lots(risk * qf, C.accAEquity, C.accARisk, C.wk_iContractA, C.accALotStep, C.accAMinLot, C.accAMaxLot)
+                l2 = calc_lots(risk * qf, C.accBEquity, C.accBRisk, C.wk_iContractB, C.accBLotStep, C.accBMinLot, C.accBMaxLot)
+                w.inTrade = True; w.dir = sigDir; w.bar = s.bidx; w.tTime = t; w.entry = entry; w.sl = sl; w.sl0 = sl; w.risk = risk
+                w.tp = (entry + sigDir * C.wk_iTpR * risk) if C.wk_iTpR > 0 else None
+                w.mfe = 0.0; w.mae = 0.0; w.stage = 0; w.score = score
+                info = dict(wick=wickA / rngA, body=bodyA / rngA, imp=bodyC / rngC, bias=bias, inS=inS, stopPips=stopPips, m15atr=s.m15atr[j])
+                return s.mk_sig(4, sigDir, t, c, sl, (c + sigDir * C.wk_iTpR * abs(c - sl)) if C.wk_iTpR > 0 else None,
+                                score, None, info, l1, l2)
+        return None
+
+    # ---------------- historique ----------------
+    def history_rows(s):
+        rows = []
+        for sm in s.sims:
+            rows.append(dict(id=sm.sig.id, sym=s.sym, strat=sm.sig.strat, open=sm.sig.t, close=sm.closeT, side=sm.dir, stat=sm.stat, R=sm.R,
+                             score=sm.sig.score, why=sm.label(), entry=sm.entry, sl=sm.sl0, mfe=0.0))
+        for wt in s.wk_trades:
+            r = dict(wt); r["why"] = "%s %+.2fR" % (wt["why"], wt["R"]); rows.append(r)
+        if s.wk.inTrade:
+            w = s.wk
+            rows.append(dict(id=0, sym=s.sym, strat=4, open=w.tTime, close=0, side=w.dir, stat=0, R=0.0, score=w.score, why="OPEN SL %.5g" % w.sl, entry=w.entry, sl=w.sl0, mfe=w.mfe))
+        rows.sort(key=lambda r: r["open"])
+        return rows
+
+# =====================================================================================
+#  FONDA (relu toutes les N minutes) + NEWS
+# =====================================================================================
+class Fonda:
+    def __init__(s, bot):
+        s.bot = bot; s.C = bot.C
+        s.st = {"gold": "NEUTRE", "eur": "NEUTRE", "usd": "NEUTRE"}; s.sc = {}; s.upd = 0.0; s.src = "-"
+        s.events = []; s.ev_upd = 0.0; s.recap_done = set()
+
+    def asset(s, sym):
+        up = sym.upper()
+        if any(k in up for k in ("XAU", "GOLD", "XAG", "SILVER")): return "gold"
+        if "EURUSD" in up: return "eur"
+        return None
+
+    def direction(s, sym):
+        a = s.asset(sym)
+        return s.st.get(a, "NEUTRE") if a else "NEUTRE"
+
+    def _z(s, sym, tf="H4"):
+        if not sym or mt5 is None: return None
+        try:
+            mt5.symbol_select(sym, True)
+            r = mt5.copy_rates_from_pos(sym, tf_const(tf), 0, 300)
+            if r is None or len(r) < 80: return None
+            df = pd.DataFrame(r)[:-1]
+            cl = df["close"].values; a = atr_(df["high"].values, df["low"].values, cl, 14)[-1]
+            e20 = ema(cl, 20)[-1]; e50 = ema(cl, 50)[-1]
+            if not a or np.isnan(a): return None
+            return float(0.5 * np.clip((cl[-1] - e50) / (2 * a), -1, 1) + 0.5 * np.clip((e20 - e50) / a, -1, 1))
+        except Exception:
+            return None
+
+    def _lab(s, x):
+        thr = s.C.fonda_thr
+        return None if x is None else "BULL" if x >= thr else "BEAR" if x <= -thr else "NEUTRE"
+
+    def refresh(s):
+        C = s.C; old = dict(s.st); sc = {}; src = []
+        dxy = s._z(C.fonda_dxy_symbol); y10 = s._z(C.fonda_us10y_symbol); eur = s._z(C.fonda_eur_symbol)
+        usd = dxy if dxy is not None else (-eur if eur is not None else None)
+        parts = [(-v, wgt) for v, wgt in ((dxy, C.fonda_w_dxy), (y10, C.fonda_w_y10)) if v is not None]
+        gold = (sum(v * wgt for v, wgt in parts) / sum(wgt for _, wgt in parts)) if parts and sum(wgt for _, wgt in parts) > 0 else None
+        eur_dir = -usd if usd is not None else None
+        sc = dict(gold=gold, eur=eur_dir, usd=usd, dxy=dxy, y10=y10)
+        new = {"gold": s._lab(gold) or "NEUTRE", "eur": s._lab(eur_dir) or "NEUTRE", "usd": s._lab(usd) or "NEUTRE"}
+        src.append("marche")
+        if C.fonda_external_json and os.path.exists(C.fonda_external_json):
+            try:
+                ext = json.load(open(C.fonda_external_json, encoding="utf-8"))
+                for k in ("gold", "eur", "usd"):
+                    if str(ext.get(k, "")).upper() in ("BULL", "BEAR", "NEUTRE"): new[k] = str(ext[k]).upper()
+                src.append("json")
+            except Exception as e:
+                s.bot.log("Fonda JSON illisible: %s" % e)
+        if C.fonda_manual_gold != "Auto": new["gold"] = C.fonda_manual_gold; src.append("manuel or")
+        if C.fonda_manual_eur != "Auto": new["eur"] = C.fonda_manual_eur; src.append("manuel eur")
+        s.st = new; s.sc = sc; s.upd = time.time(); s.src = "+".join(src)
+        if new != old and C.tg_ev_fonda and s.bot.started:
+            s.bot.tg("📊 FONDA mis a jour\nOR : %s | EURUSD : %s | USD : %s\nSources : %s" % (new["gold"], new["eur"], new["usd"], s.src))
+
+    def load_news(s):
+        C = s.C; ev = []; s.ev_upd = time.time()
+        kws = [k.strip().lower() for k in C.news_keywords.split(",") if k.strip()]
+        if requests is not None and C.news_calendar_url:
+            try:
+                data = requests.get(C.news_calendar_url, timeout=10).json()
+                for e in data:
+                    if str(e.get("impact", "")).lower() != "high" or e.get("country") not in ("USD", "EUR"): continue
+                    title = str(e.get("title", ""))
+                    if kws and not any(k in title.lower() for k in kws): continue
+                    ts = datetime.fromisoformat(e["date"]).astimezone(timezone.utc).timestamp()
+                    ev.append(dict(t=ts, title=title, ccy=e["country"]))
+            except Exception as e:
+                s.bot.log("Calendrier eco: %s" % e)
+        for part in C.news_manual_events.split(";"):
+            part = part.strip()
+            if part:
+                try:
+                    ev.append(dict(t=datetime.strptime(part, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp(), title="News manuelle", ccy="ALL"))
+                except Exception:
+                    pass
+        s.events = sorted(ev, key=lambda x: x["t"])
+
+    def blackout(s, sym, now=None):
+        C = s.C
+        if not C.news_blackout_on: return None
+        now = now or time.time(); a = s.asset(sym)
+        for e in s.events:
+            if e["ccy"] == "EUR" and a == "gold": continue
+            if e["t"] - C.news_before_min * 60 <= now <= e["t"] + C.news_after_min * 60:
+                return e
+        return None
+
+    def allows(s, sym, side):
+        C = s.C
+        if not C.fonda_on or not C.fonda_gate_on: return True, ""
+        d = s.direction(sym)
+        if d == "BULL" and side == -1: return False, "fonda BULL (short bloque)"
+        if d == "BEAR" and side == 1: return False, "fonda BEAR (long bloque)"
+        if d == "NEUTRE" and C.fonda_block_neutral and s.asset(sym): return False, "fonda NEUTRE (bloque)"
+        return True, ""
+
+    def recap_text(s):
+        C = s.C; sc = s.sc
+        z = lambda k: ("%+.2f" % sc[k]) if sc.get(k) is not None else "n/a"
+        nxt = [e for e in s.events if e["t"] >= time.time() - 3600][:5]
+        txt = "📊 RECAP FONDA (maj toutes les %d min)\nOR : %s (score %s) | EURUSD : %s (%s) | USD : %s (%s)\nSources : %s\n" % (
+            C.fonda_refresh_min, s.st["gold"], z("gold"), s.st["eur"], z("eur"), s.st["usd"], z("usd"), s.src)
+        if nxt:
+            txt += "Prochaines news :\n" + "\n".join("- %s %s (%s)" % (datetime.fromtimestamp(e["t"], Z(C.dispTz)).strftime("%a %H:%M"), e["title"], e["ccy"]) for e in nxt)
+        return txt
+
+    def tick(s):
+        C = s.C
+        if not C.fonda_on: return
+        now = time.time()
+        if now - s.upd >= max(1, C.fonda_refresh_min) * 60: s.refresh()
+        if now - s.ev_upd >= 3600: s.load_news()
+        d = datetime.now(Z(C.dispTz)); key = d.strftime("%Y%m%d %H:%M")
+        if d.strftime("%H:%M") in [x.strip() for x in C.fonda_recap_times.split(",")] and key not in s.recap_done:
+            s.recap_done.add(key)
+            if C.tg_ev_fonda: s.bot.tg(s.recap_text())
+
+# =====================================================================================
+#  BOT LIVE (MT5)
+# =====================================================================================
+class Bot:
+    def __init__(s, C, log=print):
+        s.C = C; s.log = log; s.engines = {}; s.fonda = Fonda(s); s.live = {}; s.executed = set()
+        s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
+        s.acct = None
+        s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
+        s.load_state()
+
+    # ---------- etat persistant ----------
+    def load_state(s):
+        try:
+            if os.path.exists(STATE_FILE):
+                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", []))
+        except Exception:
+            pass
+    def save_state(s):
+        try:
+            json.dump(dict(live=s.live, executed=list(s.executed)[-500:]), open(STATE_FILE, "w", encoding="utf-8"))
+        except Exception:
+            pass
+
+    def tg(s, text):
+        C = s.C; s.log(text.replace("\n", " | "))
+        if not C.tg_on or not C.tg_token or not C.tg_chat_id or requests is None: return
+        def _s():
+            try:
+                requests.post("https://api.telegram.org/bot%s/sendMessage" % C.tg_token, json={"chat_id": C.tg_chat_id, "text": text}, timeout=10)
+            except Exception as e:
+                s.log("Telegram: %s" % e)
+        threading.Thread(target=_s, daemon=True).start()
+
+    # ---------- MT5 ----------
+    def connect(s):
+        C = s.C
+        if mt5 is None:
+            raise RuntimeError("Module MetaTrader5 absent : pip install MetaTrader5 (Windows uniquement)")
+        kw = {}
+        if C.mt5_path: kw["path"] = C.mt5_path
+        if C.mt5_login: kw.update(login=int(C.mt5_login), password=C.mt5_password, server=C.mt5_server)
+        if not mt5.initialize(**kw):
+            raise RuntimeError("mt5.initialize a echoue : %s" % (mt5.last_error(),))
+        s.acct = mt5.account_info()
+        s.log("MT5 connecte : compte %s | %s | equity %.2f %s | %s" % (s.acct.login, s.acct.server, s.acct.equity, s.acct.currency,
+              "DEMO" if s.acct.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO else "REEL !!!"))
+        if s.acct.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
+            s.log("ATTENTION : ce n'est PAS un compte demo.")
+
+    def server_offset(s, sym):
+        C = s.C
+        if C.server_utc_offset_h != 99.0: return int(C.server_utc_offset_h * 3600)
+        if time.time() - s.off_t < 3600 and s.off_t: return s.off
+        tk = mt5.symbol_info_tick(sym)
+        if tk is not None:
+            raw = tk.time - time.time()
+            if abs(raw) < 15 * 3600 and abs(raw - round(raw / 3600) * 3600) < 600:
+                s.off = int(round(raw / 3600) * 3600); s.off_t = time.time()
+                return s.off
+        if s.off_t == 0:
+            s.log("Decalage serveur non detecte (marche ferme ?) -> 0. Renseigne 'server_utc_offset_h' si les heures sont fausses.")
+        return s.off
+
+    def fetch(s, sym, tfname, n):
+        r = mt5.copy_rates_from_pos(sym, tf_const(tfname), 0, n)
+        if r is None or len(r) < 30: return None
+        df = pd.DataFrame(r)[["time", "open", "high", "low", "close"]]
+        df["time"] = df["time"].astype("int64") - s.server_offset(sym)
+        return df.iloc[:-1].reset_index(drop=True)
+
+    def quote_rate(s, sym):
+        up = sym.upper()
+        if not is_forex(up): return 1.0
+        q = up[3:6]
+        if q == "USD": return 1.0
+        for nm, inv in ((q + "USD", False), ("USD" + q, True)):
+            tk = mt5.symbol_info_tick(nm)
+            if tk and tk.bid > 0: return (1.0 / tk.bid) if inv else tk.bid
+        return 1.0
+
+    def get_engine(s, sym):
+        if sym not in s.engines:
+            if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable chez le broker : %s" % sym)
+            E = Engine(s, sym); E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
+        return s.engines[sym]
+
+    def load_engine_data(s, E):
+        C = s.C; n = int(C.history_bars)
+        dc = s.fetch(E.sym, C.chart_tf, n)
+        dh = s.fetch(E.sym, C.htfTimeframe, max(1500, n // max(1, TFMIN[C.htfTimeframe] // TFMIN[C.chart_tf]) + 300))
+        db = s.fetch(E.sym, C.wk_iBiasTF, 3000); dm = s.fetch(E.sym, "M15", 3000)
+        if dc is None or dh is None or db is None or dm is None: return False
+        E.update_data(dc, dh, db, dm); return True
+
+    # ---------- lots / ordres ----------
+    def lots_for(s, sym, side, entry, sl):
+        C = s.C; info = mt5.symbol_info(sym)
+        eq = mt5.account_info().equity if C.live_equity else C.accAEquity
+        risk_money = eq * C.accARisk / 100.0
+        pr = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL, sym, 1.0, entry, sl)
+        per_lot = abs(pr) if pr else abs(entry - sl) * info.trade_contract_size
+        lots = risk_money / per_lot if per_lot > 0 else info.volume_min
+        step = info.volume_step
+        lots = math.floor(lots / step + 1e-9) * step
+        lots = max(max(info.volume_min, C.accAMinLot), min(min(info.volume_max, C.accAMaxLot), lots))
+        return round(lots, 2 if step >= 0.01 else 4)
+
+    def send_order(s, sym, side, lots, sl, tp, comment):
+        C = s.C; info = mt5.symbol_info(sym); tk = mt5.symbol_info_tick(sym)
+        req = dict(action=mt5.TRADE_ACTION_DEAL, symbol=sym, volume=lots, type=mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL,
+                   price=tk.ask if side == 1 else tk.bid, sl=round(sl, info.digits), tp=round(tp, info.digits) if tp else 0.0,
+                   deviation=int(C.deviation), magic=int(C.magic), comment=comment[:31], type_time=mt5.ORDER_TIME_GTC)
+        r = None
+        for fill in (mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_RETURN):
+            req["type_filling"] = fill
+            r = mt5.order_send(req)
+            if r is not None and r.retcode in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED): return r
+            if r is None or r.retcode != mt5.TRADE_RETCODE_INVALID_FILL: break
+        return r
+
+    def modify_sl(s, p, new_sl):
+        info = mt5.symbol_info(p.symbol)
+        r = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, position=p.ticket, symbol=p.symbol, sl=round(new_sl, info.digits), tp=p.tp, magic=int(s.C.magic)))
+        ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+        if not ok: s.log("Modif SL refusee (%s) : %s" % (p.ticket, getattr(r, "retcode", mt5.last_error())))
+        return ok
+
+    def sig_text(s, E, g):
+        C = s.C; D = "(" + str(E.digits) + ")"; fm = "%." + str(E.digits) + "f"
+        head = "✅ SIGNAL PRET %s %s %s %s | %s | Score %s\n" % ("🟢 LONG" if g.side == 1 else "🔴 SHORT", E.sym, C.chart_tf, "", STRAT_NAME[g.strat], f2(g.score))
+        d = ldt(g.t + E.tfsec, C.dispTz).strftime("%Y-%m-%d %H:%M")
+        t = head + "Heure : %s (%s)\nEntry: %s\nSL: %s (%s pips)\n" % (d, C.dispTz, fm % g.entry, fm % g.sl, f2(g.slPips))
+        if g.tp: t += "TP: %s (RR %s)\n" % (fm % g.tp, f2(g.rr))
+        m = g.mgmt
+        if m is not None and m.useBE:
+            t += "BE: +%sR -> SL +%sR\n" % (f2(m.beT), f2(m.beP))
+            if m.useTr: t += "Trailing: +%sR -> SL +%sR\n" % (f2(m.trT), f2(m.trP))
+        if m is not None and m.useFo: t += "Suiveur: des +%sR, pas %sR, retard %sR\n" % (f2(m.foT), f2(m.foS), f2(m.foL))
+        if g.strat == 4:
+            t += "Wick A %.0f%% | Impulsion C %.0f%% | Biais %s\nBE +%sR | Lock +%sR | Trail +%sR (ATR M15 x%s)\n" % (
+                g.info["wick"] * 100, g.info["imp"] * 100, "BULL" if g.info["bias"] == 1 else "BEAR", f2(C.wk_iBETrig), f2(C.wk_iLockAt), f2(C.wk_iTrailR), f2(C.wk_iTrailMult))
+        elif g.strat >= 2:
+            i = g.info; t += "Range asiatique: %s pips (%s - %s)\nSweep: %s pips | meche/corps %s | reintegration %s%%\n" % (f2(i["range"]), fm % i["low"], fm % i["high"], f2(i["dep"]), f2(i["ratio"]), f2(i["reen"]))
+        else:
+            t += "Dist EMA20: %s xATR | ADX H1 %s\n" % (f2(g.info["distEma"]), f2(g.info["adxH"]))
+        fd = s.fonda.direction(E.sym)
+        t += "Fonda : %s" % fd
+        return t
+
+    # ---------- ON/OFF des strategies ----------
+    def strat_enabled(s, strat):
+        C = s.C
+        return {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+
+    REMOTE_KEYS = {"strat_ema": "strat_ema_on", "strat_asian_reint": "strat_asian_reint_on",
+                   "strat_asian_brk": "strat_asian_brk_on", "strat_wick": "strat_wick_on"}
+
+    def remote_tick(s):
+        C = s.C
+        if not C.remote_on or requests is None or s.remote_busy: return
+        if time.time() - s.remote_t < max(10, C.remote_refresh_s): return
+        s.remote_t = time.time(); s.remote_busy = True
+        threading.Thread(target=s._remote_fetch, daemon=True).start()   # thread : ne bloque jamais la boucle de trading
+
+    def _remote_fetch(s):
+        C = s.C
+        try:
+            url = (C.supabase_url or os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
+            key = (C.supabase_service_key or os.environ.get("SUPABASE_SERVICE_KEY", "")).strip()
+            uid = (C.supabase_user_id or os.environ.get("SUPABASE_USER_ID", "")).strip()
+            if not (url and key and uid):
+                raise RuntimeError("supabase_url / supabase_service_key / supabase_user_id manquants")
+            r = requests.get(url + "/rest/v1/app_settings", params={"select": "data", "user_id": "eq." + uid, "limit": "1"},
+                             headers={"apikey": key, "Authorization": "Bearer " + key}, timeout=8)
+            r.raise_for_status()
+            rows = r.json()
+            data = rows[0].get("data") if rows else None
+            if isinstance(data, dict):
+                for rk, ck in s.REMOTE_KEYS.items():
+                    if rk not in data: continue          # cle absente = on garde la valeur locale
+                    new = _cast(True, data[rk])
+                    if new != getattr(C, ck):
+                        C.set(ck, new)
+                        s.tg("⚙️ Strategie %s -> %s (app)" % (STRAT_NAME[{"strat_ema_on": 1, "strat_asian_reint_on": 2, "strat_asian_brk_on": 3, "strat_wick_on": 4}[ck]], "ON" if new else "OFF"))
+            s.remote_err = None
+        except Exception as e:
+            msg = str(e)[:160]
+            if msg != s.remote_err:                       # on logge une fois par erreur ; en cas d'echec on garde le dernier etat connu
+                s.remote_err = msg; s.log("Controle distant : %s" % msg)
+        finally:
+            s.remote_busy = False
+
+    def execute(s, E, g):
+        C = s.C; key = "%s|%d|%d|%d" % (E.sym, g.strat, g.t, g.side)
+        if key in s.executed: return
+        s.executed.add(key)
+        if not s.strat_enabled(g.strat):
+            s.log("Strategie OFF : signal ignore (%s %s %s)" % (E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT")); return
+        if C.tg_ev_setup: s.tg(s.sig_text(E, g))
+        if not C.execute_trades: return
+        ok, why = s.fonda.allows(E.sym, g.side)
+        if not ok: s.tg("⛔ Trade BLOQUE (%s) : %s %s %s" % (why, E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT")); return
+        ev = s.fonda.blackout(E.sym)
+        if ev: s.tg("⛔ Trade BLOQUE (blackout news : %s) : %s %s" % (ev["title"], E.sym, STRAT_NAME[g.strat])); return
+        mine = [p for p in (mt5.positions_get(symbol=E.sym) or []) if p.magic == int(C.magic)]
+        nsame = sum(1 for lt in s.live.values() if lt["sym"] == E.sym and lt["strat"] == g.strat)
+        if nsame >= C.max_pos_per_strat: s.log("Signal ignore : position deja ouverte (%s %s)" % (E.sym, STRAT_NAME[g.strat])); return
+        tk = mt5.symbol_info_tick(E.sym); info = mt5.symbol_info(E.sym)
+        px = tk.ask if g.side == 1 else tk.bid
+        if C.max_entry_slip_pips > 0 and abs(px - g.entry) > C.max_entry_slip_pips * E.pip:
+            s.log("Signal ignore : prix trop loin de l'entry (%.1f pips)" % (abs(px - g.entry) / E.pip)); return
+        if g.strat == 4:
+            spr = (tk.ask - tk.bid) / info.point
+            if spr > C.wk_iMaxSpread: s.log("Wick ignore : spread %.0f pts > max" % spr); return
+        lots = s.lots_for(E.sym, g.side, px, g.sl)
+        r = s.send_order(E.sym, g.side, lots, g.sl, g.tp, "IMARA_%s" % ["", "EMA", "ARR", "ARB", "WICK"][g.strat])
+        if r is None or r.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED):
+            s.tg("❌ ORDRE REFUSE %s : %s" % (E.sym, getattr(r, "retcode", mt5.last_error()))); return
+        pos = mt5.positions_get(ticket=r.order) or []
+        if not pos:
+            pos = sorted([p for p in (mt5.positions_get(symbol=E.sym) or []) if p.magic == int(C.magic)], key=lambda p: -p.time)[:1]
+        if not pos: s.log("Position introuvable apres l'ordre"); return
+        p = pos[0]; risk = abs(p.price_open - g.sl)
+        m = g.mgmt
+        s.live[str(p.ticket)] = dict(sym=E.sym, strat=g.strat, side=g.side, entry=p.price_open, sl0=g.sl, tp=g.tp or 0.0, risk=risk, rr=g.rr, lots=p.volume,
+                                     be=False, mfe=0.0, stage=0, last_label="", m=(vars(m) if m is not None else None))
+        s.save_state()
+        s.tg("🚀 TRADE OUVERT %s %s %s | %.2f lot @ %s | SL %s | TP %s | Fonda %s" % (E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT", lots,
+             p.price_open, g.sl, g.tp or "-", s.fonda.direction(E.sym)))
+
+    # ---------- gestion live EMA / Asian (tick) ----------
+    def manage_live(s):
+        C = s.C
+        for tk_, lt in list(s.live.items()):
+            pos = mt5.positions_get(ticket=int(tk_))
+            if not pos:
+                s.on_closed(tk_, lt); continue
+            if lt["strat"] == 4: continue
+            p = pos[0]; tick = mt5.symbol_info_tick(p.symbol)
+            if tick is None: continue
+            d = lt["side"]; e = lt["entry"]; r = lt["risk"]; m = lt["m"]
+            if r <= 0 or m is None: continue
+            px = tick.bid if d == 1 else tick.ask
+            lt["mfe"] = max(lt["mfe"], (px - e) / r * d)
+            mfe = lt["mfe"]; cands = []
+            if m["useBE"] and mfe >= m["beT"]: cands.append((e + d * m["beP"] * r, "BE +%sR" % f2(m["beP"]), 1))
+            if m["useBE"] and m["useTr"] and mfe >= m["trT"] and lt["rr"] > m["trT"]: cands.append((e + d * m["trP"] * r, "TRAIL +%sR" % f2(m["trP"]), 2))
+            if m["useFo"] and m["foS"] > 0 and mfe >= m["foT"]:
+                lvl = m["foT"] + math.floor((mfe - m["foT"]) / m["foS"] + 1e-9) * m["foS"]
+                cands.append((e + d * (lvl - m["foL"]) * r, "SUIVEUR +%sR" % f2(lvl - m["foL"]), 3))
+            if not cands: continue
+            tgt, lab, stg = (max(cands, key=lambda x: x[0]) if d == 1 else min(cands, key=lambda x: x[0]))
+            eps = mt5.symbol_info(p.symbol).point
+            if ((tgt > p.sl + eps) if d == 1 else (tgt < p.sl - eps)):
+                if s.modify_sl(p, tgt):
+                    lt["be"] = True; lt["last_label"] = lab
+                    if C.tg_ev_be: s.tg("🔵 %s %s : SL deplace -> %s (%s)" % (p.symbol, STRAT_NAME[lt["strat"]], tgt, lab))
+        s.save_state()
+
+    def on_closed(s, tk_, lt):
+        C = s.C; R = None; why = "?"
+        try:
+            deals = mt5.history_deals_get(position=int(tk_)) or []
+            outs = [x for x in deals if x.entry == mt5.DEAL_ENTRY_OUT]
+            if outs:
+                x = outs[-1]; d = lt["side"]; R = (x.price - lt["entry"]) / lt["risk"] * d if lt["risk"] > 0 else 0.0
+                prof = sum(y.profit + y.commission + y.swap for y in deals)
+                tpP = lt["tp"]
+                if tpP and abs(x.price - tpP) <= 3 * mt5.symbol_info(lt["sym"]).point * 10: why = "TP"
+                elif R > 0.05: why = lt["last_label"] or "BE/TRAIL"
+                elif R > -0.05: why = "BE"
+                else: why = "SL"
+                msg = "%s %s %s %s : %s | %+.2fR | PnL %.2f" % ("✅" if R > 0.05 else "🛑" if R < -0.05 else "⚪", lt["sym"], STRAT_NAME[lt["strat"]], "LONG" if lt["side"] == 1 else "SHORT", why, R, prof)
+                if (why == "TP" and C.tg_ev_tp) or (why == "SL" and C.tg_ev_sl) or (why not in ("TP", "SL") and C.tg_ev_be): s.tg(msg)
+                else: s.log(msg)
+        except Exception as ex:
+            s.log("on_closed: %s" % ex)
+        s.live.pop(tk_, None); s.save_state()
+
+    def manage_wick_bar(s, E, j):
+        """Gestion des trades Wick LIVE a la cloture de bougie (BE -> lock -> trailing ATR M15), comme le Pine."""
+        C = s.C
+        for tk_, lt in list(s.live.items()):
+            if lt["sym"] != E.sym or lt["strat"] != 4: continue
+            pos = mt5.positions_get(ticket=int(tk_))
+            if not pos: continue
+            p = pos[0]; d = lt["side"]
+            ref = E.Cl[j] if C.wk_iMgmt == "Close" else (E.H[j] if d == 1 else E.L[j])
+            nsl, st = wick_target(C, d, lt["entry"], lt["risk"], ref, p.sl, lt["stage"], E.m15atr[j])
+            if nsl is not None and s.modify_sl(p, nsl):
+                lt["stage"] = st; lt["last_label"] = ["", "BE", "LOCK", "TRAIL"][st]
+                if C.tg_ev_be: s.tg("🔵 %s WICK : SL deplace -> %s (%s)" % (E.sym, nsl, lt["last_label"]))
+        s.save_state()
+
+    # ---------- boucle principale ----------
+    def handle(s, E, sigs, now):
+        C = s.C
+        for g in sigs:
+            age = (now - (g.t + E.tfsec)) / E.tfsec
+            g.fresh = age <= C.max_signal_age_bars
+            if g.fresh: s.execute(E, g)
+        for (t, kind, txt) in E.events:
+            if kind == "range" and not (C.strat_asian_reint_on or C.strat_asian_brk_on): continue
+            if kind == "setup":
+                # Setup text includes the exact strategy; suppress only the disabled one.
+                if "REINTEGRATION" in txt and not C.strat_asian_reint_on: continue
+                if "BREAKOUT" in txt and not C.strat_asian_brk_on: continue
+            if (now - t) / E.tfsec <= C.max_signal_age_bars + 1 and C.tg_ev_range:
+                key = "%s|%s|%d" % (E.sym, kind, t)
+                if key not in s.executed: s.executed.add(key); s.tg(txt)
+        E.events = []
+
+    def run(s):
+        C = s.C
+        try:
+            s.connect()
+            for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: s.get_engine(sym)
+            s.fonda.refresh(); s.fonda.load_news()
+            s.running = True
+            s.log("Chargement de l'historique et warm-up du moteur...")
+            for E in s.engines.values():
+                if s.load_engine_data(E):
+                    sigs = E.process_new(); s.handle(E, sigs, time.time()); st = stats(E.history_rows())
+                    s.log("%s warm-up OK : %s" % (E.sym, stats_txt(st)))
+                else:
+                    s.log("Donnees indisponibles pour %s" % E.sym)
+            s.started = True
+            if C.tg_ev_start:
+                s.tg("🤖 IMARA BOT ACTIF (%s) | %s | %s | execution %s | fonda %s" % (C.chart_tf, ",".join(s.engines), s.acct.server, "ON" if C.execute_trades else "OFF (signaux seuls)", "ON" if C.fonda_on else "OFF"))
+            while s.running:
+                try:
+                    now = time.time()
+                    if s.need_reset:
+                        s.need_reset = False
+                        for E in s.engines.values(): E.reset(); s.cur_open[E.sym] = 0
+                    for E in s.engines.values():
+                        r = mt5.copy_rates_from_pos(E.sym, tf_const(C.chart_tf), 0, 1)
+                        if r is None or len(r) == 0: continue
+                        cur = int(r[0]["time"])
+                        if cur != s.cur_open.get(E.sym):
+                            if s.load_engine_data(E):
+                                had = s.cur_open.get(E.sym) is not None
+                                sigs = E.process_new()
+                                s.cur_open[E.sym] = cur
+                                if had:
+                                    s.handle(E, sigs, now)
+                                    if E.last_t:
+                                        s.manage_wick_bar(E, len(E.T) - 1)
+                                else:
+                                    s.handle(E, sigs, now)
+                    s.remote_tick(); s.fonda.tick(); s.manage_live()
+                except Exception as ex:
+                    s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
+                time.sleep(max(0.2, C.poll_seconds))
+        except Exception as ex:
+            s.log("ARRET: %s" % ex)
+        finally:
+            s.running = False; s.started = False
+            try: mt5.shutdown()
+            except Exception: pass
+            s.log("Bot arrete.")
+
+    def start(s):
+        if s.thread and s.thread.is_alive(): return
+        s.engines = {}; s.cur_open = {}
+        s.thread = threading.Thread(target=s.run, daemon=True); s.thread.start()
+    def stop(s):
+        s.running = False
+
+    # ---------- backtest ----------
+    def backtest(s, sym):
+        C = s.C
+        if mt5 is None or not mt5.terminal_info():
+            s.connect()
+        E = Engine(s, sym)
+        if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable : %s" % sym)
+        E.setup(mt5.symbol_info(sym), s.quote_rate(sym))
+        if not s.load_engine_data(E): raise RuntimeError("Pas de donnees")
+        E.process_new()
+        rows = E.history_rows(); st = stats(rows)
+        df = pd.DataFrame(rows)
+        if len(df):
+            df["open"] = df["open"].apply(lambda x: ldt(x, C.dispTz).strftime("%Y-%m-%d %H:%M")); df["strat"] = df["strat"].map(STRAT_NAME)
+            df.to_csv("imara_backtest_%s.csv" % sym, index=False)
+        out = "BACKTEST %s (%d bougies %s) : %s" % (sym, len(E.T), C.chart_tf, stats_txt(st))
+        for k in (1, 2, 3, 4):
+            sub = [r for r in rows if r["strat"] == k]
+            if sub: out += "\n  %-12s %s" % (STRAT_NAME[k], stats_txt(stats(sub)))
+        s.log(out); return out
+
+# =====================================================================================
+#  APP (Tkinter) : un onglet par groupe de parametres, dashboard, historique, logs
+# =====================================================================================
+def run_gui(C):
+    import tkinter as tk
+    from tkinter import ttk, scrolledtext, messagebox
+    logq = queue.Queue()
+    def log(m): logq.put("[%s] %s" % (datetime.now().strftime("%H:%M:%S"), m))
+    bot = Bot(C, log)
+    root = tk.Tk(); root.title("IMARA CAPITAL - Bot Python"); root.geometry("1280x800")
+    NAVY, GOLD = "#0B1F3A", "#D4AF37"
+    st = ttk.Style(); st.theme_use("clam")
+    st.configure("TNotebook", background=NAVY); st.configure("TFrame", background="#101826")
+    st.configure("TLabel", background="#101826", foreground="white"); st.configure("TCheckbutton", background="#101826", foreground="white")
+    st.configure("TButton", background=GOLD, foreground="black")
+    top = tk.Frame(root, bg=NAVY); top.pack(fill="x")
+    tk.Label(top, text="IMARA CAPITAL  |  EMA Pullback + Asian Range + Wick Impulse", bg=NAVY, fg=GOLD, font=("Segoe UI", 13, "bold")).pack(side="left", padx=10, pady=6)
+    nb = ttk.Notebook(root); nb.pack(fill="both", expand=True)
+
+    # --- dashboard ---
+    dash = ttk.Frame(nb); nb.add(dash, text="Dashboard")
+    btns = ttk.Frame(dash); btns.pack(fill="x", padx=8, pady=6)
+    def apply_save():
+        C.save(); log("Parametres sauvegardes (%s). Appliques a la prochaine bougie." % PARAMS_FILE)
+    def reset_hist():
+        bot.need_reset = True; log("Historique / etat du moteur recalcules a la prochaine bougie (positions live non touchees).")
+    def do_bt():
+        def _t():
+            try:
+                if mt5 is None: log("MetaTrader5 absent"); return
+                if not mt5.terminal_info(): bot.connect()
+                for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: bot.backtest(sym)
+            except Exception as ex: log("Backtest: %s" % ex)
+        threading.Thread(target=_t, daemon=True).start()
+    for txt, cmd in (("▶ DEMARRER", bot.start), ("■ STOP", bot.stop), ("Sauvegarder les parametres", apply_save), ("Recalculer l'historique", reset_hist), ("Backtest (historique MT5)", do_bt)):
+        ttk.Button(btns, text=txt, command=cmd).pack(side="left", padx=4)
+    dtxt = tk.Text(dash, bg="#101826", fg="white", font=("Consolas", 10), height=30, borderwidth=0); dtxt.pack(fill="both", expand=True, padx=8, pady=4)
+
+    # --- historique ---
+    hf = ttk.Frame(nb); nb.add(hf, text="Historique")
+    cols = ("id", "sym", "strat", "open", "close", "side", "result", "R", "score", "entry", "sl")
+    tree = ttk.Treeview(hf, columns=cols, show="headings", height=28)
+    for c_, w_ in zip(cols, (40, 80, 100, 130, 130, 60, 140, 60, 60, 90, 90)):
+        tree.heading(c_, text=c_); tree.column(c_, width=w_, anchor="center")
+    tree.tag_configure("win", background="#17402a"); tree.tag_configure("loss", background="#4a1d1d"); tree.tag_configure("be", background="#1d3350"); tree.tag_configure("open", background="#3a3a3a")
+    tree.pack(fill="both", expand=True, padx=6, pady=6)
+    hstat = ttk.Label(hf, text=""); hstat.pack(fill="x", padx=6)
+
+    # --- parametres ---
+    vars_ = {}
+    groups = []
+    for g_, *_ in SCHEMA:
+        if g_ not in groups: groups.append(g_)
+    for g_ in groups:
+        fr = ttk.Frame(nb); nb.add(fr, text=g_)
+        cv = tk.Canvas(fr, bg="#101826", highlightthickness=0); sb = ttk.Scrollbar(fr, orient="vertical", command=cv.yview)
+        inner = ttk.Frame(cv); inner.bind("<Configure>", lambda e, cv=cv: cv.configure(scrollregion=cv.bbox("all")))
+        cv.create_window((0, 0), window=inner, anchor="nw"); cv.configure(yscrollcommand=sb.set)
+        cv.pack(side="left", fill="both", expand=True); sb.pack(side="right", fill="y")
+        cv.bind("<Enter>", lambda e, cv=cv: cv.bind_all("<MouseWheel>", lambda ev: cv.yview_scroll(int(-ev.delta / 120), "units")))
+        r = 0
+        for gg, k, d, lab, opts in SCHEMA:
+            if gg != g_: continue
+            ttk.Label(inner, text=lab, width=70, anchor="w").grid(row=r, column=0, sticky="w", padx=6, pady=2)
+            cur = getattr(C, k)
+            if isinstance(d, bool):
+                v = tk.BooleanVar(value=cur); w_ = ttk.Checkbutton(inner, variable=v)
+            elif opts:
+                v = tk.StringVar(value=str(cur)); w_ = ttk.Combobox(inner, textvariable=v, values=opts, state="readonly", width=24)
+            else:
+                v = tk.StringVar(value=str(cur)); w_ = ttk.Entry(inner, textvariable=v, width=28, show="*" if ("password" in k or "token" in k) else "")
+            def on_change(*a, k=k, v=v):
+                try: C.set(k, v.get())
+                except Exception: pass
+            v.trace_add("write", on_change)
+            w_.grid(row=r, column=1, sticky="w", padx=6, pady=2); vars_[k] = v; r += 1
+
+    # --- logs ---
+    lf = ttk.Frame(nb); nb.add(lf, text="Logs")
+    logbox = scrolledtext.ScrolledText(lf, bg="#0b0f17", fg="#cfe3ff", font=("Consolas", 9)); logbox.pack(fill="both", expand=True)
+
+    def fmt_dash():
+        L = []
+        a = bot.acct
+        L.append("BOT : %s | MT5 : %s | Execution : %s | TF %s" % ("ACTIF" if bot.running else "ARRETE", (("%s %s" % (a.login, a.server)) if a else "non connecte"),
+                                                                    "ON" if C.execute_trades else "OFF (signaux seuls)", C.chart_tf))
+        if bot.running and mt5:
+            try:
+                ai = mt5.account_info(); L.append("Equity %.2f %s | Balance %.2f | positions bot : %d" % (ai.equity, ai.currency, ai.balance, len(bot.live)))
+            except Exception: pass
+        f = bot.fonda
+        L.append("")
+        L.append("FONDA (maj %s, toutes les %d min) : OR %s | EURUSD %s | USD %s | gate %s | sources %s" % (
+            datetime.fromtimestamp(f.upd, Z(C.dispTz)).strftime("%H:%M:%S") if f.upd else "-", C.fonda_refresh_min, f.st["gold"], f.st["eur"], f.st["usd"],
+            "ON" if C.fonda_gate_on else "OFF", f.src))
+        nx = [e for e in f.events if e["t"] >= time.time() - C.news_after_min * 60][:3]
+        L.append("News a venir : " + (" | ".join("%s %s" % (datetime.fromtimestamp(e["t"], Z(C.dispTz)).strftime("%a %H:%M"), e["title"]) for e in nx) if nx else "-"))
+        for sym, E in bot.engines.items():
+            d = E.dash
+            L.append("")
+            if not d: L.append("%s : en attente de donnees" % sym); continue
+            L.append("== %s  |  routage : %s  |  fonda %s ==" % (sym, "WICK IMPULSE" + (" + ASIAN" if E.asianExtra else "") if E.wickOn else "EMA PULLBACK + ASIAN", f.direction(sym)))
+            L.append("Derniere bougie : %s | Biais H1 : %s | ADX H1 %s | ADX %s %s" % (ldt(d["t"], C.dispTz).strftime("%m-%d %H:%M"), d["bias"], f2(d["adxH"]), C.chart_tf, f2(d["adxC"])))
+            L.append("Asian : %s | range %s pips | Reintegration %s | Breakout %s" % (d["asian"], "-" if d["range"] is None else f2(d["range"]), d["reint"], d["brk"]))
+            if E.wickOn: L.append("Wick : biais %s %s | day lock %s | trade sim ouvert %s" % (C.wk_iBiasTF, d["wbias"], "OUI" if d["wlock"] else "non", "oui" if E.wk.inTrade else "non"))
+            rows = E.history_rows(); L.append("Historique : " + stats_txt(stats(rows)))
+        if bot.live:
+            L.append(""); L.append("POSITIONS BOT :")
+            for tk_, lt in bot.live.items():
+                L.append("  #%s %s %s %s %.2f lot @ %s | mfe %.2fR | %s" % (tk_, lt["sym"], STRAT_NAME[lt["strat"]], "LONG" if lt["side"] == 1 else "SHORT", lt["lots"], lt["entry"], lt["mfe"], lt["last_label"] or "SL initial"))
+        return "\n".join(L)
+
+    def refresh_hist():
+        rows = []
+        for E in list(bot.engines.values()): rows += E.history_rows()
+        rows.sort(key=lambda r: r["open"]); tree.delete(*tree.get_children())
+        for r_ in rows[-300:][::-1]:
+            tag = "open" if r_["stat"] == 0 else "win" if r_["stat"] == 1 else "be" if r_["stat"] == 2 else "loss"
+            tree.insert("", "end", tags=(tag,), values=(r_["id"], r_["sym"], STRAT_NAME[r_["strat"]], ldt(r_["open"], C.dispTz).strftime("%m-%d %H:%M"),
+                        ldt(r_["close"], C.dispTz).strftime("%m-%d %H:%M") if r_["close"] else "-", "LONG" if r_["side"] == 1 else "SHORT", r_["why"], f2(r_["R"]), f2(r_["score"]),
+                        "%.5g" % r_["entry"], "%.5g" % r_["sl"]))
+        hstat.config(text=stats_txt(stats(rows)) if rows else "")
+
+    def tick():
+        try:
+            while True:
+                m = logq.get_nowait(); logbox.insert("end", m + "\n"); logbox.see("end")
+        except queue.Empty:
+            pass
+        try:
+            dtxt.delete("1.0", "end"); dtxt.insert("1.0", fmt_dash())
+        except Exception as ex:
+            dtxt.delete("1.0", "end"); dtxt.insert("1.0", "dashboard: %s" % ex)
+        root.after(2000, tick)
+    root.after(500, tick)
+    def loop_hist():
+        try: refresh_hist()
+        except Exception: pass
+        root.after(5000, loop_hist)
+    loop_hist()
+    def on_close():
+        try: C.save()
+        except Exception: pass
+        bot.stop(); root.destroy()
+    root.protocol("WM_DELETE_WINDOW", on_close)
+    log("App prete. Renseigne MT5 + Telegram dans les onglets, puis DEMARRER. Utilise un compte DEMO.")
+    root.mainloop()
+
+# =====================================================================================
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--headless", action="store_true"); ap.add_argument("--backtest", metavar="SYMBOLE"); ap.add_argument("--params", default=PARAMS_FILE)
+    a = ap.parse_args()
+    C = Cfg(); C.load(a.params)
+    if not os.path.exists(a.params): C.save(a.params)
+    if a.backtest:
+        b = Bot(C); b.connect(); b.backtest(a.backtest); return
+    if a.headless:
+        b = Bot(C); b.start()
+        try:
+            while True: time.sleep(1)
+        except KeyboardInterrupt:
+            b.stop(); time.sleep(2)
+        return
+    run_gui(C)
+
+if __name__ == "__main__":
+    main()
