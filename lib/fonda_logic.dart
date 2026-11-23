@@ -86,6 +86,28 @@ Map<String, Map<String, int>> decodePillars(dynamic raw) {
   return out;
 }
 
+/// Écrase les piliers de [base] par les piliers calculés par le moteur (fonda_auto.auto_pillars).
+/// Seules les valeurs numériques présentes sont appliquées ; les jugements manuels
+/// (Fed, BCE, risk-off, refuge, flux, banques centrales) restent ceux de [base].
+/// Retourne true si au moins un pilier a été appliqué.
+bool applyAutoPillars(Map<String, Map<String, int>> base, dynamic autoPillars) {
+  var applied = false;
+  if (autoPillars is! Map) return false;
+  for (final asset in base.keys) {
+    final m = autoPillars[asset];
+    if (m is! Map) continue;
+    for (final k in base[asset]!.keys.toList()) {
+      final v = m[k];
+      if (v is num) {
+        final i = v.round();
+        base[asset]![k] = i < -2 ? -2 : (i > 2 ? 2 : i);
+        applied = true;
+      }
+    }
+  }
+  return applied;
+}
+
 double assetScore(String asset, Map<String, int> vals) {
   var s = 0.0;
   for (final p in pillarsByAsset[asset]!) {
