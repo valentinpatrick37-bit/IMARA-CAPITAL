@@ -83,7 +83,9 @@ def execution_config(mt5_login: int, mt5_server: str, terminal=Depends(resolve_t
         raise HTTPException(404, "MT5 account not registered")
     account = accounts[0]
     policy_rows = client.table("mt5_account_policies").select(
-        "risk_per_trade_pct,max_daily_loss_pct,max_drawdown_pct,max_simultaneous_positions,"
+        "risk_per_trade_pct,risk_ema_pullback_pct,risk_asian_range_breakout_pct,"
+        "risk_asian_range_reintegration_pct,risk_wick_impulse_pct,"
+        "max_daily_loss_pct,max_drawdown_pct,max_simultaneous_positions,"
         "max_trades_per_day,allowed_symbols,execution_enabled,kill_switch,fonda_enabled"
     ).eq("user_id", terminal["user_id"]).eq("account_id", account["id"]).execute().data
     # Missing policy fails closed: no execution, emergency stop on, FONDA on.
@@ -91,16 +93,28 @@ def execution_config(mt5_login: int, mt5_server: str, terminal=Depends(resolve_t
     allowed = [s for s in (policy.get("allowed_symbols") or ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"])
                if s in {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}]
     risk = float(policy.get("risk_per_trade_pct", 0.50))
+    strategy_risks = {
+        "ema_pullback": float(policy.get("risk_ema_pullback_pct", 0.50)),
+        "asian_range_breakout": float(policy.get("risk_asian_range_breakout_pct", 0.50)),
+        "asian_range_reintegration": float(policy.get("risk_asian_range_reintegration_pct", 0.50)),
+        "wick_impulse": float(policy.get("risk_wick_impulse_pct", 0.50)),
+    }
     daily = float(policy.get("max_daily_loss_pct", 2.00))
     drawdown = float(policy.get("max_drawdown_pct", 4.00))
     positions = int(policy.get("max_simultaneous_positions", 5))
     trades_day = int(policy.get("max_trades_per_day", 5))
-    if not (0 < risk <= 2 and 0 < daily <= 10 and 0 < drawdown <= 20 and
+    if not (0 < risk <= 2 and all(0 < v <= 2 for v in strategy_risks.values()) and
+            0 < daily <= 10 and 0 < drawdown <= 20 and
             1 <= positions <= 20 and 1 <= trades_day <= 50) or not allowed:
         raise HTTPException(422, "Invalid per-account execution policy; execution config rejected")
     return {
         "account_id": account["id"], "account_kind": account.get("kind"),
-        "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
+        "risk_per_trade_pct": risk, "strategy_risk_pct": strategy_risks,
+        "risk_ema_pullback_pct": strategy_risks["ema_pullback"],
+        "risk_asian_range_breakout_pct": strategy_risks["asian_range_breakout"],
+        "risk_asian_range_reintegration_pct": strategy_risks["asian_range_reintegration"],
+        "risk_wick_impulse_pct": strategy_risks["wick_impulse"],
+        "max_daily_loss_pct": daily,
         "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
         "max_trades_per_day": trades_day, "allowed_symbols_csv": ",".join(allowed),
         "execution_enabled": bool(policy.get("execution_enabled", False)),
