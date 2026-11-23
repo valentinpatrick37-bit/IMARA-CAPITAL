@@ -40,6 +40,22 @@ class Repo {
     });
   }
 
+  // ---------- TradeSync : politiques par compte ----------
+  static Future<Rows> accountPolicies() async {
+    final r = await sb.from('mt5_account_policies').select();
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<void> saveAccountPolicies(Rows policies) async {
+    if (policies.isEmpty) return;
+    final rows = policies.map((p) => {
+      ...p,
+      'user_id': uid,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).toList();
+    await sb.from('mt5_account_policies').upsert(rows, onConflict: 'account_id');
+  }
+
   // ---------- Trades réels ----------
   static Future<Rows> trades() async {
     final r = await sb.from('trades').select().order('close_time', ascending: false).limit(2000);
