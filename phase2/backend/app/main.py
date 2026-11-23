@@ -139,7 +139,15 @@ def next_execution_command(mt5_login: int, mt5_server: str, terminal=Depends(res
     if not claimed:
         return {"command": None, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": True}
     command = claimed[0]
-    return {"command": command, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": True}
+    # Keep the nested object for API clients and mirror the fields at the root
+    # because the current MT5 EA parser reads id/command_type/payload at root.
+    return {
+        **command,
+        "command": command,
+        "account_id": account["id"],
+        "account_kind": account.get("kind"),
+        "demo_tests_passed": True
+    }
 
 @app.post("/v1/tradesync/commands/{command_id}/ack")
 def acknowledge_execution(command_id: str, payload: ExecutionAck,
