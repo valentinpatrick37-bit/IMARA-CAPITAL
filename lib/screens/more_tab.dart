@@ -220,6 +220,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   final _riskReintegration = TextEditingController();
   final _riskWick = TextEditingController();
   final _daily = TextEditingController();
+  final _openRisk = TextEditingController();
   final _drawdown = TextEditingController();
   final _positions = TextEditingController();
   final _tradesDay = TextEditingController();
@@ -239,7 +240,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   void dispose() {
     _risk.dispose(); _riskEma.dispose(); _riskBreakout.dispose();
     _riskReintegration.dispose(); _riskWick.dispose();
-    _daily.dispose(); _drawdown.dispose();
+    _daily.dispose(); _openRisk.dispose(); _drawdown.dispose();
     _positions.dispose(); _tradesDay.dispose(); super.dispose();
   }
 
@@ -251,6 +252,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     'risk_asian_range_reintegration_pct': 0.50,
     'risk_wick_impulse_pct': 0.50,
     'max_daily_loss_pct': 2.00,
+    'max_open_risk_pct': 2.00,
     'max_drawdown_pct': 4.00,
     'max_simultaneous_positions': 5,
     'max_trades_per_day': 5,
@@ -288,6 +290,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _riskReintegration.text = '${p['risk_asian_range_reintegration_pct']}';
     _riskWick.text = '${p['risk_wick_impulse_pct']}';
     _daily.text = '${p['max_daily_loss_pct']}';
+    _openRisk.text = '${p['max_open_risk_pct']}';
     _drawdown.text = '${p['max_drawdown_pct']}';
     _positions.text = '${p['max_simultaneous_positions']}';
     _tradesDay.text = '${p['max_trades_per_day']}';
@@ -308,6 +311,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       'risk_asian_range_reintegration_pct': double.tryParse(_riskReintegration.text.replaceAll(',', '.')) ?? -1,
       'risk_wick_impulse_pct': double.tryParse(_riskWick.text.replaceAll(',', '.')) ?? -1,
       'max_daily_loss_pct': double.tryParse(_daily.text.replaceAll(',', '.')) ?? -1,
+      'max_open_risk_pct': double.tryParse(_openRisk.text.replaceAll(',', '.')) ?? -1,
       'max_drawdown_pct': double.tryParse(_drawdown.text.replaceAll(',', '.')) ?? -1,
       'max_simultaneous_positions': int.tryParse(_positions.text) ?? -1,
       'max_trades_per_day': int.tryParse(_tradesDay.text) ?? -1,
@@ -332,12 +336,13 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         p['risk_asian_range_reintegration_pct'], p['risk_wick_impulse_pct'],
       ].map((v) => (v as num).toDouble()).toList();
       final daily = (p['max_daily_loss_pct'] as num).toDouble();
+      final openRisk = (p['max_open_risk_pct'] as num).toDouble();
       final dd = (p['max_drawdown_pct'] as num).toDouble();
       final positions = p['max_simultaneous_positions'] as int;
       final trades = p['max_trades_per_day'] as int;
       final symbols = List<String>.from(p['allowed_symbols'] ?? []);
       if (risk <= 0 || risk > 2 || strategyRisks.any((v) => v <= 0 || v > 2) ||
-          daily <= 0 || daily > 10 ||
+          daily <= 0 || daily > 10 || openRisk <= 0 || openRisk > 10 ||
           dd <= 0 || dd > 20 || positions < 1 || positions > 20 ||
           trades < 1 || trades > 50 || symbols.isEmpty ||
           symbols.any((s) => !_defaultSymbols.contains(s))) {
@@ -398,6 +403,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
           const SectionTitle('Limites globales du compte'),
           _number('Risque global historique (compatibilité)', _risk, '%'),
           _number('Perte quotidienne maximale', _daily, '%'),
+          _number('Risque ouvert cumulé maximum', _openRisk, '%'),
           _number('Drawdown maximal', _drawdown, '%'),
           _number('Positions simultanées maximum', _positions, 'positions'),
           _number('Trades maximum par jour', _tradesDay, 'trades'),
