@@ -62,6 +62,25 @@ class Repo {
     return List<Map<String, dynamic>>.from(r);
   }
 
+  /// Positions MT5 actuellement ouvertes. La table est synchronisée atomiquement par l'API.
+  static Future<Rows> openPositions() async {
+    final r = await sb
+        .from('open_positions')
+        .select()
+        .order('open_time', ascending: false);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  /// PnL net journalier en devise du compte, date calculée en Europe/Lisbon.
+  static Future<Rows> dailyPnl() async {
+    final r = await sb
+        .from('daily_pnl')
+        .select('account_id,trade_date,currency,net_pnl,trades_count')
+        .order('trade_date', ascending: false)
+        .limit(2000);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
   static Future<Rows> similarTrades(String symbol, String side, DateTime openUtc) async {
     final u = openUtc.toUtc();
     final a = u.subtract(const Duration(minutes: 10)).toIso8601String();

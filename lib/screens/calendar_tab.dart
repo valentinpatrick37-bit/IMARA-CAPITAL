@@ -14,7 +14,6 @@ class _CalendarTabState extends State<CalendarTab> {
   bool loading = true;
   String? error;
   Rows events = [];
-  String asset = 'gold';
   String impact = 'medium';
 
   @override
@@ -50,8 +49,6 @@ class _CalendarTabState extends State<CalendarTab> {
     }
   }
 
-  List<String> get countries => asset == 'gold' ? const ['US'] : const ['US', 'EU'];
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -69,29 +66,18 @@ class _CalendarTabState extends State<CalendarTab> {
   }
 
   Widget _list() {
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc();
     final filtered = events.where((e) {
-      if (!countries.contains('${e['country']}')) return false;
       final imp = '${e['impact']}';
       if (impact == 'high') return imp == 'high';
       return imp == 'high' || imp == 'medium';
-    }).toList();
+    }).toList()
+      ..sort((a, b) => DateTime.parse('${a['event_time']}').toUtc()
+          .compareTo(DateTime.parse('${b['event_time']}').toUtc()));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'gold', label: Text('XAUUSD (US)')),
-              ButtonSegment(value: 'eurusd', label: Text('EURUSD (US+EU)')),
-            ],
-            selected: {asset},
-            onSelectionChanged: (s) => setState(() => asset = s.first),
-          ),
-        ),
-        const SizedBox(height: 10),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<String>(
@@ -116,9 +102,23 @@ class _CalendarTabState extends State<CalendarTab> {
     );
   }
 
-  Widget _tile(Map<String, dynamic> e, DateTime now) {
-    final t = toDt(e['event_time'])!;
-    final diff = t.difference(now);
+  DateTime _lisbonTime(DateTime utc) {
+    final year = utc.year;
+    DateTime lastSunday(int month) {
+      final last = DateTime.utc(year, month + 1, 0);
+      return DateTime.utc(year, month, last.day - (last.weekday % 7));
+    }
+
+    final dstStart = DateTime.utc(year, 3, lastSunday(3).day, 1);
+    final dstEnd = DateTime.utc(year, 10, lastSunday(10).day, 1);
+    final isDst = !utc.isBefore(dstStart) && utc.isBefore(dstEnd);
+    return utc.add(Duration(hours: isDst ? 1 : 0));
+  }
+
+  Widget _tile(Map<String, dynamic> e, DateTime nowUtc) {
+    final utc = DateTime.parse(e['event_time'].toString()).toUtc();
+    final t = _lisbonTime(utc);
+    final diff = utc.difference(nowUtc);
     final soon = diff.inMinutes >= -5 && diff.inMinutes < 60;
     final high = e['impact'] == 'high';
     final mine = e['user_id'] == Repo.uid;

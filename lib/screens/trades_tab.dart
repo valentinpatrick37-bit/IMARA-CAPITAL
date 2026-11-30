@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -15,8 +16,11 @@ class _TradesTabState extends State<TradesTab> {
   bool loading = true;
   String? error;
   Rows trades = [];
+  Rows openPositions = [];
+  Rows dailyPnl = [];
   Rows signals = [];
   Rows accounts = [];
+  Timer? _openPositionsTimer;
   int seg = 0;
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month, 1);
 
@@ -25,11 +29,13 @@ class _TradesTabState extends State<TradesTab> {
     super.initState();
     refreshTick.addListener(_tick);
     load();
+    _openPositionsTimer = Timer.periodic(const Duration(seconds: 5), (_) => loadOpenPositions());
   }
 
   @override
   void dispose() {
     refreshTick.removeListener(_tick);
+    _openPositionsTimer?.cancel();
     super.dispose();
   }
 
@@ -37,12 +43,16 @@ class _TradesTabState extends State<TradesTab> {
 
   Future<void> load() async {
     try {
-      final r = await Future.wait<dynamic>([Repo.trades(), Repo.signals(), Repo.accounts()]);
+      final r = await Future.wait<dynamic>([
+        Repo.trades(), Repo.signals(), Repo.accounts(), Repo.openPositions(), Repo.dailyPnl()
+      ]);
       if (!mounted) return;
       setState(() {
         trades = r[0] as Rows;
         signals = r[1] as Rows;
         accounts = r[2] as Rows;
+        openPositions = r[3] as Rows;
+        dailyPnl = r[4] as Rows;
         loading = false;
         error = null;
       });
@@ -52,6 +62,16 @@ class _TradesTabState extends State<TradesTab> {
         error = e.toString();
         loading = false;
       });
+    }
+  }
+
+  Future<void> loadOpenPositions() async {
+    try {
+      final rows = await Repo.openPositions();
+      if (!mounted) return;
+      setState(() => openPositions = rows);
+    } catch (_) {
+      // Keep the last successful snapshot visible; manual refresh reports errors.
     }
   }
 
@@ -101,18 +121,98 @@ class _TradesTabState extends State<TradesTab> {
 
   List<Widget> _body(String? acc) {
     if (seg == 1) return _signals();
-    final list = trades.where((t) => acc == null || t['account_id'] == acc).toList();
-    if (seg == 2) return [_pnlCalendar(list)];
-    if (list.isEmpty) {
+    if (seg == 2) {
+      final rows = dailyPnl.where((p) => acc == null || p['account_id'] == acc).toList();
+      return [_pnlCalendar(rows)];
+    }
+
+    final positions = openPositions.where((p) => acc == null || p['account_id'] == acc).toList();
+    final closed = trades
+        .where((t) => (acc == null || t['account_id'] == acc) && t['close_time'] != null)
+        .toList();
+    final manualOpen = trades
+        .where((t) => (acc == null || t['account_id'] == acc) &&
+            t['close_time'] == null && t['source'] != 'mt5')
+        .toList();
+    if (positions.isEmpty && manualOpen.isEmpty && closed.isEmpty) {
       return [
         const EmptyBox(
           icon: Icons.show_chart,
           title: 'Aucun trade',
-          text: 'Les trades MT5 arriveront via l’EA TradeSync. En attendant, ajoute-les avec le bouton +.',
+          text: 'Les positions ouvertes apparaîtront automatiquement via TradeSync. Les trades clôturés restent dans l’historique.',
         ),
       ];
     }
-    return list.map(_tradeTile).toList();
+    return [
+      if (positions.isNotEmpty) _openPositionsPanel(positions),
+      ...manualOpen.map(_tradeTile),
+      ...closed.map(_tradeTile),
+    ];
+  }
+
+  Widget _openPositionsPanel(Rows positions) {
+    final totals = <String, double>{};
+    for (final p in positions) {
+      final account = accounts.where((a) => a['id'] == p['account_id']).toList();
+      final currency = account.isEmpty ? '—' : '${account.first['currency'] ?? 'USD'}';
+      final net = (toD(p['profit']) ?? 0) + (toD(p['commission']) ?? 0) + (toD(p['swap']) ?? 0);
+      totals[currency] = (totals[currency] ?? 0) + net;
+    }
+    String money(String currency, double value) =>
+        '$currency ${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
+
+    return Panel(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('POSITIONS OUVERTES', style: TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
+              ),
+              Pill('${positions.length} LIVE', Palette.green),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final entry in totals.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('PnL total · ${money(entry.key, entry.value)}',
+                  style: TextStyle(color: rColor(entry.value), fontWeight: FontWeight.w900)),
+            ),
+          const Divider(height: 12),
+          for (final p in positions)
+            Builder(builder: (context) {
+              final account = accounts.where((a) => a['id'] == p['account_id']).toList();
+              final currency = account.isEmpty ? '—' : '${account.first['currency'] ?? 'USD'}';
+              final net = (toD(p['profit']) ?? 0) + (toD(p['commission']) ?? 0) + (toD(p['swap']) ?? 0);
+              final opened = toDt(p['open_time']);
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Container(width: 4, height: 38, color: p['side'] == 'LONG' ? Palette.green : Palette.red),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${p['symbol']} · ${p['side']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                          Text('Vol. ${p['volume'] ?? '—'} · ${opened == null ? '—' : fmtDateTime(opened)}',
+                              style: const TextStyle(color: Palette.muted, fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                    Text(money(currency, net),
+                        style: TextStyle(color: rColor(net), fontWeight: FontWeight.w900)),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
   }
 
   Widget _tradeTile(Map<String, dynamic> t) {
@@ -234,21 +334,32 @@ class _TradesTabState extends State<TradesTab> {
     ];
   }
 
-  Widget _pnlCalendar(Rows list) {
-    final perDay = <int, double>{};
-    var monthTotal = 0.0;
-    for (final t in list) {
-      final ct = toDt(t['close_time']);
-      final r = toD(t['r_multiple']);
-      if (ct == null || r == null) continue;
-      if (ct.year == month.year && ct.month == month.month) {
-        perDay[ct.day] = (perDay[ct.day] ?? 0.0) + r;
-        monthTotal += r;
-      }
+  Widget _pnlCalendar(Rows rows) {
+    final perDay = <int, Map<String, double>>{};
+    final monthTotals = <String, double>{};
+    for (final row in rows) {
+      final rawDate = row['trade_date']?.toString();
+      if (rawDate == null) continue;
+      final date = DateTime.tryParse(rawDate);
+      if (date == null || date.year != month.year || date.month != month.month) continue;
+      final currency = '${row['currency'] ?? '—'}';
+      final pnl = toD(row['net_pnl']) ?? 0;
+      perDay.putIfAbsent(date.day, () => <String, double>{});
+      perDay[date.day]![currency] = (perDay[date.day]![currency] ?? 0) + pnl;
+      monthTotals[currency] = (monthTotals[currency] ?? 0) + pnl;
     }
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final offset = (DateTime(month.year, month.month, 1).weekday + 6) % 7;
     const heads = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+    String money(String currency, double value) =>
+        '$currency ${value > 0 ? '+' : ''}${value.toStringAsFixed(0)}';
+    Color dayColor(int day) {
+      final values = perDay[day]?.values.toList() ?? [];
+      if (values.isEmpty) return Palette.surface2;
+      if (values.every((value) => value > 0)) return const Color(0x332EC27E);
+      if (values.every((value) => value < 0)) return const Color(0x33E5484D);
+      return Palette.surface2;
+    }
     final cells = <Widget>[
       for (final h in heads)
         Center(child: Text(h, style: const TextStyle(color: Palette.muted, fontWeight: FontWeight.w700))),
@@ -257,9 +368,7 @@ class _TradesTabState extends State<TradesTab> {
         Container(
           margin: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: perDay.containsKey(d)
-                ? (perDay[d]! > 0 ? const Color(0x332EC27E) : (perDay[d]! < 0 ? const Color(0x33E5484D) : Palette.surface2))
-                : Palette.surface2,
+            color: dayColor(d),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Column(
@@ -267,8 +376,11 @@ class _TradesTabState extends State<TradesTab> {
             children: [
               Text('$d', style: const TextStyle(color: Palette.muted, fontSize: 10)),
               if (perDay.containsKey(d))
-                Text(perDay[d]!.toStringAsFixed(1),
-                    style: TextStyle(color: rColor(perDay[d]!), fontWeight: FontWeight.w800, fontSize: 12)),
+                for (final entry in perDay[d]!.entries.take(2))
+                  Text(money(entry.key, entry.value),
+                      maxLines: 1,
+                      overflow: TextOverflow.clip,
+                      style: TextStyle(color: rColor(entry.value), fontWeight: FontWeight.w800, fontSize: 9)),
             ],
           ),
         ),
@@ -287,7 +399,9 @@ class _TradesTabState extends State<TradesTab> {
                 child: Column(
                   children: [
                     Text('${months[month.month - 1]} ${month.year}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                    Text(fmtR(monthTotal), style: TextStyle(color: rColor(monthTotal), fontWeight: FontWeight.w900)),
+                    for (final entry in monthTotals.entries)
+                      Text(money(entry.key, entry.value),
+                          style: TextStyle(color: rColor(entry.value), fontWeight: FontWeight.w900)),
                   ],
                 ),
               ),

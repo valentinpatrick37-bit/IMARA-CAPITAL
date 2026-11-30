@@ -37,6 +37,16 @@ def sync_trades(payload: SyncBatch, terminal=Depends(resolve_terminal)):
         })
     if rows:
         client.table("trades").upsert(rows, on_conflict="user_id,fingerprint").execute()
+
+    # Replace the account's open-position snapshot atomically. position_id is unique
+    # only within an MT5 account, so the database key is (account_id, position_id).
+    open_rows = [row for row in rows if row["close_time"] is None]
+    client.rpc("imara_replace_open_positions", {
+        "p_user_id": owner,
+        "p_account_id": account_id,
+        "p_positions": open_rows
+    }).execute()
+
     client.table("mt5_account_snapshots").insert({
         "user_id":owner, "account_id":account_id, "balance":payload.balance,
         "equity":payload.equity, "margin":payload.margin,
