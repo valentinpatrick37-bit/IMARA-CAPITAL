@@ -353,6 +353,13 @@ class _TradesTabState extends State<TradesTab> {
     const heads = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
     String money(String currency, double value) =>
         '$currency ${value > 0 ? '+' : ''}${value.toStringAsFixed(0)}';
+    Color dayColor(int day) {
+      final values = perDay[day]?.values.toList() ?? [];
+      if (values.isEmpty) return Palette.surface2;
+      if (values.every((value) => value > 0)) return const Color(0x332EC27E);
+      if (values.every((value) => value < 0)) return const Color(0x33E5484D);
+      return Palette.surface2;
+    }
     final cells = <Widget>[
       for (final h in heads)
         Center(child: Text(h, style: const TextStyle(color: Palette.muted, fontWeight: FontWeight.w700))),
@@ -361,11 +368,7 @@ class _TradesTabState extends State<TradesTab> {
         Container(
           margin: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: perDay.containsKey(d) && perDay[d]!.length == 1
-                ? (perDay[d]!.values.first > 0
-                    ? const Color(0x332EC27E)
-                    : (perDay[d]!.values.first < 0 ? const Color(0x33E5484D) : Palette.surface2))
-                : Palette.surface2,
+            color: dayColor(d),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Column(
