@@ -130,7 +130,11 @@ class _TradesTabState extends State<TradesTab> {
     final closed = trades
         .where((t) => (acc == null || t['account_id'] == acc) && t['close_time'] != null)
         .toList();
-    if (positions.isEmpty && closed.isEmpty) {
+    final manualOpen = trades
+        .where((t) => (acc == null || t['account_id'] == acc) &&
+            t['close_time'] == null && t['source'] != 'mt5')
+        .toList();
+    if (positions.isEmpty && manualOpen.isEmpty && closed.isEmpty) {
       return [
         const EmptyBox(
           icon: Icons.show_chart,
@@ -141,6 +145,7 @@ class _TradesTabState extends State<TradesTab> {
     }
     return [
       if (positions.isNotEmpty) _openPositionsPanel(positions),
+      ...manualOpen.map(_tradeTile),
       ...closed.map(_tradeTile),
     ];
   }
@@ -356,12 +361,10 @@ class _TradesTabState extends State<TradesTab> {
         Container(
           margin: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: perDay.containsKey(d)
-                ? (perDay[d]!.values.fold<double>(0, (a, b) => a + b) > 0
+            color: perDay.containsKey(d) && perDay[d]!.length == 1
+                ? (perDay[d]!.values.first > 0
                     ? const Color(0x332EC27E)
-                    : (perDay[d]!.values.fold<double>(0, (a, b) => a + b) < 0
-                        ? const Color(0x33E5484D)
-                        : Palette.surface2))
+                    : (perDay[d]!.values.first < 0 ? const Color(0x33E5484D) : Palette.surface2))
                 : Palette.surface2,
             borderRadius: BorderRadius.circular(8),
           ),
@@ -416,4 +419,5 @@ class _TradesTabState extends State<TradesTab> {
         ],
       ),
     );
-  }}
+  }
+}
