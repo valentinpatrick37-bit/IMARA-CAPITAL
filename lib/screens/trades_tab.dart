@@ -22,6 +22,7 @@ class _TradesTabState extends State<TradesTab> {
   Rows accounts = [];
   Timer? _openPositionsTimer;
   int seg = 0;
+  String historySource = 'live';
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month, 1);
 
   @override
@@ -111,6 +112,18 @@ class _TradesTabState extends State<TradesTab> {
                         ),
                         const SizedBox(height: 12),
                         if (seg != 1) AccountPicker(accounts: accounts),
+                        if (seg == 0) ...[
+                          const SizedBox(height: 8),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(value: 'live', label: Text('Live')),
+                              ButtonSegment(value: 'backfill', label: Text('Backfill')),
+                              ButtonSegment(value: 'all', label: Text('All')),
+                            ],
+                            selected: {historySource},
+                            onSelectionChanged: (s) => setState(() => historySource = s.first),
+                          ),
+                        ],
                         ..._body(acc),
                       ],
                     ),
@@ -127,9 +140,14 @@ class _TradesTabState extends State<TradesTab> {
     }
 
     final positions = openPositions.where((p) => acc == null || p['account_id'] == acc).toList();
-    final closed = trades
-        .where((t) => (acc == null || t['account_id'] == acc) && t['close_time'] != null)
-        .toList();
+    final closed = trades.where((t) {
+      final accountMatches = acc == null || t['account_id'] == acc;
+      final isClosed = t['close_time'] != null;
+      final source = t['source'] ?? 'manual';
+      final sourceMatches = historySource == 'all' ||
+          (historySource == 'backfill' ? source == 'backfill' : source != 'backfill');
+      return accountMatches && isClosed && sourceMatches;
+    }).toList();
     final manualOpen = trades
         .where((t) => (acc == null || t['account_id'] == acc) &&
             t['close_time'] == null && t['source'] != 'mt5')
@@ -251,7 +269,7 @@ class _TradesTabState extends State<TradesTab> {
                 ),
               ),
               const SizedBox(height: 3),
-              Pill(t['source'] == 'mt5' ? 'MT5' : 'MANUEL', t['source'] == 'mt5' ? Palette.gold : Palette.muted),
+              Pill(t['source'] == 'backfill' ? 'BACKFILL' : (t['source'] == 'mt5' ? 'MT5' : 'MANUEL'), t['source'] == 'backfill' ? Palette.amber : (t['source'] == 'mt5' ? Palette.gold : Palette.muted)),
             ],
           ),
         ],
