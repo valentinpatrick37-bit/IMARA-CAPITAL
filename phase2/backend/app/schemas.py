@@ -42,6 +42,29 @@ class SyncBatch(BaseModel):
     free_margin: float | None = None
     trades: list[TradeSnapshot] = Field(default_factory=list, max_length=500)
 
+class BackfillTrade(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    fingerprint: str = Field(min_length=1, max_length=180)
+    symbol: str = Field(min_length=1, max_length=32)
+    side: Literal["LONG", "SHORT"]
+    strategy: Optional[str] = None
+    open_time: datetime
+    close_time: datetime
+    entry_price: float
+    exit_price: Optional[float] = None
+    initial_sl: Optional[float] = None
+    risk_amount: Optional[float] = None
+    r_multiple: float
+    score: Optional[float] = None
+    notes: Optional[str] = None
+
+class BackfillBatch(BaseModel):
+    mt5_login: int
+    mt5_server: str = Field(min_length=1, max_length=120)
+    symbol: str = Field(min_length=1, max_length=32)
+    period_days: int = Field(default=60, ge=1, le=60)
+    trades: list[BackfillTrade] = Field(default_factory=list, max_length=5000)
+
 class MacroObservation(BaseModel):
     asset: Literal["usd", "eur", "gold"]
     pillar: str
