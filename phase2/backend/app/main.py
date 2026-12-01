@@ -1,8 +1,8 @@
 from fastapi import FastAPI, Depends, HTTPException
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from .db import db
 from .security import resolve_terminal
-from .schemas import SyncBatch, MacroObservation, ExecutionAck
+from .schemas import SyncBatch, BackfillBatch, MacroObservation, ExecutionAck
 from .fonda import build_report
 
 app = FastAPI(title="IMARA Capital API", version="2.0.0")
@@ -55,6 +55,51 @@ def sync_trades(payload: SyncBatch, terminal=Depends(resolve_terminal)):
     client.table("mt5_terminal_tokens").update({"last_seen_at":datetime.now(timezone.utc).isoformat()}).eq("id", terminal["id"]).execute()
     return {"account_id":account_id, "received":len(rows), "upserted":len(rows),
             "balance":payload.balance, "equity":payload.equity, "currency":payload.currency}
+
+@app.post("/v1/tradesync/backfill")
+def import_backfill(payload: BackfillBatch, terminal=Depends(resolve_terminal)):
+    """Import simulated Engine history; this route never sends or modifies orders."""
+    client = db()
+    owner = terminal["user_id"]
+    accounts = client.table("accounts").select("id").eq("user_id", owner).eq(
+        "mt5_login", payload.mt5_login
+    ).eq("mt5_server", payload.mt5_server).execute().data
+    if not accounts:
+        raise HTTPException(404, "MT5 account not registered for this terminal owner")
+    account_id = accounts[0]["id"]
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=payload.period_days)
+    rows = []
+    seen = set()
+    for trade in payload.trades:
+        if not trade.fingerprint.startswith("backfill:"):
+            raise HTTPException(422, "Backfill fingerprints must start with 'backfill:'")
+        if trade.fingerprint in seen:
+            raise HTTPException(422, "Duplicate fingerprint in backfill batch")
+        seen.add(trade.fingerprint)
+        opened, closed = trade.open_time, trade.close_time
+        if opened.tzinfo is None or closed.tzinfo is None:
+            raise HTTPException(422, "Backfill timestamps must include timezone information")
+        if closed < cutoff or closed > now or opened > now or closed < opened:
+            raise HTTPException(422, "Backfill trade timestamp outside valid history window")
+        rows.append({
+            "user_id": owner, "account_id": account_id, "fingerprint": trade.fingerprint,
+            "source": "backfill", "position_id": None, "symbol": trade.symbol,
+            "side": trade.side, "strategy": trade.strategy, "volume": None,
+            "open_time": opened.isoformat(), "close_time": closed.isoformat(),
+            "entry_price": trade.entry_price, "exit_price": trade.exit_price,
+            "initial_sl": trade.initial_sl, "sl": trade.initial_sl, "tp": None,
+            "commission": 0, "swap": 0, "profit": 0,
+            "risk_amount": trade.risk_amount, "r_multiple": trade.r_multiple,
+            "fonda_score": trade.score,
+            "notes": trade.notes or "SIMULATED BACKFILL — Engine.process_new"
+        })
+    if rows:
+        client.table("trades").upsert(rows, on_conflict="user_id,fingerprint").execute()
+    client.table("mt5_terminal_tokens").update({"last_seen_at": now.isoformat()}).eq("id", terminal["id"]).execute()
+    return {"account_id": account_id, "source": "backfill", "received": len(rows),
+            "upserted": len(rows), "simulated": True}
+
 
 @app.post("/v1/fonda/observations")
 def save_observation(payload: MacroObservation, terminal=Depends(resolve_terminal)):
