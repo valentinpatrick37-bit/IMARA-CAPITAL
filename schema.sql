@@ -49,7 +49,7 @@ create table if not exists public.trades (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   account_id uuid references public.accounts(id) on delete cascade,
   fingerprint text not null,      -- mt5_<compte>_<position_id> ou manual_...
-  source text not null default 'manual' check (source in ('mt5','manual')),
+  source text not null default 'manual' check (source in ('mt5','manual','backfill')),
   position_id bigint,
   symbol text not null,
   side text not null check (side in ('LONG','SHORT')),
