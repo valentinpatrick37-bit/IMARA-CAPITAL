@@ -249,6 +249,7 @@ select
 from public.trades t
 join public.accounts a on a.id = t.account_id and a.user_id = t.user_id
 where t.close_time is not null
+  and t.source <> 'backfill'
 group by
   t.user_id,
   t.account_id,
