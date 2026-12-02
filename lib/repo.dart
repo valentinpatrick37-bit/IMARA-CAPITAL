@@ -170,6 +170,16 @@ class Repo {
     return List<Map<String, dynamic>>.from(r);
   }
 
+  // ---------- Scores FONDA fusionnés macro / technique ----------
+  static Future<Rows> fondaScores({int limit = 20}) async {
+    final r = await sb
+        .from('fonda_scores')
+        .select()
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
   // ---------- Réglages ----------
   static Future<Map<String, dynamic>> settings() async {
     final r = await sb.from('app_settings').select().eq('user_id', uid).maybeSingle();
