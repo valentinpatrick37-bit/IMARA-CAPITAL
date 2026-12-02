@@ -19,6 +19,7 @@ class _FondaTabState extends State<FondaTab> {
   String? error;
   Rows reports = [];
   Rows autoReports = [];
+  Rows fusedScores = [];
   Map<String, dynamic> settings = {'gate_enabled': true, 'gate_threshold': 30};
   String slot = currentSlotId();
   DateTime day = DateTime.now();
@@ -49,12 +50,14 @@ class _FondaTabState extends State<FondaTab> {
         Repo.fondaReports(limit: 60),
         Repo.fondaAuto(limit: 10),
         Repo.settings(),
+        Repo.fondaScores(limit: 20),
       ]);
       if (!mounted) return;
       setState(() {
         reports = r[0] as Rows;
         autoReports = r[1] as Rows;
         settings = r[2] as Map<String, dynamic>;
+        fusedScores = r[3] as Rows;
         loading = false;
         error = null;
         _apply();
@@ -230,6 +233,35 @@ class _FondaTabState extends State<FondaTab> {
     );
   }
 
+  Widget _fusionSection() {
+    final latest = <String, Map<String, dynamic>>{};
+    for (final row in fusedScores) {
+      final symbol = '${row['symbol'] ?? ''}';
+      if ((symbol == 'XAUUSD' || symbol == 'EURUSD') && !latest.containsKey(symbol)) latest[symbol] = row;
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SectionTitle('FONDA fusionné · 60% macro / 40% technique'),
+      if (latest.isEmpty)
+        const Panel(child: Text('Aucun score fusionné reçu. Vérifie que le bot publie ses scores et que la migration fonda_fusion_migration.sql est appliquée.', style: TextStyle(color: Palette.muted)))
+      else Panel(padding: const EdgeInsets.all(14), child: Column(children: [
+        for (final symbol in ['XAUUSD', 'EURUSD'])
+          if (latest.containsKey(symbol)) ...[
+            Row(children: [
+              Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
+              Pill('${latest[symbol]!['bias'] ?? 'NEUTRAL'}', latest[symbol]!['bias'] == 'BULL' ? Palette.green : latest[symbol]!['bias'] == 'BEAR' ? Palette.red : Palette.amber),
+              const SizedBox(width: 8),
+              Text(toD(latest[symbol]!['final_score'])?.toStringAsFixed(2) ?? '—', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            ]),
+            const SizedBox(height: 5),
+            Text('Macro ${toD(latest[symbol]!['macro_score'])?.toStringAsFixed(2) ?? '—'} · Technique ${toD(latest[symbol]!['technical_score'])?.toStringAsFixed(2) ?? '—'} · Couverture ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+            Text('Qualité ${latest[symbol]!['macro_quality'] ?? 'N/D'} · ${latest[symbol]!['created_at'] ?? ''}', style: const TextStyle(color: Palette.muted, fontSize: 10)),
+            if (symbol == 'XAUUSD') const Divider(height: 22),
+          ],
+      ])),
+      const SizedBox(height: 12),
+    ]);
+  }
+
   Widget _autoSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -335,6 +367,7 @@ class _FondaTabState extends State<FondaTab> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _fusionSection(),
           _autoSection(),
           const SectionTitle('Recap fonda'),
           Wrap(
