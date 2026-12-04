@@ -1465,8 +1465,9 @@ class RiskGuard:
                     strategy_risk_pct=dict(r.get("strategy_risk_pct") or {}),
                     symbol_strategies=dict(r.get("symbol_strategies") or {}),
                     risk_by_symbol_strategy_pct=dict(r.get("risk_by_symbol_strategy_pct") or {}),
-                    enabled=bool(C.rg_trading_on) and bool(r.get("execution_enabled", True)),
-                    kill=bool(C.rg_kill_switch) or bool(r.get("kill_switch", False)))
+                    # Remote mode is fail-closed: no valid account policy means no new entries.
+                    enabled=bool(C.rg_trading_on) and bool(r.get("execution_enabled", not C.remote_on)),
+                    kill=bool(C.rg_kill_switch) or bool(r.get("kill_switch", C.remote_on)))
 
     def apply_remote(s, data):
         """Apply the authenticated account's mt5_account_policies.policy JSONB. Invalid values never replace the last valid policy."""
