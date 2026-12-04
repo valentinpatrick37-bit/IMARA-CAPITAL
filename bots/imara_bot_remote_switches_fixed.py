@@ -998,3 +998,1069 @@ class Engine:
         aO, aC, aH, aL = s.O[j - 2], s.Cl[j - 2], s.H[j - 2], s.L[j - 2]
         rngA = max(1e-9, aH - aL); bodyA = abs(aC - aO); wickA = rngA - bodyA
         rngC = max(1e-9, h - l); bodyC = abs(c - o)
+        candDir = 1 if (bias == 1 and c > aH) else -1 if (bias == -1 and c < aL) else 0
+        wickOK = wickA / rngA >= C.wk_iWickMin and bodyA / rngA <= C.wk_iBodyMaxA
+        impOK = bodyC / rngC >= C.wk_iImpMin
+        setup = (wickOK and aC > aO and impOK and c > o and c > aH) or (wickOK and aC < aO and impOK and c < o and c < aL)
+        sigDir = candDir if setup else 0
+        hm = d_.hour * 60 + d_.minute
+        inS = (C.wk_iS1H * 60 + C.wk_iS1M <= hm < C.wk_iE1H * 60 + C.wk_iE1M) or (C.wk_iUseW2 and C.wk_iS2H * 60 + C.wk_iS2M <= hm < C.wk_iE2H * 60 + C.wk_iE2M)
+        sessOK = (not C.wk_iUseSess) or inS
+        thr = C.wk_iSlopeThr * wpip / 0.0001 if C.wk_iSlopeAuto else C.wk_iSlopeThr
+        slopeOK = abs(s.ema9[j] - s.ema9[j - 5]) >= thr
+        rng5 = max(1e-9, h - l); bR = abs(c - o) / rng5
+        bull0 = s.Cl[j - 1] > s.O[j - 1]; bull1 = c > o
+        engB = bull1 and (not bull0) and o <= s.Cl[j - 1] and c >= s.O[j - 1] and bR >= 0.6
+        engS = (not bull1) and bull0 and o >= s.Cl[j - 1] and c <= s.O[j - 1] and bR >= 0.6
+        pat = 1 if engB else -1 if engS else 0
+        atrPrev = s.atrW[j - 1]
+        edge = C.wk_iScBase + (C.wk_iScSlope if slopeOK else 0.0)
+        edge += min(C.wk_iScImpCap, 100.0 * bodyC / atrPrev * 0.15) if atrPrev > 0 else 0.0
+        edge += C.wk_iScM5Body if bR >= 0.6 else 0.0
+        edge += C.wk_iScSess if inS else 0.0
+        edge = max(0.0, min(100.0, edge))
+        pb = 0.0 if pat == 0 else (C.wk_iScPat if pat == sigDir else -C.wk_iScPat)
+        score = max(0.0, min(100.0, edge + pb))
+        basePips = 8 if isJPY else C.wk_iBaseStop
+        atrPips = atrPrev / wpip if wpip > 0 else 0.0
+        stopPips = max(basePips, math.ceil(atrPips * C.wk_iAtrMult)) if not np.isnan(atrPips) else basePips
+        stopDist = stopPips * wpip
+        spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
+        # Existing Wick trades are managed above even when the strategy is OFF.
+        # This switch gates only the creation of a new Wick entry.
+        if C.strat_wick_on and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
+            entry = c + spread if sigDir == 1 else c
+            sl = l - stopDist if sigDir == 1 else h + stopDist
+            risk = abs(entry - sl)
+            if risk > 0:
+                qf = s.quoteUSD
+                l1 = calc_lots(risk * qf, C.accAEquity, C.accARisk, C.wk_iContractA, C.accALotStep, C.accAMinLot, C.accAMaxLot)
+                l2 = calc_lots(risk * qf, C.accBEquity, C.accBRisk, C.wk_iContractB, C.accBLotStep, C.accBMinLot, C.accBMaxLot)
+                w.inTrade = True; w.dir = sigDir; w.bar = s.bidx; w.tTime = t; w.entry = entry; w.sl = sl; w.sl0 = sl; w.risk = risk
+                w.tp = (entry + sigDir * C.wk_iTpR * risk) if C.wk_iTpR > 0 else None
+                w.mfe = 0.0; w.mae = 0.0; w.stage = 0; w.score = score
+                info = dict(wick=wickA / rngA, body=bodyA / rngA, imp=bodyC / rngC, bias=bias, inS=inS, stopPips=stopPips, m15atr=s.m15atr[j])
+                return s.mk_sig(4, sigDir, t, c, sl, (c + sigDir * C.wk_iTpR * abs(c - sl)) if C.wk_iTpR > 0 else None,
+                                score, None, info, l1, l2)
+        return None
+
+    # ---------------- historique ----------------
+    def history_rows(s):
+        rows = []
+        for sm in s.sims:
+            rows.append(dict(id=sm.sig.id, sym=s.sym, strat=sm.sig.strat, open=sm.sig.t, close=sm.closeT, side=sm.dir, stat=sm.stat, R=sm.R,
+                             score=sm.sig.score, why=sm.label(), entry=sm.entry, sl=sm.sl0, mfe=0.0))
+        for wt in s.wk_trades:
+            r = dict(wt); r["why"] = "%s %+.2fR" % (wt["why"], wt["R"]); rows.append(r)
+        if s.wk.inTrade:
+            w = s.wk
+            rows.append(dict(id=0, sym=s.sym, strat=4, open=w.tTime, close=0, side=w.dir, stat=0, R=0.0, score=w.score, why="OPEN SL %.5g" % w.sl, entry=w.entry, sl=w.sl0, mfe=w.mfe))
+        rows.sort(key=lambda r: r["open"])
+        return rows
+
+# =====================================================================================
+#  FONDA (relu toutes les N minutes) + NEWS
+# =====================================================================================
+class Fonda:
+    def __init__(s, bot):
+        s.bot = bot; s.C = bot.C
+        s.st = {"gold": "NEUTRE", "eur": "NEUTRE", "usd": "NEUTRE"}; s.sc = {}; s.upd = 0.0; s.src = "-"
+        s.events = []; s.ev_upd = 0.0; s.recap_done = set()
+
+    def asset(s, sym):
+        up = sym.upper()
+        if any(k in up for k in ("XAU", "GOLD", "XAG", "SILVER")): return "gold"
+        if "EURUSD" in up: return "eur"
+        return None
+
+    def direction(s, sym):
+        a = s.asset(sym)
+        return s.st.get(a, "NEUTRE") if a else "NEUTRE"
+
+    def _z(s, sym, tf="H4"):
+        if not sym or mt5 is None: return None
+        try:
+            mt5.symbol_select(sym, True)
+            r = mt5.copy_rates_from_pos(sym, tf_const(tf), 0, 300)
+            if r is None or len(r) < 80: return None
+            df = pd.DataFrame(r)[:-1]
+            cl = df["close"].values; a = atr_(df["high"].values, df["low"].values, cl, 14)[-1]
+            e20 = ema(cl, 20)[-1]; e50 = ema(cl, 50)[-1]
+            if not a or np.isnan(a): return None
+            return float(0.5 * np.clip((cl[-1] - e50) / (2 * a), -1, 1) + 0.5 * np.clip((e20 - e50) / a, -1, 1))
+        except Exception:
+            return None
+
+    def _lab(s, x):
+        thr = s.C.fonda_thr
+        return None if x is None else "BULL" if x >= thr else "BEAR" if x <= -thr else "NEUTRE"
+
+    def refresh(s):
+        C = s.C; old = dict(s.st); sc = {}; src = []
+        dxy = s._z(C.fonda_dxy_symbol); y10 = s._z(C.fonda_us10y_symbol); eur = s._z(C.fonda_eur_symbol)
+        usd = dxy if dxy is not None else (-eur if eur is not None else None)
+        parts = [(-v, wgt) for v, wgt in ((dxy, C.fonda_w_dxy), (y10, C.fonda_w_y10)) if v is not None]
+        gold = (sum(v * wgt for v, wgt in parts) / sum(wgt for _, wgt in parts)) if parts and sum(wgt for _, wgt in parts) > 0 else None
+        eur_dir = -usd if usd is not None else None
+        sc = dict(gold=gold, eur=eur_dir, usd=usd, dxy=dxy, y10=y10)
+        new = {"gold": s._lab(gold) or "NEUTRE", "eur": s._lab(eur_dir) or "NEUTRE", "usd": s._lab(usd) or "NEUTRE"}
+        src.append("marche")
+        if C.fonda_external_json and os.path.exists(C.fonda_external_json):
+            try:
+                ext = json.load(open(C.fonda_external_json, encoding="utf-8"))
+                for k in ("gold", "eur", "usd"):
+                    if str(ext.get(k, "")).upper() in ("BULL", "BEAR", "NEUTRE"): new[k] = str(ext[k]).upper()
+                src.append("json")
+            except Exception as e:
+                s.bot.log("Fonda JSON illisible: %s" % e)
+        if C.fonda_manual_gold != "Auto": new["gold"] = C.fonda_manual_gold; src.append("manuel or")
+        if C.fonda_manual_eur != "Auto": new["eur"] = C.fonda_manual_eur; src.append("manuel eur")
+        s.st = new; s.sc = sc; s.upd = time.time(); s.src = "+".join(src)
+        if new != old and C.tg_ev_fonda and s.bot.started:
+            s.bot.tg("📊 FONDA mis a jour\nOR : %s | EURUSD : %s | USD : %s\nSources : %s" % (new["gold"], new["eur"], new["usd"], s.src))
+
+    def load_news(s):
+        C = s.C; ev = []; s.ev_upd = time.time()
+        kws = [k.strip().lower() for k in C.news_keywords.split(",") if k.strip()]
+        if requests is not None and C.news_calendar_url:
+            try:
+                data = requests.get(C.news_calendar_url, timeout=10).json()
+                for e in data:
+                    if str(e.get("impact", "")).lower() != "high" or e.get("country") not in ("USD", "EUR"): continue
+                    title = str(e.get("title", ""))
+                    if kws and not any(k in title.lower() for k in kws): continue
+                    ts = datetime.fromisoformat(e["date"]).astimezone(timezone.utc).timestamp()
+                    ev.append(dict(t=ts, title=title, ccy=e["country"]))
+            except Exception as e:
+                s.bot.log("Calendrier eco: %s" % e)
+        for part in C.news_manual_events.split(";"):
+            part = part.strip()
+            if part:
+                try:
+                    ev.append(dict(t=datetime.strptime(part, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp(), title="News manuelle", ccy="ALL"))
+                except Exception:
+                    pass
+        s.events = sorted(ev, key=lambda x: x["t"])
+
+    def blackout(s, sym, now=None):
+        C = s.C
+        if not C.news_blackout_on: return None
+        now = now or time.time(); a = s.asset(sym)
+        for e in s.events:
+            if e["ccy"] == "EUR" and a == "gold": continue
+            if e["t"] - C.news_before_min * 60 <= now <= e["t"] + C.news_after_min * 60:
+                return e
+        return None
+
+    def allows(s, sym, side):
+        C = s.C
+        if not C.fonda_on or not C.fonda_gate_on: return True, ""
+        d = s.direction(sym)
+        if d == "BULL" and side == -1: return False, "fonda BULL (short bloque)"
+        if d == "BEAR" and side == 1: return False, "fonda BEAR (long bloque)"
+        if d == "NEUTRE" and C.fonda_block_neutral and s.asset(sym): return False, "fonda NEUTRE (bloque)"
+        return True, ""
+
+    def recap_text(s):
+        C = s.C; sc = s.sc
+        z = lambda k: ("%+.2f" % sc[k]) if sc.get(k) is not None else "n/a"
+        nxt = [e for e in s.events if e["t"] >= time.time() - 3600][:5]
+        txt = "📊 RECAP FONDA (maj toutes les %d min)\nOR : %s (score %s) | EURUSD : %s (%s) | USD : %s (%s)\nSources : %s\n" % (
+            C.fonda_refresh_min, s.st["gold"], z("gold"), s.st["eur"], z("eur"), s.st["usd"], z("usd"), s.src)
+        if nxt:
+            txt += "Prochaines news :\n" + "\n".join("- %s %s (%s)" % (datetime.fromtimestamp(e["t"], Z(C.dispTz)).strftime("%a %H:%M"), e["title"], e["ccy"]) for e in nxt)
+        return txt
+
+    def tick(s):
+        C = s.C
+        if not C.fonda_on: return
+        now = time.time()
+        if now - s.upd >= max(1, C.fonda_refresh_min) * 60: s.refresh()
+        if now - s.ev_upd >= 3600: s.load_news()
+        d = datetime.now(Z(C.dispTz)); key = d.strftime("%Y%m%d %H:%M")
+        if d.strftime("%H:%M") in [x.strip() for x in C.fonda_recap_times.split(",")] and key not in s.recap_done:
+            s.recap_done.add(key)
+            if C.tg_ev_fonda: s.bot.tg(s.recap_text())
+
+# =====================================================================================
+#  LIVESYNC - positions ouvertes + evenements de trade -> Supabase (lus en temps reel par l'app IMARA)
+#  Thread d'arriere-plan : aucun appel reseau dans la boucle de trading. Les appels MT5 restent dans le thread principal.
+# =====================================================================================
+class LiveSync:
+    def __init__(s, bot):
+        s.bot = bot; s.q = queue.Queue(maxsize=300); s.snap = None; s.snap_t = 0.0
+        s.th = None; s.err = None; s.prev = None; s.lock = threading.Lock()
+
+    def _cfg(s):
+        C = s.bot.C
+        if not C.sync_on or requests is None: return None
+        aid = (C.rg_account_id or "").strip()
+        url = (C.supabase_url or os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
+        key = (C.supabase_service_key or os.environ.get("SUPABASE_SERVICE_KEY", "")).strip()
+        uid = (C.supabase_user_id or os.environ.get("SUPABASE_USER_ID", "")).strip()
+        if not (aid and url and key and uid): return None
+        return dict(aid=aid, uid=uid, url=url, h={"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json"})
+
+    def _ensure_thread(s):
+        if s.th is None or not s.th.is_alive():
+            s.th = threading.Thread(target=s._run, daemon=True); s.th.start()
+
+    def event(s, kind, **kw):
+        """kind : opened | closed | blocked | killswitch ; kw : symbol, side, volume, price, sl, tp, profit, strategy, ticket, message"""
+        if not s._cfg(): return
+        kw["event"] = kind
+        try: s.q.put_nowait((kw, 0))
+        except queue.Full: pass
+        s._ensure_thread()
+
+    def tick(s):
+        cfg = s._cfg()
+        if not cfg or mt5 is None: return
+        if time.time() - s.snap_t < max(2, int(s.bot.C.sync_interval)): return
+        s.snap_t = time.time()
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()); rows = []
+        for p in (mt5.positions_get() or []):
+            lt = s.bot.live.get(str(p.ticket))
+            strat = STRAT_NAME[lt["strat"]] if lt and lt.get("strat") in (1, 2, 3, 4) else ((str(p.comment) or "").strip() or "manuel")
+            rows.append(dict(account_id=cfg["aid"], user_id=cfg["uid"], ticket=int(p.ticket), symbol=str(p.symbol),
+                             side="BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL", volume=float(p.volume), price_open=float(p.price_open),
+                             price_current=float(p.price_current), sl=(float(p.sl) or None), tp=(float(p.tp) or None),
+                             profit=float(p.profit + p.swap), strategy=strat, updated_at=now))
+        with s.lock: s.snap = rows
+        s._ensure_thread()
+
+    def _push_positions(s, cfg, rows):
+        base = cfg["url"] + "/rest/v1/live_positions"
+        tickets = sorted(r["ticket"] for r in rows); prev = s.prev
+        if rows:
+            r = requests.post(base + "?on_conflict=account_id,ticket", headers=dict(cfg["h"], Prefer="resolution=merge-duplicates,return=minimal"),
+                              data=json.dumps(rows), timeout=8); r.raise_for_status()
+            if prev is not None and not (set(prev) - set(tickets)): s.prev = tickets; return      # rien a purger
+            flt = "account_id=eq.%s&ticket=not.in.(%s)" % (cfg["aid"], ",".join(str(x) for x in tickets))
+        else:
+            if prev == []: return
+            flt = "account_id=eq.%s" % cfg["aid"]
+        r = requests.delete(base + "?" + flt, headers=dict(cfg["h"], Prefer="return=minimal"), timeout=8); r.raise_for_status()
+        s.prev = tickets
+
+    def _run(s):
+        while True:
+            item = None
+            try: item = s.q.get(timeout=1.0)
+            except queue.Empty: pass
+            cfg = s._cfg()
+            if cfg is None: continue
+            try:
+                if item is not None:
+                    kw, n = item
+                    row = dict(account_id=cfg["aid"], user_id=cfg["uid"]); row.update({k: v for k, v in kw.items() if v is not None and v != ""})
+                    r = requests.post(cfg["url"] + "/rest/v1/trade_events", headers=dict(cfg["h"], Prefer="return=minimal"), data=json.dumps(row), timeout=8)
+                    r.raise_for_status(); continue
+                with s.lock: rows = s.snap; s.snap = None
+                if rows is None: continue
+                s._push_positions(cfg, rows); s.err = None
+            except Exception as e:
+                msg = str(e)[:160]
+                if msg != s.err: s.err = msg; s.bot.log("LiveSync : %s" % msg)
+                if item is not None and item[1] < 3:
+                    time.sleep(2)
+                    try: s.q.put_nowait((item[0], item[1] + 1))
+                    except queue.Full: pass
+
+# =====================================================================================
+#  RISKGUARD / KILL SWITCH  - bloque les NOUVELLES executions ; les positions ouvertes restent gerees
+#  Un RiskGuard par instance du bot = un jeu de regles par compte (1 dossier + 1 params + 1 terminal MT5 par compte).
+#  Fail-closed : si l'etat du compte est illisible ou si le controle plante, l'ordre est refuse.
+# =====================================================================================
+RG_UNIVERSE = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+RG_RESET_FLAG = "imara_reset_risk.flag"      # creer ce fichier (vide) dans le dossier du bot pour lever un blocage
+
+class RiskGuard:
+    def __init__(s, bot):
+        s.bot = bot
+        s.day_key = None; s.day_start_eq = 0.0; s.hwm = 0.0
+        s.latch = None                       # dict(kind="daily"|"dd", reason, t, equity)
+        s.remote = {}; s.remote_err = None
+        s.last_eq = 0.0; s.save_t = 0.0
+
+    def _now(s):
+        return time.time()
+
+    # ---------- etat persistant ----------
+    def dump(s):
+        return dict(day_key=s.day_key, day_start_eq=s.day_start_eq, hwm=s.hwm, latch=s.latch)
+    def load(s, d):
+        if not isinstance(d, dict): return
+        try:
+            s.day_key = d.get("day_key"); s.day_start_eq = float(d.get("day_start_eq") or 0.0); s.hwm = float(d.get("hwm") or 0.0)
+            lt = d.get("latch"); s.latch = lt if isinstance(lt, dict) and lt.get("kind") in ("daily", "dd") else None
+        except Exception:
+            s.day_key = None; s.day_start_eq = 0.0; s.hwm = 0.0; s.latch = None
+
+    # ---------- politique effective = params locaux + surcharge de l'app (si lue) ----------
+    def pol(s):
+        C = s.bot.C; r = s.remote
+        syms = r.get("allowed_symbols")
+        if not isinstance(syms, list): syms = [x.strip() for x in C.rg_symbols.split(",") if x.strip()]
+        return dict(risk=float(r.get("risk_per_trade_pct", C.rg_risk_pct)),
+                    daily=float(r.get("max_daily_loss_pct", C.rg_max_daily_loss_pct)),
+                    dd=float(r.get("max_drawdown_pct", C.rg_max_dd_pct)),
+                    npos=int(r.get("max_simultaneous_positions", C.rg_max_positions)),
+                    open_risk=float(r.get("max_open_risk_pct", C.rg_max_open_risk_pct)),
+                    symbols=[x.upper() for x in syms],
+                    enabled=bool(C.rg_trading_on) and bool(r.get("execution_enabled", True)),
+                    kill=bool(C.rg_kill_switch) or bool(r.get("kill_switch", False)))
+
+    def apply_remote(s, data):
+        """Lit app_settings.data.execution_policy_by_account[rg_account_id]. Valeur invalide = on garde la derniere politique valide."""
+        C = s.bot.C; aid = (C.rg_account_id or "").strip()
+        if not aid: return
+        allp = data.get("execution_policy_by_account")
+        if not isinstance(allp, dict) or not isinstance(allp.get(aid), dict): return
+        p = allp[aid]; new = {}
+        try:
+            for k, hi in (("risk_per_trade_pct", 2.0), ("max_daily_loss_pct", 10.0), ("max_drawdown_pct", 20.0), ("max_open_risk_pct", 10.0)):
+                if k in p:
+                    v = float(p[k])
+                    if not (math.isfinite(v) and 0 < v <= hi): raise ValueError("%s=%r hors limites (0,%s]" % (k, p[k], hi))
+                    new[k] = v
+            if "max_simultaneous_positions" in p:
+                v = int(p["max_simultaneous_positions"])
+                if not 1 <= v <= 20: raise ValueError("max_simultaneous_positions=%r hors limites [1,20]" % p["max_simultaneous_positions"])
+                new["max_simultaneous_positions"] = v
+            if "allowed_symbols" in p:
+                lst = [str(x).upper().strip() for x in p["allowed_symbols"]]; lst = [x for x in lst if x in RG_UNIVERSE]
+                if not lst: raise ValueError("allowed_symbols vide ou invalide")
+                new["allowed_symbols"] = lst
+            for k in ("execution_enabled", "kill_switch"):
+                if k in p: new[k] = _cast(True, p[k])
+        except Exception as e:
+            msg = str(e)[:160]
+            if msg != s.remote_err: s.remote_err = msg; s.bot.log("RiskGuard : politique de l'app invalide, derniere politique valide conservee (%s)" % msg)
+            return
+        strat = p.get("strategies")
+        if isinstance(strat, dict):               # ON/OFF par strategie pour CE compte (prioritaire sur les interrupteurs globaux de l'app)
+            for rk, ck in (("ema", "strat_ema_on"), ("asian_reint", "strat_asian_reint_on"), ("asian_brk", "strat_asian_brk_on"), ("wick", "strat_wick_on")):
+                if rk in strat:
+                    v = _cast(True, strat[rk])
+                    if v != getattr(C, ck):
+                        C.set(ck, v)
+                        s.bot.tg("⚙️ Strategie %s -> %s (app, ce compte)" % (STRAT_NAME[{"strat_ema_on": 1, "strat_asian_reint_on": 2, "strat_asian_brk_on": 3, "strat_wick_on": 4}[ck]], "ON" if v else "OFF"))
+        s.remote_err = None
+        changed = sorted(k for k in new if s.remote.get(k) != new[k])
+        s.remote = new
+        if changed: s.bot.tg("⚙️ RiskGuard (app) : " + ", ".join("%s=%s" % (k, new[k]) for k in changed))
+
+    # ---------- baselines + latch ----------
+    def _day_key(s, now):
+        C = s.bot.C
+        return (datetime.fromtimestamp(now, Z(C.rg_day_tz)) - timedelta(hours=int(C.rg_day_reset_hour))).strftime("%Y-%m-%d")
+
+    def reset(s, why, eq=None):
+        was = s.latch; s.latch = None
+        if eq and eq > 0 and was and was.get("kind") == "dd":
+            s.hwm = eq                        # l'operateur reprend la main : le plus haut d'equity repart de l'equity actuelle
+        s.bot.tg("♻️ RiskGuard : blocage leve (%s)%s" % (why, " | plus haut d'equity re-base a %.2f" % eq if (was and was.get("kind") == "dd" and eq) else ""))
+        s.bot.save_state()
+
+    def _trip(s, kind, reason, eq):
+        s.latch = dict(kind=kind, reason=reason, t=int(s._now()), equity=eq)
+        s.bot.sync.event("killswitch", message=("%s : %s" % (kind, reason))[:200], profit=None)
+        s.bot.tg("🛑 KILL SWITCH (%s) : %s | equity %.2f | nouvelles executions BLOQUEES (positions ouvertes toujours gerees)%s"
+                 % (kind, reason, eq, "" if kind == "daily" else " | levee manuelle : fichier %s" % RG_RESET_FLAG))
+        s.bot.save_state()
+
+    def tick(s):
+        C = s.bot.C
+        if not C.rg_on or mt5 is None: return
+        ai = mt5.account_info()
+        if ai is None or not math.isfinite(ai.equity) or ai.equity <= 0: return
+        eq = float(ai.equity); s.last_eq = eq; now = s._now(); dirty = False
+        if os.path.exists(RG_RESET_FLAG):
+            try: os.remove(RG_RESET_FLAG)
+            except Exception: pass
+            s.reset("fichier %s" % RG_RESET_FLAG, eq)
+        dk = s._day_key(now)
+        if dk != s.day_key or s.day_start_eq <= 0:
+            s.day_key = dk; s.day_start_eq = eq; dirty = True
+            s.bot.log("RiskGuard : nouvelle journee %s | equity de depart %.2f" % (dk, eq))
+            if s.latch and s.latch["kind"] == "daily":
+                s.latch = None; s.bot.tg("✅ RiskGuard : nouvelle journee, blocage perte journaliere leve")
+        hwm = max(s.hwm, float(C.rg_hwm_manual), eq)
+        if hwm != s.hwm: s.hwm = hwm; dirty = True
+        p = s.pol()
+        dd_hit = eq <= s.hwm * (1 - p["dd"] / 100.0)
+        daily_hit = eq <= s.day_start_eq * (1 - p["daily"] / 100.0)
+        if dd_hit and (s.latch is None or s.latch["kind"] != "dd"):
+            s._trip("dd", "drawdown %.2f%% >= %.2f%% (plus haut %.2f)" % ((1 - eq / s.hwm) * 100, p["dd"], s.hwm), eq)
+        elif daily_hit and s.latch is None:
+            s._trip("daily", "perte journaliere %.2f%% >= %.2f%% (depart %.2f)" % ((1 - eq / s.day_start_eq) * 100, p["daily"], s.day_start_eq), eq)
+        elif dirty and (time.time() - s.save_t > 30 or dk != s.day_key):
+            s.save_t = time.time(); s.bot.save_state()
+
+    # ---------- calcul de risque ----------
+    def _loss_per_lot(s, sym, ot, entry, sl, info=None):
+        info = info or mt5.symbol_info(sym)
+        pr = mt5.order_calc_profit(ot, sym, 1.0, entry, sl)
+        if pr: return abs(pr)
+        return abs(entry - sl) * info.trade_contract_size if info else 0.0
+
+    def check(s, sym, side, px, sl, lots):
+        """Retourne (lots, None) si OK (lots eventuellement plafonnes au risque/trade), sinon (lots, raison)."""
+        if not s.bot.C.rg_on: return lots, None
+        try:
+            return s._check(sym, side, px, sl, lots)
+        except Exception as e:
+            return lots, "erreur_riskguard(%s)" % str(e)[:80]      # fail-closed
+
+    def _check(s, sym, side, px, sl, lots):
+        C = s.bot.C; p = s.pol()
+        ai = mt5.account_info() if mt5 is not None else None
+        if ai is None or not math.isfinite(ai.equity) or ai.equity <= 0: return lots, "etat_compte_indisponible"
+        s.tick()
+        if s.latch: return lots, "kill_switch_%s : %s" % (s.latch["kind"], s.latch["reason"])
+        if p["kill"]: return lots, "kill_switch_manuel"
+        if not p["enabled"]: return lots, "trading_desactive"
+        if ai.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO and not C.rg_allow_real: return lots, "compte_non_demo_non_autorise (rg_allow_real=False)"
+        su = sym.upper()
+        if not any(su.startswith(a) for a in p["symbols"]): return lots, "instrument_non_autorise (%s)" % sym
+        pos = mt5.positions_get() or []
+        if len(pos) >= p["npos"]: return lots, "max_positions (%d/%d)" % (len(pos), p["npos"])
+        info = mt5.symbol_info(sym)
+        if info is None: return lots, "symbole_introuvable"
+        ref = float(ai.equity) if C.live_equity else float(C.accAEquity)
+        ot = mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL
+        per_lot = s._loss_per_lot(sym, ot, px, sl, info)
+        if not per_lot > 0: return lots, "risque_par_lot_indeterminable"
+        cap = ref * p["risk"] / 100.0; step = info.volume_step
+        if lots * per_lot > cap * (1 + 1e-9):
+            lc = round(math.floor(cap / per_lot / step + 1e-9) * step, 2 if step >= 0.01 else 4)
+            if lc < max(info.volume_min, C.accAMinLot) - 1e-12:
+                return lots, "lot_minimum_depasse_risque_trade (%.2f%% max)" % p["risk"]
+            s.bot.log("RiskGuard : lots %s -> %s (risque/trade plafonne a %.2f%%)" % (lots, lc, p["risk"])); lots = lc
+        new_risk = lots * per_lot
+        open_risk = 0.0
+        for q in pos:
+            r_ = None
+            if q.sl and q.sl > 0:
+                qt = mt5.ORDER_TYPE_BUY if q.type == mt5.POSITION_TYPE_BUY else mt5.ORDER_TYPE_SELL
+                pr = mt5.order_calc_profit(qt, q.symbol, q.volume, q.price_open, q.sl)
+                if pr is not None: r_ = max(0.0, -pr)       # SL deja au-dela du BE = risque 0
+            open_risk += r_ if r_ is not None else cap      # SL absent / illisible : risque plein compte
+        if open_risk + new_risk > ref * p["open_risk"] / 100.0 * (1 + 1e-9):
+            return lots, "risque_cumule (%.2f%% + %.2f%% > %.2f%%)" % (open_risk / ref * 100, new_risk / ref * 100, p["open_risk"])
+        return lots, None
+
+    # ---------- affichage ----------
+    def status(s):
+        p = s.pol(); eq = s.last_eq
+        return dict(kill_switch=bool(s.latch) or p["kill"], latch=s.latch, trading_on=p["enabled"], equity=eq, day_start_equity=s.day_start_eq, hwm=s.hwm,
+                    daily_loss_pct=(1 - eq / s.day_start_eq) * 100 if eq and s.day_start_eq else 0.0,
+                    drawdown_pct=(1 - eq / s.hwm) * 100 if eq and s.hwm else 0.0, policy=p)
+
+    def startup_log(s):
+        C = s.bot.C; p = s.pol()
+        s.bot.log("RiskGuard %s | risque/trade %.2f%% | perte jour max %.2f%% | DD max %.2f%% | positions max %d | risque cumule max %.2f%% | %s | kill switch %s | trading %s | reel %s"
+                  % ("ON" if C.rg_on else "OFF", p["risk"], p["daily"], p["dd"], p["npos"], p["open_risk"], ",".join(p["symbols"]),
+                     "ACTIF" if (s.latch or p["kill"]) else "off", "ON" if p["enabled"] else "OFF", "autorise" if C.rg_allow_real else "bloque"))
+        s.bot.log("LiveSync : %s" % ("ON (positions toutes les %ss + evenements de trade)" % C.sync_interval if s.bot.sync._cfg() else "OFF (sync_on=False, ou rg_account_id / cles Supabase manquants)"))
+        if not C.rg_on: s.bot.tg("⚠️ RiskGuard DESACTIVE (rg_on=False) : aucun controle de risque sur ce compte")
+        if C.accARisk > p["risk"] + 1e-9:
+            s.bot.log("RiskGuard : accARisk=%.2f%% > risque/trade RiskGuard %.2f%% -> les lots seront plafonnes a %.2f%%" % (C.accARisk, p["risk"], p["risk"]))
+        if C.remote_on and not (C.rg_account_id or "").strip():
+            s.bot.log("RiskGuard : rg_account_id vide -> la politique de l'app n'est pas appliquee a ce compte (params locaux utilises)")
+        if s.latch: s.bot.log("RiskGuard : blocage actif restaure (%s : %s)" % (s.latch["kind"], s.latch["reason"]))
+
+# =====================================================================================
+#  BOT LIVE (MT5)
+# =====================================================================================
+class Bot:
+    def __init__(s, C, log=print):
+        s.C = C; s.log = log; s.engines = {}; s.fonda = Fonda(s); s.live = {}; s.executed = set()
+        s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
+        s.acct = None
+        s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
+        s.risk = RiskGuard(s)
+        s.sync = LiveSync(s)
+        s.load_state()
+
+    # ---------- etat persistant ----------
+    def load_state(s):
+        try:
+            if os.path.exists(STATE_FILE):
+                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk"))
+        except Exception:
+            pass
+    def save_state(s):
+        try:
+            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump()), open(STATE_FILE, "w", encoding="utf-8"))
+        except Exception:
+            pass
+
+    def tg(s, text):
+        C = s.C; s.log(text.replace("\n", " | "))
+        if not C.tg_on or not C.tg_token or not C.tg_chat_id or requests is None: return
+        def _s():
+            try:
+                requests.post("https://api.telegram.org/bot%s/sendMessage" % C.tg_token, json={"chat_id": C.tg_chat_id, "text": text}, timeout=10)
+            except Exception as e:
+                s.log("Telegram: %s" % e)
+        threading.Thread(target=_s, daemon=True).start()
+
+    # ---------- MT5 ----------
+    def connect(s):
+        C = s.C
+        if mt5 is None:
+            raise RuntimeError("Module MetaTrader5 absent : pip install MetaTrader5 (Windows uniquement)")
+        kw = {}
+        if C.mt5_path: kw["path"] = C.mt5_path
+        if C.mt5_login: kw.update(login=int(C.mt5_login), password=C.mt5_password, server=C.mt5_server)
+        if not mt5.initialize(**kw):
+            raise RuntimeError("mt5.initialize a echoue : %s" % (mt5.last_error(),))
+        s.acct = mt5.account_info()
+        s.log("MT5 connecte : compte %s | %s | equity %.2f %s | %s" % (s.acct.login, s.acct.server, s.acct.equity, s.acct.currency,
+              "DEMO" if s.acct.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO else "REEL !!!"))
+        if s.acct.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
+            s.log("ATTENTION : ce n'est PAS un compte demo.")
+
+    def server_offset(s, sym):
+        C = s.C
+        if C.server_utc_offset_h != 99.0: return int(C.server_utc_offset_h * 3600)
+        if time.time() - s.off_t < 3600 and s.off_t: return s.off
+        tk = mt5.symbol_info_tick(sym)
+        if tk is not None:
+            raw = tk.time - time.time()
+            if abs(raw) < 15 * 3600 and abs(raw - round(raw / 3600) * 3600) < 600:
+                s.off = int(round(raw / 3600) * 3600); s.off_t = time.time()
+                return s.off
+        if s.off_t == 0:
+            s.log("Decalage serveur non detecte (marche ferme ?) -> 0. Renseigne 'server_utc_offset_h' si les heures sont fausses.")
+        return s.off
+
+    def fetch(s, sym, tfname, n):
+        r = mt5.copy_rates_from_pos(sym, tf_const(tfname), 0, n)
+        if r is None or len(r) < 30: return None
+        df = pd.DataFrame(r)[["time", "open", "high", "low", "close"]]
+        df["time"] = df["time"].astype("int64") - s.server_offset(sym)
+        return df.iloc[:-1].reset_index(drop=True)
+
+    def quote_rate(s, sym):
+        up = sym.upper()
+        if not is_forex(up): return 1.0
+        q = up[3:6]
+        if q == "USD": return 1.0
+        for nm, inv in ((q + "USD", False), ("USD" + q, True)):
+            tk = mt5.symbol_info_tick(nm)
+            if tk and tk.bid > 0: return (1.0 / tk.bid) if inv else tk.bid
+        return 1.0
+
+    def get_engine(s, sym):
+        if sym not in s.engines:
+            if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable chez le broker : %s" % sym)
+            E = Engine(s, sym); E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
+        return s.engines[sym]
+
+    def load_engine_data(s, E):
+        C = s.C; n = int(C.history_bars)
+        dc = s.fetch(E.sym, C.chart_tf, n)
+        dh = s.fetch(E.sym, C.htfTimeframe, max(1500, n // max(1, TFMIN[C.htfTimeframe] // TFMIN[C.chart_tf]) + 300))
+        db = s.fetch(E.sym, C.wk_iBiasTF, 3000); dm = s.fetch(E.sym, "M15", 3000)
+        if dc is None or dh is None or db is None or dm is None: return False
+        E.update_data(dc, dh, db, dm); return True
+
+    # ---------- lots / ordres ----------
+    def lots_for(s, sym, side, entry, sl):
+        C = s.C; info = mt5.symbol_info(sym)
+        eq = mt5.account_info().equity if C.live_equity else C.accAEquity
+        risk_money = eq * C.accARisk / 100.0
+        pr = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL, sym, 1.0, entry, sl)
+        per_lot = abs(pr) if pr else abs(entry - sl) * info.trade_contract_size
+        lots = risk_money / per_lot if per_lot > 0 else info.volume_min
+        step = info.volume_step
+        lots = math.floor(lots / step + 1e-9) * step
+        lots = max(max(info.volume_min, C.accAMinLot), min(min(info.volume_max, C.accAMaxLot), lots))
+        return round(lots, 2 if step >= 0.01 else 4)
+
+    def send_order(s, sym, side, lots, sl, tp, comment):
+        C = s.C; info = mt5.symbol_info(sym); tk = mt5.symbol_info_tick(sym)
+        req = dict(action=mt5.TRADE_ACTION_DEAL, symbol=sym, volume=lots, type=mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL,
+                   price=tk.ask if side == 1 else tk.bid, sl=round(sl, info.digits), tp=round(tp, info.digits) if tp else 0.0,
+                   deviation=int(C.deviation), magic=int(C.magic), comment=comment[:31], type_time=mt5.ORDER_TIME_GTC)
+        r = None
+        for fill in (mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_RETURN):
+            req["type_filling"] = fill
+            r = mt5.order_send(req)
+            if r is not None and r.retcode in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED): return r
+            if r is None or r.retcode != mt5.TRADE_RETCODE_INVALID_FILL: break
+        return r
+
+    def modify_sl(s, p, new_sl):
+        info = mt5.symbol_info(p.symbol)
+        r = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, position=p.ticket, symbol=p.symbol, sl=round(new_sl, info.digits), tp=p.tp, magic=int(s.C.magic)))
+        ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+        if not ok: s.log("Modif SL refusee (%s) : %s" % (p.ticket, getattr(r, "retcode", mt5.last_error())))
+        return ok
+
+    def sig_text(s, E, g):
+        C = s.C; D = "(" + str(E.digits) + ")"; fm = "%." + str(E.digits) + "f"
+        head = "✅ SIGNAL PRET %s %s %s %s | %s | Score %s\n" % ("🟢 LONG" if g.side == 1 else "🔴 SHORT", E.sym, C.chart_tf, "", STRAT_NAME[g.strat], f2(g.score))
+        d = ldt(g.t + E.tfsec, C.dispTz).strftime("%Y-%m-%d %H:%M")
+        t = head + "Heure : %s (%s)\nEntry: %s\nSL: %s (%s pips)\n" % (d, C.dispTz, fm % g.entry, fm % g.sl, f2(g.slPips))
+        if g.tp: t += "TP: %s (RR %s)\n" % (fm % g.tp, f2(g.rr))
+        m = g.mgmt
+        if m is not None and m.useBE:
+            t += "BE: +%sR -> SL +%sR\n" % (f2(m.beT), f2(m.beP))
+            if m.useTr: t += "Trailing: +%sR -> SL +%sR\n" % (f2(m.trT), f2(m.trP))
+        if m is not None and m.useFo: t += "Suiveur: des +%sR, pas %sR, retard %sR\n" % (f2(m.foT), f2(m.foS), f2(m.foL))
+        if g.strat == 4:
+            t += "Wick A %.0f%% | Impulsion C %.0f%% | Biais %s\nBE +%sR | Lock +%sR | Trail +%sR (ATR M15 x%s)\n" % (
+                g.info["wick"] * 100, g.info["imp"] * 100, "BULL" if g.info["bias"] == 1 else "BEAR", f2(C.wk_iBETrig), f2(C.wk_iLockAt), f2(C.wk_iTrailR), f2(C.wk_iTrailMult))
+        elif g.strat >= 2:
+            i = g.info; t += "Range asiatique: %s pips (%s - %s)\nSweep: %s pips | meche/corps %s | reintegration %s%%\n" % (f2(i["range"]), fm % i["low"], fm % i["high"], f2(i["dep"]), f2(i["ratio"]), f2(i["reen"]))
+        else:
+            t += "Dist EMA20: %s xATR | ADX H1 %s\n" % (f2(g.info["distEma"]), f2(g.info["adxH"]))
+        fd = s.fonda.direction(E.sym)
+        t += "Fonda : %s" % fd
+        return t
+
+    # ---------- ON/OFF des strategies ----------
+    def strat_enabled(s, strat):
+        C = s.C
+        return {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+
+    REMOTE_KEYS = {"strat_ema": "strat_ema_on", "strat_asian_reint": "strat_asian_reint_on",
+                   "strat_asian_brk": "strat_asian_brk_on", "strat_wick": "strat_wick_on"}
+
+    def remote_tick(s):
+        C = s.C
+        if not C.remote_on or requests is None or s.remote_busy: return
+        if time.time() - s.remote_t < max(10, C.remote_refresh_s): return
+        s.remote_t = time.time(); s.remote_busy = True
+        threading.Thread(target=s._remote_fetch, daemon=True).start()   # thread : ne bloque jamais la boucle de trading
+
+    def _remote_fetch(s):
+        C = s.C
+        try:
+            url = (C.supabase_url or os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
+            key = (C.supabase_service_key or os.environ.get("SUPABASE_SERVICE_KEY", "")).strip()
+            uid = (C.supabase_user_id or os.environ.get("SUPABASE_USER_ID", "")).strip()
+            aid = (C.rg_account_id or "").strip()
+            if not (url and key and uid):
+                raise RuntimeError("supabase_url / supabase_service_key / supabase_user_id manquants")
+            headers = {"apikey": key, "Authorization": "Bearer " + key}
+
+            # Les interrupteurs globaux de strategie restent dans app_settings.data.
+            r = requests.get(url + "/rest/v1/app_settings", params={"select": "data", "user_id": "eq." + uid, "limit": "1"},
+                             headers=headers, timeout=8)
+            r.raise_for_status()
+            rows = r.json()
+            data = rows[0].get("data") if rows else None
+            if isinstance(data, dict):
+                for rk, ck in s.REMOTE_KEYS.items():
+                    if rk not in data: continue          # cle absente = on garde la valeur locale
+                    new_value = _cast(True, data[rk])
+                    if new_value != getattr(C, ck):
+                        C.set(ck, new_value)
+                        s.tg("⚙️ Strategie %s -> %s (app, global)" % (
+                            STRAT_NAME[{"strat_ema": 1, "strat_asian_reint": 2, "strat_asian_brk": 3, "strat_wick": 4}[rk]],
+                            "ON" if new_value else "OFF"))
+
+            # La politique et les strategies par compte sont stockees dans
+            # mt5_account_policies.policy, ecrite par l'ecran TradeSync actuel.
+            # Ne plus lire execution_policy_by_account depuis app_settings.
+            if aid:
+                pr = requests.get(url + "/rest/v1/mt5_account_policies",
+                                  params={"select": "policy,max_open_risk_pct,updated_at",
+                                          "account_id": "eq." + aid,
+                                          "user_id": "eq." + uid,
+                                          "limit": "1"},
+                                  headers=headers, timeout=8)
+                pr.raise_for_status()
+                policy_rows = pr.json()
+                if policy_rows:
+                    policy = policy_rows[0].get("policy")
+                    if isinstance(policy, dict):
+                        policy = dict(policy)
+                        policy.setdefault("max_open_risk_pct", policy_rows[0].get("max_open_risk_pct"))
+                        s.risk.apply_remote({"execution_policy_by_account": {aid: policy}})
+            s.remote_err = None
+        except Exception as e:
+            msg = str(e)[:160]
+            if msg != s.remote_err:                       # on logge une fois par erreur ; en cas d'echec on garde le dernier etat connu
+                s.remote_err = msg; s.log("Controle distant : %s" % msg)
+        finally:
+            s.remote_busy = False
+
+    def execute(s, E, g):
+        C = s.C; key = "%s|%d|%d|%d" % (E.sym, g.strat, g.t, g.side)
+        if key in s.executed: return
+        s.executed.add(key)
+        if not s.strat_enabled(g.strat):
+            s.log("Strategie OFF : signal ignore (%s %s %s)" % (E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT")); return
+        if C.tg_ev_setup: s.tg(s.sig_text(E, g))
+        if not C.execute_trades: return
+        ok, why = s.fonda.allows(E.sym, g.side)
+        if not ok: s.tg("⛔ Trade BLOQUE (%s) : %s %s %s" % (why, E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT")); return
+        ev = s.fonda.blackout(E.sym)
+        if ev: s.tg("⛔ Trade BLOQUE (blackout news : %s) : %s %s" % (ev["title"], E.sym, STRAT_NAME[g.strat])); return
+        mine = [p for p in (mt5.positions_get(symbol=E.sym) or []) if p.magic == int(C.magic)]
+        nsame = sum(1 for lt in s.live.values() if lt["sym"] == E.sym and lt["strat"] == g.strat)
+        if nsame >= C.max_pos_per_strat: s.log("Signal ignore : position deja ouverte (%s %s)" % (E.sym, STRAT_NAME[g.strat])); return
+        tk = mt5.symbol_info_tick(E.sym); info = mt5.symbol_info(E.sym)
+        px = tk.ask if g.side == 1 else tk.bid
+        if C.max_entry_slip_pips > 0 and abs(px - g.entry) > C.max_entry_slip_pips * E.pip:
+            s.log("Signal ignore : prix trop loin de l'entry (%.1f pips)" % (abs(px - g.entry) / E.pip)); return
+        if g.strat == 4:
+            spr = (tk.ask - tk.bid) / info.point
+            if spr > C.wk_iMaxSpread: s.log("Wick ignore : spread %.0f pts > max" % spr); return
+        lots = s.lots_for(E.sym, g.side, px, g.sl)
+        lots, rg_why = s.risk.check(E.sym, g.side, px, g.sl, lots)
+        if rg_why:
+            s.sync.event("blocked", symbol=E.sym, side="BUY" if g.side == 1 else "SELL", strategy=STRAT_NAME[g.strat], message=str(rg_why)[:200])
+            s.tg("⛔ Trade BLOQUE (RiskGuard : %s) : %s %s %s" % (rg_why, E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT")); return
+        r = s.send_order(E.sym, g.side, lots, g.sl, g.tp, "IMARA_%s" % ["", "EMA", "ARR", "ARB", "WICK"][g.strat])
+        if r is None or r.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED):
+            s.tg("❌ ORDRE REFUSE %s : %s" % (E.sym, getattr(r, "retcode", mt5.last_error()))); return
+        pos = mt5.positions_get(ticket=r.order) or []
+        if not pos:
+            pos = sorted([p for p in (mt5.positions_get(symbol=E.sym) or []) if p.magic == int(C.magic)], key=lambda p: -p.time)[:1]
+        if not pos: s.log("Position introuvable apres l'ordre"); return
+        p = pos[0]; risk = abs(p.price_open - g.sl)
+        m = g.mgmt
+        s.live[str(p.ticket)] = dict(sym=E.sym, strat=g.strat, side=g.side, entry=p.price_open, sl0=g.sl, tp=g.tp or 0.0, risk=risk, rr=g.rr, lots=p.volume,
+                                     be=False, mfe=0.0, stage=0, last_label="", m=(vars(m) if m is not None else None))
+        s.save_state()
+        s.sync.event("opened", symbol=E.sym, side="BUY" if g.side == 1 else "SELL", volume=float(p.volume), price=float(p.price_open), sl=float(g.sl), tp=(float(g.tp) if g.tp else None), strategy=STRAT_NAME[g.strat], ticket=int(p.ticket))
+        s.tg("🚀 TRADE OUVERT %s %s %s | %.2f lot @ %s | SL %s | TP %s | Fonda %s" % (E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT", lots,
+             p.price_open, g.sl, g.tp or "-", s.fonda.direction(E.sym)))
+
+    # ---------- gestion live EMA / Asian (tick) ----------
+    def manage_live(s):
+        C = s.C
+        for tk_, lt in list(s.live.items()):
+            pos = mt5.positions_get(ticket=int(tk_))
+            if not pos:
+                s.on_closed(tk_, lt); continue
+            if lt["strat"] == 4: continue
+            p = pos[0]; tick = mt5.symbol_info_tick(p.symbol)
+            if tick is None: continue
+            d = lt["side"]; e = lt["entry"]; r = lt["risk"]; m = lt["m"]
+            if r <= 0 or m is None: continue
+            px = tick.bid if d == 1 else tick.ask
+            lt["mfe"] = max(lt["mfe"], (px - e) / r * d)
+            mfe = lt["mfe"]; cands = []
+            if m["useBE"] and mfe >= m["beT"]: cands.append((e + d * m["beP"] * r, "BE +%sR" % f2(m["beP"]), 1))
+            if m["useBE"] and m["useTr"] and mfe >= m["trT"] and lt["rr"] > m["trT"]: cands.append((e + d * m["trP"] * r, "TRAIL +%sR" % f2(m["trP"]), 2))
+            if m["useFo"] and m["foS"] > 0 and mfe >= m["foT"]:
+                lvl = m["foT"] + math.floor((mfe - m["foT"]) / m["foS"] + 1e-9) * m["foS"]
+                cands.append((e + d * (lvl - m["foL"]) * r, "SUIVEUR +%sR" % f2(lvl - m["foL"]), 3))
+            if not cands: continue
+            tgt, lab, stg = (max(cands, key=lambda x: x[0]) if d == 1 else min(cands, key=lambda x: x[0]))
+            eps = mt5.symbol_info(p.symbol).point
+            if ((tgt > p.sl + eps) if d == 1 else (tgt < p.sl - eps)):
+                if s.modify_sl(p, tgt):
+                    lt["be"] = True; lt["last_label"] = lab
+                    if C.tg_ev_be: s.tg("🔵 %s %s : SL deplace -> %s (%s)" % (p.symbol, STRAT_NAME[lt["strat"]], tgt, lab))
+        s.save_state()
+
+    def on_closed(s, tk_, lt):
+        C = s.C; R = None; why = "?"
+        try:
+            deals = mt5.history_deals_get(position=int(tk_)) or []
+            outs = [x for x in deals if x.entry == mt5.DEAL_ENTRY_OUT]
+            if outs:
+                x = outs[-1]; d = lt["side"]; R = (x.price - lt["entry"]) / lt["risk"] * d if lt["risk"] > 0 else 0.0
+                prof = sum(y.profit + y.commission + y.swap for y in deals)
+                tpP = lt["tp"]
+                if tpP and abs(x.price - tpP) <= 3 * mt5.symbol_info(lt["sym"]).point * 10: why = "TP"
+                elif R > 0.05: why = lt["last_label"] or "BE/TRAIL"
+                elif R > -0.05: why = "BE"
+                else: why = "SL"
+                msg = "%s %s %s %s : %s | %+.2fR | PnL %.2f" % ("✅" if R > 0.05 else "🛑" if R < -0.05 else "⚪", lt["sym"], STRAT_NAME[lt["strat"]], "LONG" if lt["side"] == 1 else "SHORT", why, R, prof)
+                s.sync.event("closed", symbol=lt["sym"], side="BUY" if lt["side"] == 1 else "SELL", volume=float(lt.get("lots") or 0), price=float(x.price), profit=float(prof), strategy=STRAT_NAME[lt["strat"]], ticket=int(tk_), message="%s | %+.2fR" % (why, R))
+                if (why == "TP" and C.tg_ev_tp) or (why == "SL" and C.tg_ev_sl) or (why not in ("TP", "SL") and C.tg_ev_be): s.tg(msg)
+                else: s.log(msg)
+        except Exception as ex:
+            s.log("on_closed: %s" % ex)
+        s.live.pop(tk_, None); s.save_state()
+
+    def manage_wick_bar(s, E, j):
+        """Gestion des trades Wick LIVE a la cloture de bougie (BE -> lock -> trailing ATR M15), comme le Pine."""
+        C = s.C
+        for tk_, lt in list(s.live.items()):
+            if lt["sym"] != E.sym or lt["strat"] != 4: continue
+            pos = mt5.positions_get(ticket=int(tk_))
+            if not pos: continue
+            p = pos[0]; d = lt["side"]
+            ref = E.Cl[j] if C.wk_iMgmt == "Close" else (E.H[j] if d == 1 else E.L[j])
+            nsl, st = wick_target(C, d, lt["entry"], lt["risk"], ref, p.sl, lt["stage"], E.m15atr[j])
+            if nsl is not None and s.modify_sl(p, nsl):
+                lt["stage"] = st; lt["last_label"] = ["", "BE", "LOCK", "TRAIL"][st]
+                if C.tg_ev_be: s.tg("🔵 %s WICK : SL deplace -> %s (%s)" % (E.sym, nsl, lt["last_label"]))
+        s.save_state()
+
+    # ---------- boucle principale ----------
+    def handle(s, E, sigs, now):
+        C = s.C
+        for g in sigs:
+            age = (now - (g.t + E.tfsec)) / E.tfsec
+            g.fresh = age <= C.max_signal_age_bars
+            if g.fresh: s.execute(E, g)
+        for (t, kind, txt) in E.events:
+            if kind == "range" and not (C.strat_asian_reint_on or C.strat_asian_brk_on): continue
+            if kind == "setup":
+                # Setup text includes the exact strategy; suppress only the disabled one.
+                if "REINTEGRATION" in txt and not C.strat_asian_reint_on: continue
+                if "BREAKOUT" in txt and not C.strat_asian_brk_on: continue
+            if (now - t) / E.tfsec <= C.max_signal_age_bars + 1 and C.tg_ev_range:
+                key = "%s|%s|%d" % (E.sym, kind, t)
+                if key not in s.executed: s.executed.add(key); s.tg(txt)
+        E.events = []
+
+    def run(s):
+        C = s.C
+        try:
+            s.connect()
+            for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: s.get_engine(sym)
+            s.fonda.refresh(); s.fonda.load_news()
+            s.running = True
+            s.log("Chargement de l'historique et warm-up du moteur...")
+            for E in s.engines.values():
+                if s.load_engine_data(E):
+                    sigs = E.process_new(); s.handle(E, sigs, time.time()); st = stats(E.history_rows())
+                    s.log("%s warm-up OK : %s" % (E.sym, stats_txt(st)))
+                else:
+                    s.log("Donnees indisponibles pour %s" % E.sym)
+            s.started = True
+            s.risk.startup_log(); s.risk.tick()
+            if C.tg_ev_start:
+                s.tg("🤖 IMARA BOT ACTIF (%s) | %s | %s | execution %s | fonda %s" % (C.chart_tf, ",".join(s.engines), s.acct.server, "ON" if C.execute_trades else "OFF (signaux seuls)", "ON" if C.fonda_on else "OFF"))
+            while s.running:
+                try:
+                    now = time.time()
+                    if s.need_reset:
+                        s.need_reset = False
+                        for E in s.engines.values(): E.reset(); s.cur_open[E.sym] = 0
+                    for E in s.engines.values():
+                        r = mt5.copy_rates_from_pos(E.sym, tf_const(C.chart_tf), 0, 1)
+                        if r is None or len(r) == 0: continue
+                        cur = int(r[0]["time"])
+                        if cur != s.cur_open.get(E.sym):
+                            if s.load_engine_data(E):
+                                had = s.cur_open.get(E.sym) is not None
+                                sigs = E.process_new()
+                                s.cur_open[E.sym] = cur
+                                if had:
+                                    s.handle(E, sigs, now)
+                                    if E.last_t:
+                                        s.manage_wick_bar(E, len(E.T) - 1)
+                                else:
+                                    s.handle(E, sigs, now)
+                    s.remote_tick(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
+                except Exception as ex:
+                    s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
+                time.sleep(max(0.2, C.poll_seconds))
+        except Exception as ex:
+            s.log("ARRET: %s" % ex)
+        finally:
+            s.running = False; s.started = False
+            try: mt5.shutdown()
+            except Exception: pass
+            s.log("Bot arrete.")
+
+    def start(s):
+        if s.thread and s.thread.is_alive(): return
+        s.engines = {}; s.cur_open = {}
+        s.thread = threading.Thread(target=s.run, daemon=True); s.thread.start()
+    def stop(s):
+        s.running = False
+
+    # ---------- backtest ----------
+    def backtest(s, sym):
+        C = s.C
+        if mt5 is None or not mt5.terminal_info():
+            s.connect()
+        E = Engine(s, sym)
+        if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable : %s" % sym)
+        E.setup(mt5.symbol_info(sym), s.quote_rate(sym))
+        if not s.load_engine_data(E): raise RuntimeError("Pas de donnees")
+        E.process_new()
+        rows = E.history_rows(); st = stats(rows)
+        df = pd.DataFrame(rows)
+        if len(df):
+            df["open"] = df["open"].apply(lambda x: ldt(x, C.dispTz).strftime("%Y-%m-%d %H:%M")); df["strat"] = df["strat"].map(STRAT_NAME)
+            df.to_csv("imara_backtest_%s.csv" % sym, index=False)
+        out = "BACKTEST %s (%d bougies %s) : %s" % (sym, len(E.T), C.chart_tf, stats_txt(st))
+        for k in (1, 2, 3, 4):
+            sub = [r for r in rows if r["strat"] == k]
+            if sub: out += "\n  %-12s %s" % (STRAT_NAME[k], stats_txt(stats(sub)))
+        s.log(out); return out
+
+# =====================================================================================
+#  APP (Tkinter) : un onglet par groupe de parametres, dashboard, historique, logs
+# =====================================================================================
+def run_gui(C):
+    import tkinter as tk
+    from tkinter import ttk, scrolledtext, messagebox
+    logq = queue.Queue()
+    def log(m): logq.put("[%s] %s" % (datetime.now().strftime("%H:%M:%S"), m))
+    bot = Bot(C, log)
+    root = tk.Tk(); root.title("IMARA CAPITAL - Bot Python"); root.geometry("1280x800")
+    NAVY, GOLD = "#0B1F3A", "#D4AF37"
+    st = ttk.Style(); st.theme_use("clam")
+    st.configure("TNotebook", background=NAVY); st.configure("TFrame", background="#101826")
+    st.configure("TLabel", background="#101826", foreground="white"); st.configure("TCheckbutton", background="#101826", foreground="white")
+    st.configure("TButton", background=GOLD, foreground="black")
+    top = tk.Frame(root, bg=NAVY); top.pack(fill="x")
+    tk.Label(top, text="IMARA CAPITAL  |  EMA Pullback + Asian Range + Wick Impulse", bg=NAVY, fg=GOLD, font=("Segoe UI", 13, "bold")).pack(side="left", padx=10, pady=6)
+    nb = ttk.Notebook(root); nb.pack(fill="both", expand=True)
+
+    # --- dashboard ---
+    dash = ttk.Frame(nb); nb.add(dash, text="Dashboard")
+    btns = ttk.Frame(dash); btns.pack(fill="x", padx=8, pady=6)
+    def apply_save():
+        C.save(); log("Parametres sauvegardes (%s). Appliques a la prochaine bougie." % PARAMS_FILE)
+    def reset_hist():
+        bot.need_reset = True; log("Historique / etat du moteur recalcules a la prochaine bougie (positions live non touchees).")
+    def do_bt():
+        def _t():
+            try:
+                if mt5 is None: log("MetaTrader5 absent"); return
+                if not mt5.terminal_info(): bot.connect()
+                for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: bot.backtest(sym)
+            except Exception as ex: log("Backtest: %s" % ex)
+        threading.Thread(target=_t, daemon=True).start()
+    for txt, cmd in (("▶ DEMARRER", bot.start), ("■ STOP", bot.stop), ("Sauvegarder les parametres", apply_save), ("Recalculer l'historique", reset_hist), ("Backtest (historique MT5)", do_bt)):
+        ttk.Button(btns, text=txt, command=cmd).pack(side="left", padx=4)
+    dtxt = tk.Text(dash, bg="#101826", fg="white", font=("Consolas", 10), height=30, borderwidth=0); dtxt.pack(fill="both", expand=True, padx=8, pady=4)
+
+    # --- historique ---
+    hf = ttk.Frame(nb); nb.add(hf, text="Historique")
+    cols = ("id", "sym", "strat", "open", "close", "side", "result", "R", "score", "entry", "sl")
+    tree = ttk.Treeview(hf, columns=cols, show="headings", height=28)
+    for c_, w_ in zip(cols, (40, 80, 100, 130, 130, 60, 140, 60, 60, 90, 90)):
+        tree.heading(c_, text=c_); tree.column(c_, width=w_, anchor="center")
+    tree.tag_configure("win", background="#17402a"); tree.tag_configure("loss", background="#4a1d1d"); tree.tag_configure("be", background="#1d3350"); tree.tag_configure("open", background="#3a3a3a")
+    tree.pack(fill="both", expand=True, padx=6, pady=6)
+    hstat = ttk.Label(hf, text=""); hstat.pack(fill="x", padx=6)
+
+    # --- parametres ---
+    vars_ = {}
+    groups = []
+    for g_, *_ in SCHEMA:
+        if g_ not in groups: groups.append(g_)
+    for g_ in groups:
+        fr = ttk.Frame(nb); nb.add(fr, text=g_)
+        cv = tk.Canvas(fr, bg="#101826", highlightthickness=0); sb = ttk.Scrollbar(fr, orient="vertical", command=cv.yview)
+        inner = ttk.Frame(cv); inner.bind("<Configure>", lambda e, cv=cv: cv.configure(scrollregion=cv.bbox("all")))
+        cv.create_window((0, 0), window=inner, anchor="nw"); cv.configure(yscrollcommand=sb.set)
+        cv.pack(side="left", fill="both", expand=True); sb.pack(side="right", fill="y")
+        cv.bind("<Enter>", lambda e, cv=cv: cv.bind_all("<MouseWheel>", lambda ev: cv.yview_scroll(int(-ev.delta / 120), "units")))
+        r = 0
+        for gg, k, d, lab, opts in SCHEMA:
+            if gg != g_: continue
+            ttk.Label(inner, text=lab, width=70, anchor="w").grid(row=r, column=0, sticky="w", padx=6, pady=2)
+            cur = getattr(C, k)
+            if isinstance(d, bool):
+                v = tk.BooleanVar(value=cur); w_ = ttk.Checkbutton(inner, variable=v)
+            elif opts:
+                v = tk.StringVar(value=str(cur)); w_ = ttk.Combobox(inner, textvariable=v, values=opts, state="readonly", width=24)
+            else:
+                v = tk.StringVar(value=str(cur)); w_ = ttk.Entry(inner, textvariable=v, width=28, show="*" if ("password" in k or "token" in k) else "")
+            def on_change(*a, k=k, v=v):
+                try: C.set(k, v.get())
+                except Exception: pass
+            v.trace_add("write", on_change)
+            w_.grid(row=r, column=1, sticky="w", padx=6, pady=2); vars_[k] = v; r += 1
+
+    # --- logs ---
+    lf = ttk.Frame(nb); nb.add(lf, text="Logs")
+    logbox = scrolledtext.ScrolledText(lf, bg="#0b0f17", fg="#cfe3ff", font=("Consolas", 9)); logbox.pack(fill="both", expand=True)
+
+    def fmt_dash():
+        L = []
+        a = bot.acct
+        L.append("BOT : %s | MT5 : %s | Execution : %s | TF %s" % ("ACTIF" if bot.running else "ARRETE", (("%s %s" % (a.login, a.server)) if a else "non connecte"),
+                                                                    "ON" if C.execute_trades else "OFF (signaux seuls)", C.chart_tf))
+        if bot.running and mt5:
+            try:
+                ai = mt5.account_info(); L.append("Equity %.2f %s | Balance %.2f | positions bot : %d" % (ai.equity, ai.currency, ai.balance, len(bot.live)))
+            except Exception: pass
+        f = bot.fonda
+        L.append("")
+        L.append("FONDA (maj %s, toutes les %d min) : OR %s | EURUSD %s | USD %s | gate %s | sources %s" % (
+            datetime.fromtimestamp(f.upd, Z(C.dispTz)).strftime("%H:%M:%S") if f.upd else "-", C.fonda_refresh_min, f.st["gold"], f.st["eur"], f.st["usd"],
+            "ON" if C.fonda_gate_on else "OFF", f.src))
+        nx = [e for e in f.events if e["t"] >= time.time() - C.news_after_min * 60][:3]
+        L.append("News a venir : " + (" | ".join("%s %s" % (datetime.fromtimestamp(e["t"], Z(C.dispTz)).strftime("%a %H:%M"), e["title"]) for e in nx) if nx else "-"))
+        for sym, E in bot.engines.items():
+            d = E.dash
+            L.append("")
+            if not d: L.append("%s : en attente de donnees" % sym); continue
+            L.append("== %s  |  routage : %s  |  fonda %s ==" % (sym, "WICK IMPULSE" + (" + ASIAN" if E.asianExtra else "") if E.wickOn else "EMA PULLBACK + ASIAN", f.direction(sym)))
+            L.append("Derniere bougie : %s | Biais H1 : %s | ADX H1 %s | ADX %s %s" % (ldt(d["t"], C.dispTz).strftime("%m-%d %H:%M"), d["bias"], f2(d["adxH"]), C.chart_tf, f2(d["adxC"])))
+            L.append("Asian : %s | range %s pips | Reintegration %s | Breakout %s" % (d["asian"], "-" if d["range"] is None else f2(d["range"]), d["reint"], d["brk"]))
+            if E.wickOn: L.append("Wick : biais %s %s | day lock %s | trade sim ouvert %s" % (C.wk_iBiasTF, d["wbias"], "OUI" if d["wlock"] else "non", "oui" if E.wk.inTrade else "non"))
+            rows = E.history_rows(); L.append("Historique : " + stats_txt(stats(rows)))
+        if bot.live:
+            L.append(""); L.append("POSITIONS BOT :")
+            for tk_, lt in bot.live.items():
+                L.append("  #%s %s %s %s %.2f lot @ %s | mfe %.2fR | %s" % (tk_, lt["sym"], STRAT_NAME[lt["strat"]], "LONG" if lt["side"] == 1 else "SHORT", lt["lots"], lt["entry"], lt["mfe"], lt["last_label"] or "SL initial"))
+        return "\n".join(L)
+
+    def refresh_hist():
+        rows = []
+        for E in list(bot.engines.values()): rows += E.history_rows()
+        rows.sort(key=lambda r: r["open"]); tree.delete(*tree.get_children())
+        for r_ in rows[-300:][::-1]:
+            tag = "open" if r_["stat"] == 0 else "win" if r_["stat"] == 1 else "be" if r_["stat"] == 2 else "loss"
+            tree.insert("", "end", tags=(tag,), values=(r_["id"], r_["sym"], STRAT_NAME[r_["strat"]], ldt(r_["open"], C.dispTz).strftime("%m-%d %H:%M"),
+                        ldt(r_["close"], C.dispTz).strftime("%m-%d %H:%M") if r_["close"] else "-", "LONG" if r_["side"] == 1 else "SHORT", r_["why"], f2(r_["R"]), f2(r_["score"]),
+                        "%.5g" % r_["entry"], "%.5g" % r_["sl"]))
+        hstat.config(text=stats_txt(stats(rows)) if rows else "")
+
+    def tick():
+        try:
+            while True:
+                m = logq.get_nowait(); logbox.insert("end", m + "\n"); logbox.see("end")
+        except queue.Empty:
+            pass
+        try:
+            dtxt.delete("1.0", "end"); dtxt.insert("1.0", fmt_dash())
+        except Exception as ex:
+            dtxt.delete("1.0", "end"); dtxt.insert("1.0", "dashboard: %s" % ex)
+        root.after(2000, tick)
+    root.after(500, tick)
+    def loop_hist():
+        try: refresh_hist()
+        except Exception: pass
+        root.after(5000, loop_hist)
+    loop_hist()
+    def on_close():
+        try: C.save()
+        except Exception: pass
+        bot.stop(); root.destroy()
+    root.protocol("WM_DELETE_WINDOW", on_close)
+    log("App prete. Renseigne MT5 + Telegram dans les onglets, puis DEMARRER. Utilise un compte DEMO.")
+    root.mainloop()
+
+# =====================================================================================
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--headless", action="store_true"); ap.add_argument("--backtest", metavar="SYMBOLE"); ap.add_argument("--params", default=PARAMS_FILE)
+    a = ap.parse_args()
+    C = Cfg(); C.load(a.params)
+    if not os.path.exists(a.params): C.save(a.params)
+    if a.backtest:
+        b = Bot(C); b.connect(); b.backtest(a.backtest); return
+    if a.headless:
+        b = Bot(C); b.start()
+        try:
+            while True: time.sleep(1)
+        except KeyboardInterrupt:
+            b.stop(); time.sleep(2)
+        return
+    run_gui(C)
+
+if __name__ == "__main__":
+    main()
