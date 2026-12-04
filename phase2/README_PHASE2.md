@@ -143,3 +143,11 @@ The app persists `symbol_strategies` and `risk_by_symbol_strategy_pct` inside th
 FONDA remains a separate macro component. The pair-level routing/risk change does not add JPY/GBP macro interpretation or connect new FONDA gates to entries. Those integrations remain a separate increment.
 
 The guarded `TradeSyncExecution.mq5` command consumer also receives flattened per-pair fields from the authenticated execution-config endpoint. It rejects a queued command when its strategy does not match that instrument's AUTO/OFF/EMA/Asian/Wick selection, when the account-level strategy switch is OFF, or when the effective pair/strategy risk exceeds the account-level risk ceiling. Broker suffixes are resolved against the configured base-symbol allowlist. These checks do not remove the EA's local execution switch, emergency kill switch, demo-only account restriction, approval gate, or manual equity-baseline requirements. The MQL5 changes still require MetaEditor compilation and demo-only validation before use.
+
+### Windows bot installation
+
+Use the repository's `IMARA_ENABLE_EURJPY.ps1` installer together with the updated BlackBull and The5ers Python bot files. It backs up the existing scripts/config JSON files, installs both bots into their separate folders, adds the broker symbol `EURJPY` to each local watchlist, writes the exact account IDs, and sets `remote_on=true` plus `rg_on=true`. The two account-specific policies remain isolated.
+
+The installer prompts for a Supabase service-role key using hidden PowerShell input when a valid `SUPABASE_SERVICE_KEY` is not already present. It stores the key as a Windows user environment variable and leaves `supabase_service_key` blank in both bot JSON files. Protect that Windows account and do not commit, upload, or share the key. Start new bot processes after installation so they inherit the updated environment.
+
+The installer does **not** modify either account's risk caps, strategy switches, or kill-switch values, and it does not enable execution. The current Supabase policies deliberately keep `execution_enabled=false`. Missing or unreadable remote policy remains fail-closed in the Python bot, so it blocks new entries until it receives an explicit valid account policy.
