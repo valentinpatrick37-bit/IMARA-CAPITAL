@@ -167,6 +167,7 @@ class Repo {
     final r = await sb
         .from('fonda_reports')
         .select()
+        .eq('manual_confirmed', true)
         .order('report_date', ascending: false)
         .order('slot_idx', ascending: false)
         .limit(limit);
