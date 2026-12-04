@@ -385,7 +385,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         'max_trades_per_day': tradesPerDay,
         'fonda_enabled': _fondaEnabled,
         'execution_enabled': _executionEnabled, 'kill_switch': _killSwitch,
-        if (_stratsDefined || _stratsTouched) 'strategies': Map<String, bool>.from(_strats),
+        if (pairMatrix == null && (_stratsDefined || _stratsTouched)) 'strategies': Map<String, bool>.from(_strats),
         if (pairMatrix != null) 'pair_strategies': pairMatrix,
       });
       if (_stratsTouched) { _stratsDefined = true; _stratsTouched = false; }
@@ -497,15 +497,16 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       const SectionTitle('Instruments autorisés'),
       Panel(child: Column(children: [for (final symbol in _supportedSymbols) CheckboxListTile(
         contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
-        onChanged: (v) => setState(() { if (v == true) { _symbols.add(symbol); } else { _symbols.remove(symbol); } }),
+        onChanged: (v) => setState(() {
+          if (v == true) {
+            _symbols.add(symbol);
+            // A newly authorized symbol must not inherit legacy account-wide strategy switches.
+            _pairMatrixTouched = true;
+          } else {
+            _symbols.remove(symbol);
+          }
+        }),
       )])),
-      const SectionTitle('Stratégies actives (ce compte)'),
-      Panel(child: Column(children: [
-        for (final e in _stratLabels.entries)
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(e.value), value: _strats[e.key] ?? false, onChanged: (v) => setState(() { _strats[e.key] = v; _stratsTouched = true; })),
-        if (!_stratsDefined && !_stratsTouched)
-          const Text('Non défini dans l’app : le bot garde son réglage local tant que tu ne modifies pas ces interrupteurs. Dès que tu en modifies un, les quatre sont enregistrés tels qu’affichés.', style: TextStyle(color: Palette.muted, fontSize: 12)),
-      ])),
       const SectionTitle('FONDA par compte'),
       Panel(child: Column(children: [
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Réglage enregistré par compte. Le FONDA multi-paires pour GBP et JPY reste en cours de finalisation ; ce bouton ne constitue pas encore un filtre macro validé pour ces devises.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
