@@ -1088,8 +1088,8 @@ class Fonda:
     """Consommateur du FONDA central. Aucun score n'est calculé depuis les symboles MT5 du broker."""
     def __init__(s, bot):
         s.bot = bot; s.C = bot.C
-        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "usd": "INDISPONIBLE"}
-        s.sc = {"gold": None, "eur": None, "usd": None, "xauusd": None, "eurusd": None}
+        s.st = {k: "INDISPONIBLE" for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
+        s.sc = {k: None for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
         s.upd = 0.0; s.src = "Supabase FONDA indisponible"
         s.events = []; s.ev_upd = 0.0; s.recap_done = set()
         s.available = False; s.quality = "NONE"; s.error = "FONDA central non chargé"
@@ -1098,8 +1098,10 @@ class Fonda:
 
     def asset(s, sym):
         up = sym.upper()
-        if any(k in up for k in ("XAU", "GOLD")): return "gold"
-        if "EURUSD" in up: return "eur"
+        if any(k in up for k in ("XAU", "GOLD")): return "xauusd"
+        if "EURUSD" in up: return "eurusd"
+        if "GBPUSD" in up: return "gbpusd"
+        if "USDJPY" in up: return "usdjpy"
         return None
 
     def direction(s, sym):
@@ -1150,8 +1152,8 @@ class Fonda:
     def refresh(s):
         old = dict(s.st); s.upd = time.time()
         s.available = False; s.quality = "NONE"; s.error = None
-        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "usd": "INDISPONIBLE"}
-        s.sc = {"gold": None, "eur": None, "usd": None, "xauusd": None, "eurusd": None}
+        s.st = {k: "INDISPONIBLE" for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
+        s.sc = {k: None for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
         s.rows = {}; s.age_min = None
         try:
             url, key, uid, headers = s._cfg()
@@ -1178,7 +1180,7 @@ class Fonda:
             latest = {}
             for row in rows:
                 symbol = str(row.get("symbol") or "").upper()
-                if symbol in ("XAUUSD", "EURUSD") and symbol not in latest:
+                if symbol in ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY") and symbol not in latest:
                     latest[symbol] = row
 
             now = time.time()
@@ -1190,12 +1192,15 @@ class Fonda:
                 final_score = s._score(row.get("final_score"))
                 fusion_quality = str(row.get("fusion_quality") or "NONE").upper()
                 if final_score is None or fusion_quality == "NONE": continue
-                asset = "gold" if symbol == "XAUUSD" else "eur"
+                pair_key = symbol.lower()
                 s.rows[symbol] = row
-                s.sc[asset] = final_score
-                s.sc["xauusd" if symbol == "XAUUSD" else "eurusd"] = final_score
-                # Le seuil vient des paramètres globaux de l'app, relus ci-dessus.
-                s.st[asset] = s._label(final_score)
+                s.sc[pair_key] = final_score
+                s.st[pair_key] = s._label(final_score)
+                # Retain legacy aliases for the existing dashboard/Telegram recap.
+                legacy_alias = {"XAUUSD": "gold", "EURUSD": "eur"}.get(symbol)
+                if legacy_alias:
+                    s.sc[legacy_alias] = final_score
+                    s.st[legacy_alias] = s._label(final_score)
                 s.age_min = age if s.age_min is None else min(s.age_min, age)
 
             auto_rows = s._get("fonda_auto", {
@@ -1207,10 +1212,12 @@ class Fonda:
             if auto_rows:
                 data = auto_rows[0]
                 scores = data.get("final_scores") if isinstance(data.get("final_scores"), dict) else {}
-                usd_raw = scores.get("usd")
-                usd_value = s._score(float(usd_raw) / 100.0) if usd_raw is not None else None
-                s.sc["usd"] = usd_value
-                s.st["usd"] = s._label(usd_value)
+                for currency in ("usd", "eur", "gold", "gbp", "jpy"):
+                    raw = scores.get(currency)
+                    value = s._score(float(raw) / 100.0) if raw is not None else None
+                    s.sc[currency] = value
+                    if currency in ("usd", "gbp", "jpy"):
+                        s.st[currency] = s._label(value)
                 s.quality = str(data.get("final_quality") or "NONE").upper()
                 auto_time = s._timestamp(data.get("generated_at"))
                 if auto_time is not None:
@@ -1237,8 +1244,8 @@ class Fonda:
             s.bot.log("FONDA central : %s" % s.error)
 
         if s.st != old and s.C.tg_ev_fonda and s.bot.started:
-            s.bot.tg("📊 FONDA CENTRAL mis à jour\nOR : %s | EURUSD : %s | USD : %s\nQualité : %s | Source : %s" %
-                     (s.st["gold"], s.st["eur"], s.st["usd"], s.quality, s.src))
+            s.bot.tg("📊 FONDA CENTRAL mis à jour\nXAUUSD : %s | EURUSD : %s | GBPUSD : %s | USDJPY : %s\nQualité : %s | Source : %s" %
+                     (s.st["xauusd"], s.st["eurusd"], s.st["gbpusd"], s.st["usdjpy"], s.quality, s.src))
 
     def load_news(s):
         C = s.C; ev = []; now = datetime.now(timezone.utc)
@@ -1258,11 +1265,11 @@ class Fonda:
             for e in rows:
                 if str(e.get("impact") or "").lower() != "high": continue
                 country = str(e.get("country") or "").upper()
-                if country not in ("US", "EU"): continue
+                if country not in ("US", "EU", "GB", "JP"): continue
                 ts = s._timestamp(e.get("event_time"))
                 if ts is None: continue
-                ev.append(dict(t=ts, title=str(e.get("title") or "News économique")[:180],
-                               ccy="USD" if country == "US" else "EUR"))
+                ccy = {"US": "USD", "EU": "EUR", "GB": "GBP", "JP": "JPY"}[country]
+                ev.append(dict(t=ts, title=str(e.get("title") or "News économique")[:180], ccy=ccy))
         except Exception as exc:
             s.bot.log("Calendrier FONDA central : %s: %s" % (exc.__class__.__name__, str(exc)[:140]))
         for part in C.news_manual_events.split(";"):
@@ -1306,10 +1313,12 @@ class Fonda:
         gate = "ON" if s.gate_enabled else "OFF"
         text = (
             "📊 RECAP FONDA CENTRAL (source commune app + tous les comptes)\n"
-            "OR : %s (score %s) | EURUSD : %s (%s) | USD macro : %s (%s)\n"
+            "XAUUSD : %s (score %s) | EURUSD : %s (%s)\n"
+            "GBPUSD : %s (%s) | USDJPY : %s (%s) | USD macro : %s (%s)\n"
             "Qualité : %s | Fraîcheur : %s | Gate : %s | Source : %s\n"
         ) % (
-            s.st["gold"], z("gold"), s.st["eur"], z("eur"),
+            s.st["xauusd"], z("xauusd"), s.st["eurusd"], z("eurusd"),
+            s.st["gbpusd"], z("gbpusd"), s.st["usdjpy"], z("usdjpy"),
             s.st["usd"], z("usd"), s.quality,
             ("%.0f min" % s.age_min) if s.age_min is not None else "inconnue",
             gate, s.src,
