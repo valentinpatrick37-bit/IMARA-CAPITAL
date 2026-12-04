@@ -2141,7 +2141,7 @@ def _surprise_family(name: str) -> tuple[str, int, float] | None:
     if _v13_has(t, ("cpi", "ppi", "pce", "hicp", "inflation", "consumer prices", "producer prices", "price index")):
         return ("inflation", +1, 0.25)
     if _v13_has(t, ("nonfarm", "payroll", "payrolls", "employment change", "employment rate", "employment",
-                    "adp", "average hourly earnings", "average earnings", "cash earnings",
+                    "adp", "average hourly earnings", "average weekly earnings", "average earnings", "cash earnings",
                     "labor earnings", "labour earnings", "wage", "wages", "jolts", "job openings",
                     "job vacancies", "labor force", "labour force")):
         return ("labor", +1, 0.20)
