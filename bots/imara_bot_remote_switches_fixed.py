@@ -1815,10 +1815,10 @@ class Bot:
             s.log("TradeSync activation des paires : %s" % str(e)[:120])
 
     # ---------- lots / ordres ----------
-    def lots_for(s, sym, side, entry, sl):
+    def lots_for(s, sym, side, entry, sl, strat=None):
         C = s.C; info = mt5.symbol_info(sym)
         eq = mt5.account_info().equity if C.live_equity else C.accAEquity
-        risk_pct = s.risk.risk_pct(sym, getattr(s, "_sizing_strategy", None))
+        risk_pct = s.risk.risk_pct(sym, strat)
         risk_money = eq * risk_pct / 100.0
         pr = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL, sym, 1.0, entry, sl)
         per_lot = abs(pr) if pr else abs(entry - sl) * info.trade_contract_size
@@ -1960,11 +1960,7 @@ class Bot:
         if g.strat == 4:
             spr = (tk.ask - tk.bid) / info.point
             if spr > C.wk_iMaxSpread: s.log("Wick ignore : spread %.0f pts > max" % spr); return
-        s._sizing_strategy = g.strat
-        try:
-            lots = s.lots_for(E.sym, g.side, px, g.sl)
-        finally:
-            s._sizing_strategy = None
+        lots = s.lots_for(E.sym, g.side, px, g.sl, g.strat)
         lots, rg_why = s.risk.check(E.sym, g.side, px, g.sl, lots, g.strat)
         if rg_why:
             s.sync.event("blocked", symbol=E.sym, side="BUY" if g.side == 1 else "SELL", strategy=STRAT_NAME[g.strat], message=str(rg_why)[:200])
