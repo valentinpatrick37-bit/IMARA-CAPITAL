@@ -3,7 +3,9 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Iterable
 
-ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"}
+PAIR_STRATEGIES = {"auto", "off", "ema", "asian_reint", "asian_brk", "wick"}
+STRATEGY_RISK_KEYS = {"ema", "asian_reint", "asian_brk", "wick"}
 RISK_PER_TRADE_PCT = 0.50
 MAX_DAILY_LOSS_PCT = 2.00
 MAX_DRAWDOWN_PCT = 4.00
@@ -36,10 +38,51 @@ def normalize_account_policy(policy: dict) -> dict:
     if not 1 <= positions <= 20: raise ValueError("max_simultaneous_positions out of range")
     if not (isfinite(open_risk) and 0 < open_risk <= 10): raise ValueError("max_open_risk_pct out of range")
     if not allowed: raise ValueError("allowed_symbols is empty or unsupported")
+
+    raw_modes = policy.get("symbol_strategies", {})
+    if not isinstance(raw_modes, dict):
+        raise ValueError("symbol_strategies must be an object")
+    symbol_strategies = {}
+    for symbol, mode in raw_modes.items():
+        symbol = str(symbol).strip().upper()
+        mode = str(mode).strip().lower()
+        if symbol not in ALLOWED_SYMBOLS:
+            raise ValueError(f"unsupported symbol_strategies symbol: {symbol}")
+        if mode not in PAIR_STRATEGIES:
+            raise ValueError(f"unsupported strategy for {symbol}: {mode}")
+        symbol_strategies[symbol] = mode
+
+    raw_pair_risks = policy.get("risk_by_symbol_strategy_pct", {})
+    if not isinstance(raw_pair_risks, dict):
+        raise ValueError("risk_by_symbol_strategy_pct must be an object")
+    pair_risks = {}
+    for symbol, values in raw_pair_risks.items():
+        symbol = str(symbol).strip().upper()
+        if symbol not in ALLOWED_SYMBOLS:
+            raise ValueError(f"unsupported risk pair: {symbol}")
+        if not isinstance(values, dict):
+            raise ValueError(f"risk settings for {symbol} must be an object")
+        clean = {}
+        for strategy, value in values.items():
+            strategy = str(strategy).strip().lower()
+            if strategy not in STRATEGY_RISK_KEYS:
+                raise ValueError(f"unsupported risk strategy for {symbol}: {strategy}")
+            try:
+                pct = float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"risk for {symbol}/{strategy} must be numeric")
+            if not (isfinite(pct) and 0 < pct <= 2):
+                raise ValueError(f"risk for {symbol}/{strategy} out of range")
+            clean[strategy] = pct
+        if clean:
+            pair_risks[symbol] = clean
+
     return {
         "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
         "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
         "max_open_risk_pct": open_risk, "allowed_symbols": allowed,
+        "symbol_strategies": symbol_strategies,
+        "risk_by_symbol_strategy_pct": pair_risks,
         "execution_enabled": policy.get("execution_enabled") is True,
         "kill_switch": policy.get("kill_switch") is not False,
         **({"strategies": {k: policy["strategies"][k] is True for k in ("ema", "asian_reint", "asian_brk", "wick") if k in policy["strategies"]}} if isinstance(policy.get("strategies"), dict) else {}),
@@ -169,6 +212,8 @@ def build_execution_config(account_id: str, account_kind: str, policy_row: dict 
         "max_simultaneous_positions": normalized["max_simultaneous_positions"],
         "max_trades_per_day": max_trades_per_day,
         "allowed_symbols_csv": ",".join(normalized["allowed_symbols"]),
+        "symbol_strategies": normalized["symbol_strategies"],
+        "risk_by_symbol_strategy_pct": normalized["risk_by_symbol_strategy_pct"],
         "execution_enabled": execution_enabled,
         "kill_switch": normalized["kill_switch"],
         "fonda_enabled": fonda_enabled,
