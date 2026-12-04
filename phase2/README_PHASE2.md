@@ -22,7 +22,7 @@ The Phase 2 migration adds tables; it does not replace Phase 1 tables.
 
 ### TradeSync Execution — guarded demo build
 - Added `mt5/TradeSyncExecution.mq5`; it is separate from the telemetry-only `TradeSync.mq5` and does not replace it.
-- Approved hard limits: 0.50% risk per trade, 2.00% daily equity loss, 4.00% equity drawdown from high-watermark, maximum 5 simultaneous account positions, and XAUUSD/EURUSD/GBPUSD/USDJPY only.
+- Approved default hard limits: 0.50% risk per trade, 2.00% daily equity loss, 4.00% equity drawdown from high-watermark, maximum 5 simultaneous account positions, and XAUUSD/EURUSD/GBPUSD/USDJPY/EURJPY. Account-specific policy can apply stricter values.
 - The EA calculates volume from `OrderCalcProfit` in account currency and rounds volume DOWN to the broker's volume step. It rejects an order if the broker minimum lot would exceed the risk budget.
 - Every market order requires SL and TP, correct side geometry, valid broker stop distance, an available quote, and spread below the configured ceiling.
 - Execution is blocked unless all gates pass: EA execution switch ON, emergency kill switch OFF, actual MT5 account mode DEMO, account registered to the terminal owner, account type `demo` in IMARA, and privileged server-side demo-test approval.
@@ -121,6 +121,23 @@ L'onglet **Plus > Configuration > TradeSync Execution** permet maintenant de mod
 - sous-ensemble des symboles autorisés parmi XAUUSD, EURUSD, GBPUSD et USDJPY ;
 - autorisation distante des nouvelles exécutions démo et kill switch.
 
-Les réglages sont sauvegardés dans `app_settings.data.execution_policy`. L'EA authentifié appelle `/v1/tradesync/execution-config` pour récupérer la politique du propriétaire et du compte MT5 exacts. En cas d'indisponibilité ou de paramètres invalides, l'EA bloque les nouvelles exécutions (fail-closed). Le verrou local `InpAllowExecution=false`, le kill switch local, le compte démo et l'approbation serveur restent obligatoires : l'application ne peut pas activer un compte live.
+Les réglages sont sauvegardés dans `mt5_account_policies.policy (JSONB), scoped to the exact registered MT5 account`. L'EA authentifié appelle `/v1/tradesync/execution-config` pour récupérer la politique du propriétaire et du compte MT5 exacts. En cas d'indisponibilité ou de paramètres invalides, l'EA bloque les nouvelles exécutions (fail-closed). Le verrou local `InpAllowExecution=false`, le kill switch local, le compte démo et l'approbation serveur restent obligatoires : l'application ne peut pas activer un compte live.
 
 Les plafonds de saisie sont des limites techniques de configuration, pas une recommandation de risque. Toute modification doit être retestée sur compte démo avant utilisation. La politique SQL de la file de commandes conserve son allowlist stricte des quatre instruments.
+
+
+## Phase 2.2.2 — Pair-level strategy and risk controls
+
+The **Plus → Configuration → TradeSync Execution** screen now exposes account-scoped controls for five instruments: XAUUSD, EURUSD, GBPUSD, USDJPY and EURJPY.
+
+For each instrument:
+- Select **AUTO** to preserve the bot's historical routing; **OFF** to block new entries for that symbol; or one of EMA Pullback, Asian reintegration, Asian breakout or Wick Impulse.
+- Set an independent risk percentage for each of the four strategies. A blank field inherits that strategy's account-level default.
+- The effective trade risk is always capped by the account-level risk ceiling and the bot's local account risk setting. Pair-level values cannot raise either ceiling.
+- The existing account-level strategy ON/OFF switches remain an additional execution gate.
+
+The app persists `symbol_strategies` and `risk_by_symbol_strategy_pct` inside the account's `mt5_account_policies.policy` JSONB. The authenticated API validates the symbol/mode/risk maps and returns them through the account-specific execution-config endpoint. The Python bot resolves broker symbol suffixes (for example `EURJPY.a`) to the base symbol before applying the selection. Missing pair settings default to AUTO and inherit existing risk behaviour for backwards compatibility.
+
+**Important:** the app's allowed-symbol list and the bot's local scan list are separate controls. To make EURJPY generate signals, add it to the `symbols` value in each local `imara_params.json` used by the BlackBull and The5ers bot instances. This does not enable execution by itself: account allowlists, strategy switches, risk checks, the kill switch, and broker/account protections continue to apply.
+
+FONDA remains a separate macro component. The pair-level routing/risk change does not add JPY/GBP macro interpretation or connect new FONDA gates to entries. Those integrations remain a separate increment.
