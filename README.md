@@ -21,8 +21,9 @@ recap fonda 3x/jour (USD / EUR / Gold), gate fonda, calendrier économique par a
 Le moteur central est `fonda_engine_v1_3_0.py`. Il combine les piliers automatiques vérifiables (Trésor US, FRED, BCE, calendrier économique et clôtures de marché BiQuote) avec les jugements manuels confirmés dans l'app. Il publie une seule photographie par utilisateur dans Supabase.
 
 - Macro : pondération des piliers USD / EUR / Gold, normalisée sur les piliers réellement disponibles. Couverture inférieure à 50 % = score macro indisponible, pas un neutre artificiel.
-- Final : 60 % macro + 40 % momentum quotidien commun. Si une composante manque, la composante disponible est utilisée seule et la qualité passe à PARTIAL. Si les deux manquent, le résultat est UNAVAILABLE.
+- Final : 60 % macro + 40 % technique H4 commune. La composante technique reprend la formule du bot : 50 % position du close par rapport à EMA50 normalisée par ATR14 + 50 % écart EMA20/EMA50 normalisé par ATR14. Elle est calculée une seule fois depuis les bougies H4 DXY/EURUSD du flux BiQuote, jamais depuis les symboles MT5 propres à chaque broker. Si une composante manque, la composante disponible est utilisée seule (PARTIAL); si les deux manquent, le résultat est UNAVAILABLE.
 - Les deux bots MT5 lisent les mêmes scores Supabase et le même seuil de gate réglé dans l'app. Ils ne recalculent plus le biais depuis les symboles propres à leur broker.
+- Les piliers automatiques sont verrouillés dans le formulaire; seuls les piliers manuels (Fed/BCE, risque, refuge, flux, banques centrales) sont enregistrés comme jugement humain. Les récap automatiques ne deviennent jamais une nouvelle entrée manuelle.
 - Les résultats expirent après 45 minutes pour l'affichage et le gate MT5. Une donnée absente ou périmée bloque les nouvelles entrées si le gate FONDA est activé.
 
 Migration additive : `fonda_unified_migration.sql`. Workflow de publication : `.github/workflows/fonda.yml` (toutes les 30 minutes).
