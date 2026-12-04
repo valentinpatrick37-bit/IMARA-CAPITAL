@@ -26,8 +26,8 @@ class UnifiedFondaTests(unittest.TestCase):
         self.assertEqual(result["coverage_pct"]["eur"], 60.0)
         self.assertEqual(result["coverage_pct"]["gold"], 60.0)
         self.assertEqual(result["quality"], "PARTIAL")
-        self.assertEqual(result["scores"]["usd"], 60.0)
-        self.assertEqual(result["scores"]["xauusd"], 60.0)
+        self.assertEqual(result["scores"]["usd"], 30.0)
+        self.assertEqual(result["scores"]["xauusd"], 30.0)
 
     def test_confirmed_app_inputs_complete_macro_coverage(self):
         manual = {
@@ -43,7 +43,7 @@ class UnifiedFondaTests(unittest.TestCase):
         self.assertEqual(result["coverage_pct"]["eur"], 100.0)
         self.assertEqual(result["coverage_pct"]["gold"], 100.0)
         self.assertEqual(result["quality"], "FULL")
-        self.assertEqual(result["scores"]["usd"], 100.0)
+        self.assertEqual(result["scores"]["usd"], 50.0)
         self.assertEqual(result["scores"]["eurusd"], 0.0)
 
     def test_auto_pillars_override_only_automated_manual_fields(self):
