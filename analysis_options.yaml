@@ -1,0 +1,18 @@
+# IMARA Capital - analyse Flutter : les dossiers de sauvegarde sont exclus (non supprimes).
+# Pour reactiver les lints recommandes : flutter pub add --dev flutter_lints
+# puis decommenter la ligne include ci-dessous.
+# include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - lib/backup_*/**
+    - lib/**/backup_*/**
+    - _backup_*/**
+    - phase2/**
+    - "**/*.backup*"
+    - "**/*.bak*"
+
+linter:
+  rules:

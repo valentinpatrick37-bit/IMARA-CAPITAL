@@ -1,0 +1,19 @@
+{
+  "mt5_login": 929343,
+  "mt5_password": "",
+  "mt5_server": "BlackBullMarkets-Demo",
+  "mt5_path": "",
+  "execute_trades": false,
+  "remote_on": true,
+  "remote_refresh_s": 30,
+  "supabase_url": "https://dnmluzssfgwfomgppquf.supabase.co",
+  "supabase_service_key": "",
+  "supabase_user_id": "d8137148-d19c-4f14-96e9-97ae67c98605",
+  "rg_on": true,
+  "rg_account_id": "629d9687-8269-4e0a-90af-f356c89e4ebd",
+  "rg_trading_on": false,
+  "rg_kill_switch": true,
+  "rg_allow_real": false,
+  "sync_on": true,
+  "sync_interval": 5
+}

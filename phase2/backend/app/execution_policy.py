@@ -9,6 +9,42 @@ MAX_DAILY_LOSS_PCT = 2.00
 MAX_DRAWDOWN_PCT = 4.00
 MAX_SIMULTANEOUS_POSITIONS = 5
 
+
+def normalize_account_policy(policy: dict) -> dict:
+    """Validate and normalize one account's remote execution policy.
+
+    This validates configuration only; it does not authorize execution.
+    Prop/live execution remains disabled by the API approval gate.
+    """
+    if not isinstance(policy, dict):
+        raise ValueError("policy must be an object")
+    raw_allowed = policy.get("allowed_symbols", sorted(ALLOWED_SYMBOLS))
+    if not isinstance(raw_allowed, list) or any(not isinstance(x, str) for x in raw_allowed):
+        raise ValueError("allowed_symbols must be a list of strings")
+    allowed = [x.strip().upper() for x in raw_allowed if x.strip().upper() in ALLOWED_SYMBOLS]
+    try:
+        risk = float(policy.get("risk_per_trade_pct", 0.50))
+        daily = float(policy.get("max_daily_loss_pct", 2.00))
+        drawdown = float(policy.get("max_drawdown_pct", 4.00))
+        positions = int(policy.get("max_simultaneous_positions", 5))
+        open_risk = float(policy.get("max_open_risk_pct", 2.00))
+    except (TypeError, ValueError):
+        raise ValueError("numeric policy values are invalid")
+    if not (isfinite(risk) and 0 < risk <= 2): raise ValueError("risk_per_trade_pct out of range")
+    if not (isfinite(daily) and 0 < daily <= 10): raise ValueError("max_daily_loss_pct out of range")
+    if not (isfinite(drawdown) and 0 < drawdown <= 20): raise ValueError("max_drawdown_pct out of range")
+    if not 1 <= positions <= 20: raise ValueError("max_simultaneous_positions out of range")
+    if not (isfinite(open_risk) and 0 < open_risk <= 10): raise ValueError("max_open_risk_pct out of range")
+    if not allowed: raise ValueError("allowed_symbols is empty or unsupported")
+    return {
+        "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
+        "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
+        "max_open_risk_pct": open_risk, "allowed_symbols": allowed,
+        "execution_enabled": policy.get("execution_enabled") is True,
+        "kill_switch": policy.get("kill_switch") is not False,
+        **({"strategies": {k: policy["strategies"][k] is True for k in ("ema", "asian_reint", "asian_brk", "wick") if k in policy["strategies"]}} if isinstance(policy.get("strategies"), dict) else {}),
+    }
+
 @dataclass(frozen=True)
 class AccountState:
     balance: float
