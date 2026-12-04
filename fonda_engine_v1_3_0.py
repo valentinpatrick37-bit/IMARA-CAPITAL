@@ -2544,7 +2544,7 @@ def _load_fonda_user_context(url: str, key: str, uid: str) -> dict[str, Any]:
     quoted_uid = urllib.parse.quote(uid)
     manual_rows = _supabase_get(
         url, key,
-        f"fonda_reports?select=pillars,notes,report_date,slot,slot_idx&user_id=eq.{quoted_uid}"
+        f"fonda_reports?select=pillars,manual_touched,notes,report_date,slot,slot_idx&user_id=eq.{quoted_uid}"
         "&manual_confirmed=eq.true&order=report_date.desc,slot_idx.desc&limit=1",
     )
     manual_row = manual_rows[0] if manual_rows else {}
@@ -2558,6 +2558,7 @@ def _load_fonda_user_context(url: str, key: str, uid: str) -> dict[str, Any]:
         threshold = 30.0
     return {
         "manual_pillars": raw_manual,
+        "manual_touched": manual_row.get("manual_touched") if isinstance(manual_row.get("manual_touched"), list) else [],
         "manual_confirmed": bool(manual_row),
         "manual_report_date": manual_row.get("report_date"),
         "manual_slot": manual_row.get("slot"),
@@ -2572,6 +2573,17 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
     manual_confirmed = bool(context.get("manual_confirmed"))
     manual = context.get("manual_pillars") if isinstance(context.get("manual_pillars"), dict) else {}
     auto = v13.get("auto_pillars") if isinstance(v13.get("auto_pillars"), dict) else {}
+    touched_raw = context.get("manual_touched")
+    if isinstance(touched_raw, list):
+        manual_touched = {str(key) for key in touched_raw}
+    else:
+        # Legacy fallback: a zero was historically the untouched form default.
+        manual_touched = {
+            f"{asset}.{pillar}"
+            for asset, fields in manual.items() if isinstance(fields, dict)
+            for pillar, value in fields.items()
+            if isinstance(value, (int, float)) and float(value) != 0.0
+        }
     pillars: dict[str, dict[str, int]] = {}
     coverage: dict[str, float] = {}
     score_numerators: dict[str, float] = {}
@@ -2585,7 +2597,11 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
         covered_weight = 0
 
         for pillar, weight in weights.items():
-            manual_value = manual_asset.get(pillar) if manual_confirmed else None
+            manual_value = (
+                manual_asset.get(pillar)
+                if manual_confirmed and f"{asset}.{pillar}" in manual_touched
+                else None
+            )
             auto_value = auto_asset.get(pillar) if pillar in V13_AUTO_PILLARS[asset] else None
 
             # La donnée automatique a priorité; en son absence un jugement app confirmé couvre le pilier.
