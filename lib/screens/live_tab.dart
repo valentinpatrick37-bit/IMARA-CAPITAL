@@ -192,6 +192,21 @@ class _LiveTabState extends State<LiveTab> {
     } catch (_) {}
   }
 
+  double? _d(dynamic value) =>
+      value == null ? null : (value is num ? value.toDouble() : double.tryParse('$value'));
+
+  String _f(dynamic value, {int dec = 2}) {
+    final number = _d(value);
+    return number == null ? '-' : number.toStringAsFixed(dec);
+  }
+
+  String _accName(dynamic id) {
+    for (final account in _accounts) {
+      if (account['id'] == id) return '${account['name'] ?? ''}';
+    }
+    return '';
+  }
+
   Widget _card(Map<String, dynamic> p) {
     final profit = _d(p['profit']) ?? 0;
     final buy = '${p['side']}' == 'BUY';
