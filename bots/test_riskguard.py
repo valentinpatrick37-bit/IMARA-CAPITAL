@@ -191,7 +191,7 @@ class FakeGetReq:
             return FakeGetResp([{"policy": {
                 "risk_per_trade_pct": 0.50, "risk_ema_pullback_pct": 0.40, "max_daily_loss_pct": 2.0, "max_drawdown_pct": 4.0,
                 "max_simultaneous_positions": 5, "max_open_risk_pct": 2.0,
-                "allowed_symbols": ["XAUUSD", "EURUSD", "EURJPY"], "execution_enabled": False, "kill_switch": True,
+                "allowed_symbols": ["XAUUSD", "EURUSD", "EURJPY"], "execution_enabled": True, "kill_switch": False,
                 "strategies": {"ema": True, "asian_reint": True, "asian_brk": True, "wick": False},
                 "pair_rules": {"EURJPY": {"strategies": {"asian_brk": False},
                                           "strategy_risk_pct": {"ema": 0.25}}}},
@@ -207,7 +207,7 @@ reset_env(); b, clk, msgs = new_bot(remote_on=True,
 b.C.set("strat_wick_on", True); b._remote_fetch()
 check("deux lectures REST : app_settings + politique compte", len(FGR.calls) == 2 and FGR.calls[1][0].endswith("/mt5_account_policies"), [x[0] for x in FGR.calls])
 check("filtrage par account_id et user_id", FGR.calls[1][1]["params"].get("account_id") == "eq.b20681ca-54de-4614-81b7-d1d151211fb3" and FGR.calls[1][1]["params"].get("user_id") == "eq.d8137148-d19c-4f14-96e9-97ae67c98605")
-check("risque global par compte applique depuis mt5_account_policies", b.risk.remote.get("risk_per_trade_pct") == 0.50 and b.risk.remote.get("kill_switch") is True, b.risk.remote)
+check("risque global par compte applique depuis mt5_account_policies", b.risk.remote.get("risk_per_trade_pct") == 0.50 and b.risk.remote.get("kill_switch") is False, b.risk.remote)
 check("strategie par compte prioritaire", b.C.strat_wick_on is False)
 check("EURJPY ajoute a l'univers RiskGuard", "EURJPY" in bot.RG_UNIVERSE)
 check("surcharge par paire reconnait EURJPYm", b.risk.pair_rule("EURJPYm").get("strategies", {}).get("asian_brk") is False)
