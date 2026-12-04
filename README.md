@@ -16,9 +16,17 @@ recap fonda 3x/jour (USD / EUR / Gold), gate fonda, calendrier économique par a
 - Couleurs : `lib/theme.dart` (classe `Palette`).
 - Logo : `lib/logo.dart` (dessin vectoriel provisoire) — à remplacer par ton logo officiel.
 
-## Fonda
-`lib/fonda_logic.dart` : piliers, poids, scores. XAUUSD = score Gold ; EURUSD = (EUR − USD) / 2.
-Les piliers EUR n'utilisent pas le DXY (le dollar ne compte pas deux fois).
+## FONDA unifié — source unique pour l'app et tous les comptes MT5
+
+Le moteur central est `fonda_engine_v1_3_0.py`. Il combine les piliers automatiques vérifiables (Trésor US, FRED, BCE, calendrier économique et clôtures de marché BiQuote) avec les jugements manuels confirmés dans l'app. Il publie une seule photographie par utilisateur dans Supabase.
+
+- Macro : pondération des piliers USD / EUR / Gold, normalisée sur les piliers réellement disponibles. Couverture inférieure à 50 % = score macro indisponible, pas un neutre artificiel.
+- Final : 60 % macro + 40 % momentum quotidien commun. Si une composante manque, la composante disponible est utilisée seule et la qualité passe à PARTIAL. Si les deux manquent, le résultat est UNAVAILABLE.
+- Les deux bots MT5 lisent les mêmes scores Supabase et le même seuil de gate réglé dans l'app. Ils ne recalculent plus le biais depuis les symboles propres à leur broker.
+- Les résultats expirent après 45 minutes pour l'affichage et le gate MT5. Une donnée absente ou périmée bloque les nouvelles entrées si le gate FONDA est activé.
+
+Migration additive : `fonda_unified_migration.sql`. Workflow de publication : `.github/workflows/fonda.yml` (toutes les 30 minutes).
+`lib/fonda_logic.dart` conserve les poids et la saisie manuelle des piliers dans l'app. XAUUSD = score Gold ; EURUSD = (EUR − USD) / 2.
 
 ## Suite prévue
 EA MT5 `TradeSync` (lecture seule) → Supabase, moteur fonda v1.3 (EUR + calendrier US/EU) → Supabase, notifications push.
