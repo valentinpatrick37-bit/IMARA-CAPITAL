@@ -226,7 +226,16 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   final _riskReintegration = TextEditingController();
   final _riskWick = TextEditingController();
   final _tradesPerDay = TextEditingController();
-  final Set<String> _symbols = {'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'};
+  final _pairRiskEma = TextEditingController();
+  final _pairRiskReintegration = TextEditingController();
+  final _pairRiskBreakout = TextEditingController();
+  final _pairRiskWick = TextEditingController();
+  static const List<String> _pairOptions = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
+  final Set<String> _symbols = {'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'};
+  final Map<String, dynamic> _pairRules = {};
+  final Map<String, bool> _pairStrats = {'ema': true, 'asian_reint': true, 'asian_brk': true, 'wick': true};
+  String _selectedPair = 'XAUUSD';
+  bool _pairRuleDirty = false;
   List<Map<String, dynamic>> _accounts = [];
   String? _selectedAccountId;
   bool _executionEnabled = false;
@@ -242,7 +251,12 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose(); _riskEma.dispose(); _riskBreakout.dispose(); _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose(); super.dispose(); }
+  void dispose() {
+    _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose();
+    _riskEma.dispose(); _riskBreakout.dispose(); _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose();
+    _pairRiskEma.dispose(); _pairRiskReintegration.dispose(); _pairRiskBreakout.dispose(); _pairRiskWick.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     try {
@@ -271,7 +285,17 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _riskReintegration.text = '${p['risk_asian_range_reintegration_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
     _riskWick.text = '${p['risk_wick_impulse_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
     _tradesPerDay.text = '${p['max_trades_per_day'] ?? 5}';
-    _symbols..clear()..addAll((p['allowed_symbols'] is List) ? List<String>.from(p['allowed_symbols']) : ['XAUUSD','EURUSD','GBPUSD','USDJPY']);
+    _symbols..clear()..addAll((p['allowed_symbols'] is List) ? List<String>.from(p['allowed_symbols']) : _pairOptions);
+    _pairRules.clear();
+    final rawPairRules = p['pair_rules'];
+    if (rawPairRules is Map) {
+      for (final entry in rawPairRules.entries) {
+        if (entry.value is Map) {
+          _pairRules[entry.key.toString().toUpperCase()] = Map<String, dynamic>.from(entry.value as Map);
+        }
+      }
+    }
+    _loadPairEditor();
     _executionEnabled = p['execution_enabled'] == true;
     _fondaEnabled = p['fonda_enabled'] != false;
     _killSwitch = p['kill_switch'] != false;
@@ -280,6 +304,62 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _stratsTouched = false;
     for (final k in _strats.keys.toList()) { _strats[k] = (st is Map && st[k] == true); }
     if (mounted) setState(() {});
+  }
+
+  double _pairRiskFallback(String baseRisk) {
+    final base = double.tryParse(baseRisk.replaceAll(',', '.')) ?? 0.50;
+    final ceiling = double.tryParse(_risk.text.replaceAll(',', '.')) ?? base;
+    return base < ceiling ? base : ceiling;
+  }
+
+  String _pairRiskValue(dynamic value, String baseRisk) {
+    final parsed = value is num ? value.toDouble() : double.tryParse('$value'.replaceAll(',', '.'));
+    if (parsed == null) return _pairRiskFallback(baseRisk).toStringAsFixed(2);
+    final ceiling = double.tryParse(_risk.text.replaceAll(',', '.')) ?? parsed;
+    return (parsed < ceiling ? parsed : ceiling).toString();
+  }
+
+  void _loadPairEditor() {
+    final raw = _pairRules[_selectedPair];
+    final rule = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    final rawStrats = rule['strategies'];
+    final strats = rawStrats is Map ? rawStrats : <String, dynamic>{};
+    for (final key in _pairStrats.keys.toList()) {
+      _pairStrats[key] = strats.containsKey(key)
+          ? strats[key] == true
+          : (_stratsDefined ? (_strats[key] ?? true) : true);
+    }
+    final rawRisks = rule['strategy_risk_pct'];
+    final risks = rawRisks is Map ? rawRisks : <String, dynamic>{};
+    _pairRiskEma.text = _pairRiskValue(risks['ema'], _riskEma.text);
+    _pairRiskReintegration.text = _pairRiskValue(risks['asian_reint'], _riskReintegration.text);
+    _pairRiskBreakout.text = _pairRiskValue(risks['asian_brk'], _riskBreakout.text);
+    _pairRiskWick.text = _pairRiskValue(risks['wick'], _riskWick.text);
+    _pairRuleDirty = false;
+  }
+
+  bool _storePairEditor() {
+    if (!_pairRuleDirty) return true;
+    final ema = double.tryParse(_pairRiskEma.text.replaceAll(',', '.'));
+    final reint = double.tryParse(_pairRiskReintegration.text.replaceAll(',', '.'));
+    final breakout = double.tryParse(_pairRiskBreakout.text.replaceAll(',', '.'));
+    final wick = double.tryParse(_pairRiskWick.text.replaceAll(',', '.'));
+    final values = [ema, reint, breakout, wick];
+    if (values.any((v) => v == null || v <= 0 || v > 2)) {
+      toast(context, 'Risque par paire invalide : chaque valeur doit être comprise entre 0,01 % et 2,00 %.');
+      return false;
+    }
+    _pairRules[_selectedPair] = {
+      'strategies': Map<String, bool>.from(_pairStrats),
+      'strategy_risk_pct': {
+        'ema': ema,
+        'asian_reint': reint,
+        'asian_brk': breakout,
+        'wick': wick,
+      },
+    };
+    _pairRuleDirty = false;
+    return true;
   }
 
   Future<void> _save() async {
@@ -302,12 +382,24 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         tradesPerDay < 1 || tradesPerDay > 50 || _symbols.isEmpty) {
       toast(context, 'Valeurs invalides. Vérifie les limites et sélectionne au moins un instrument.'); return;
     }
+    if (!_storePairEditor()) return;
+    for (final entry in _pairRules.entries) {
+      final raw = entry.value;
+      final values = raw is Map && raw['strategy_risk_pct'] is Map
+          ? (raw['strategy_risk_pct'] as Map).values
+          : const <dynamic>[];
+      if (values.any((v) => v is! num || !v.isFinite || v <= 0 || v > 2)) {
+        toast(context, 'Risque invalide dans la configuration de ${entry.key}.');
+        return;
+      }
+    }
     setState(() => _saving = true);
     try {
       await Repo.saveAccountPolicy(_selectedAccountId!, {
         'risk_per_trade_pct': risk, 'max_daily_loss_pct': daily,
         'max_drawdown_pct': dd, 'max_simultaneous_positions': positions,
         'max_open_risk_pct': openRisk, 'allowed_symbols': _symbols.toList()..sort(),
+        'pair_rules': Map<String, dynamic>.from(_pairRules),
         'risk_ema_pullback_pct': riskEma,
         'risk_asian_range_breakout_pct': riskBreakout,
         'risk_asian_range_reintegration_pct': riskReintegration,
@@ -323,9 +415,10 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     if (mounted) setState(() => _saving = false);
   }
 
-  Widget _number(String label, TextEditingController c, String suffix) => Padding(
+  Widget _number(String label, TextEditingController c, String suffix, {VoidCallback? onChanged}) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      onChanged: (_) => onChanged?.call(),
       decoration: InputDecoration(labelText: label, suffixText: suffix)),
   );
 
@@ -344,14 +437,42 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       _number('Positions simultanées maximum', _positions, 'positions'),
       _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
       const SectionTitle('Risque par stratégie'),
-      const Text('Ces quatre risques sont transmis à l’EA MQL5. Le bot Python conserve le plafond général par trade et ses réglages de stratégie locaux.' , style: TextStyle(color: Palette.muted, fontSize: 12)),
+      const Text('Risques de base par stratégie. Le bot Python et TradeSync les utilisent comme valeurs de repli ; le risque final reste plafonné par le risque maximum du compte.' , style: TextStyle(color: Palette.muted, fontSize: 12)),
       _number('EMA Pullback', _riskEma, '%'),
       _number('Asian Range · breakout', _riskBreakout, '%'),
       _number('Asian Range · réintégration', _riskReintegration, '%'),
       _number('Wick Impulse', _riskWick, '%'),
       _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
+      const SectionTitle('Configuration par paire'),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        DropdownButtonFormField<String>(
+          value: _selectedPair,
+          decoration: const InputDecoration(labelText: 'Paire à configurer'),
+          items: [for (final pair in _pairOptions) DropdownMenuItem(value: pair, child: Text(pair))],
+          onChanged: (value) {
+            if (value == null || value == _selectedPair) return;
+            if (!_storePairEditor()) { setState(() {}); return; }
+            setState(() { _selectedPair = value; _loadPairEditor(); });
+          },
+        ),
+        const SizedBox(height: 8),
+        const Text('Les interrupteurs et les risques ci-dessous ne s’appliquent qu’à cette paire. Ils ne peuvent pas réactiver une stratégie désactivée au niveau du compte. Le risque choisi est toujours plafonné par le risque maximum par trade du compte.',
+          style: TextStyle(color: Palette.muted, fontSize: 12)),
+        const SizedBox(height: 8),
+        for (final entry in _stratLabels.entries)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(entry.value),
+            value: _pairStrats[entry.key] ?? true,
+            onChanged: (value) => setState(() { _pairStrats[entry.key] = value; _pairRuleDirty = true; }),
+          ),
+        _number('EMA Pullback · risque sur $_selectedPair', _pairRiskEma, '%', onChanged: () => setState(() => _pairRuleDirty = true)),
+        _number('Asian · réintégration · risque sur $_selectedPair', _pairRiskReintegration, '%', onChanged: () => setState(() => _pairRuleDirty = true)),
+        _number('Asian · breakout · risque sur $_selectedPair', _pairRiskBreakout, '%', onChanged: () => setState(() => _pairRuleDirty = true)),
+        _number('Wick Impulse · risque sur $_selectedPair', _pairRiskWick, '%', onChanged: () => setState(() => _pairRuleDirty = true)),
+      ])),
       const SectionTitle('Instruments autorisés'),
-      Panel(child: Column(children: [for (final symbol in ['XAUUSD','EURUSD','GBPUSD','USDJPY']) CheckboxListTile(
+      Panel(child: Column(children: [for (final symbol in _pairOptions) CheckboxListTile(
         contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
         onChanged: (v) => setState(() { if (v == true) { _symbols.add(symbol); } else { _symbols.remove(symbol); } }),
       )])),
