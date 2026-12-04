@@ -244,4 +244,14 @@ check("EMA seule sur EURJPY", E.emaOn and not E.wickOn and not E.asianExtra and 
 b.risk.remote["symbol_strategies"] = {"EURJPY": "off"}; E.route()
 check("OFF désactive les nouvelles stratégies", not E.emaOn and not E.wickOn and not E.asianExtra and not E.arActive)
 
+
+print("13) remote policy must fail closed before first valid sync")
+reset_env(); b, clk, msgs = new_bot(remote_on=True, rg_account_id="acc-not-yet-synced")
+p = b.risk.pol()
+check("no remote policy => entries disabled", not p["enabled"])
+check("no remote policy => kill gate active", p["kill"])
+b.risk.remote.update({"execution_enabled": True, "kill_switch": False})
+p = b.risk.pol()
+check("valid remote policy can release remote gates", p["enabled"] and not p["kill"])
+
 print("\n%d OK, %d ECHEC(S)" % (ok, fail)); sys.exit(1 if fail else 0)
