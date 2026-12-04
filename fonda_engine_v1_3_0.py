@@ -2574,15 +2574,21 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
     manual = context.get("manual_pillars") if isinstance(context.get("manual_pillars"), dict) else {}
     auto = v13.get("auto_pillars") if isinstance(v13.get("auto_pillars"), dict) else {}
     touched_raw = context.get("manual_touched")
+    allowed_manual = {
+        f"{asset}.{pillar}"
+        for asset, fields in MANUAL_PILLAR_WEIGHTS.items()
+        for pillar in fields
+    }
     if isinstance(touched_raw, list):
-        manual_touched = {str(key) for key in touched_raw}
+        manual_touched = {str(key) for key in touched_raw if str(key) in allowed_manual}
     else:
         # Legacy fallback: a zero was historically the untouched form default.
         manual_touched = {
             f"{asset}.{pillar}"
             for asset, fields in manual.items() if isinstance(fields, dict)
             for pillar, value in fields.items()
-            if isinstance(value, (int, float)) and float(value) != 0.0
+            if f"{asset}.{pillar}" in allowed_manual
+            and isinstance(value, (int, float)) and float(value) != 0.0
         }
     pillars: dict[str, dict[str, int]] = {}
     coverage: dict[str, float] = {}
@@ -2599,7 +2605,9 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
         for pillar, weight in weights.items():
             manual_value = (
                 manual_asset.get(pillar)
-                if manual_confirmed and f"{asset}.{pillar}" in manual_touched
+                if manual_confirmed
+                and f"{asset}.{pillar}" in manual_touched
+                and pillar in MANUAL_PILLAR_WEIGHTS.get(asset, {})
                 else None
             )
             auto_value = auto_asset.get(pillar) if pillar in V13_AUTO_PILLARS[asset] else None
