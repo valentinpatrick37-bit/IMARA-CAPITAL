@@ -2589,18 +2589,21 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
             auto_value = auto_asset.get(pillar) if pillar in V13_AUTO_PILLARS[asset] else None
 
             # La donnée automatique a priorité; en son absence un jugement app confirmé couvre le pilier.
+            known = False
             if isinstance(auto_value, (int, float)):
                 value = int(round(auto_value))
                 covered_weight += weight
                 numerator += weight * value / 2.0
+                known = True
             elif isinstance(manual_value, (int, float)):
                 value = int(round(manual_value))
                 covered_weight += weight
                 numerator += weight * value / 2.0
-            else:
-                value = 0  # valeur de stockage uniquement; elle n'entre pas dans le score faute de couverture.
+                known = True
 
-            pillars[asset][pillar] = max(-2, min(2, value))
+            # Les piliers inconnus sont omis du snapshot; ils ne deviennent pas des zéros/NEUTRES fictifs.
+            if known:
+                pillars[asset][pillar] = max(-2, min(2, value))
 
         score_numerators[asset] = numerator
         known_weights[asset] = covered_weight
