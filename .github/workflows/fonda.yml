@@ -33,7 +33,7 @@ jobs:
           python -m pip install certifi requests
 
       - name: Tests unitaires FONDA unifié
-        run: python -m unittest discover -s tests -p 'test_fonda_unified.py' -v
+        run: python -m unittest discover -s tests -p 'test_fonda*.py' -v
 
       - name: Lancer FONDA et publier les scores communs vers Supabase
         env:
