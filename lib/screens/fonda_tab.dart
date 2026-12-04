@@ -305,6 +305,11 @@ class _FondaTabState extends State<FondaTab> {
     return value == null ? null : value * 100.0;
   }
 
+  String _scoreText100(dynamic value) {
+    final score = toD(value);
+    return score == null ? '—' : (score * 100.0).toStringAsFixed(1);
+  }
+
   Map<String, dynamic>? _latestAutoSnapshot() {
     if (autoReports.isEmpty) return null;
     final row = autoReports.first;
@@ -367,12 +372,14 @@ class _FondaTabState extends State<FondaTab> {
                     _fusionBias(symbol) == 'BEAR' ? Palette.red : Palette.amber,
               ),
               const SizedBox(width: 8),
-              Text(toD(latest[symbol]!['final_score'])?.toStringAsFixed(2) ?? '—',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              Text(
+                _scoreText100(latest[symbol]!['final_score']),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+              ),
             ]),
             const SizedBox(height: 5),
             Text(
-              'Macro ${toD(latest[symbol]!['macro_score'])?.toStringAsFixed(2) ?? '—'} · Technique H4 ${toD(latest[symbol]!['technical_score'])?.toStringAsFixed(2) ?? '—'} · Couverture macro ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
+              'Macro ${_scoreText100(latest[symbol]!['macro_score'])} · Technique H4 ${_scoreText100(latest[symbol]!['technical_score'])} · Couverture macro ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
               style: const TextStyle(color: Palette.muted, fontSize: 12),
             ),
             Text(
