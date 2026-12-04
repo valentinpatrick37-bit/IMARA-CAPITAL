@@ -22,6 +22,8 @@ def normalize_pair_strategies(raw: object) -> dict | None:
         return None
     if not isinstance(raw, dict):
         raise ValueError("pair_strategies must be an object")
+    if not raw:
+        raise ValueError("pair_strategies must not be empty")
     normalized: dict[str, dict[str, dict[str, float | bool]]] = {}
     for symbol, strategies in raw.items():
         sym = str(symbol).strip().upper()
