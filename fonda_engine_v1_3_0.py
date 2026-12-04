@@ -2426,31 +2426,56 @@ def _load_fonda_user_context(url: str, key: str, uid: str) -> dict[str, Any]:
 
 
 def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-    """Fusionne les piliers auto vérifiés et les jugements app confirmés, sans inventer de données."""
+    """Fusionne les piliers automatiques et manuels, sans assimiler une absence à un neutre."""
     manual_confirmed = bool(context.get("manual_confirmed"))
     manual = context.get("manual_pillars") if isinstance(context.get("manual_pillars"), dict) else {}
     auto = v13.get("auto_pillars") if isinstance(v13.get("auto_pillars"), dict) else {}
-    auto_coverage = v13.get("coverage_weight_pct") if isinstance(v13.get("coverage_weight_pct"), dict) else {}
     pillars: dict[str, dict[str, int]] = {}
     coverage: dict[str, float] = {}
+    known_weights: dict[str, int] = {}
 
     for asset, weights in V13_PILLAR_WEIGHTS.items():
         manual_asset = manual.get(asset) if isinstance(manual.get(asset), dict) else {}
         auto_asset = auto.get(asset) if isinstance(auto.get(asset), dict) else {}
         pillars[asset] = {}
-        for pillar in weights:
-            value = manual_asset.get(pillar) if manual_confirmed else 0
-            pillars[asset][pillar] = max(-2, min(2, int(round(value)))) if isinstance(value, (int, float)) else 0
-            automatic_value = auto_asset.get(pillar)
-            if pillar in V13_AUTO_PILLARS[asset] and isinstance(automatic_value, (int, float)):
-                pillars[asset][pillar] = max(-2, min(2, int(round(automatic_value))))
-        auto_weight = float(auto_coverage.get(asset, 0) or 0)
-        manual_weight = sum(MANUAL_PILLAR_WEIGHTS[asset].values()) if manual_confirmed else 0
-        coverage[asset] = round(min(100.0, auto_weight + manual_weight), 1)
+        covered_weight = 0
 
-    def weighted_score(asset: str) -> float:
-        return round(sum(weight * pillars[asset][pillar] / 2.0
-                         for pillar, weight in V13_PILLAR_WEIGHTS[asset].items()), 2)
+        for pillar, weight in weights.items():
+            manual_value = manual_asset.get(pillar) if manual_confirmed else None
+            auto_value = auto_asset.get(pillar) if pillar in V13_AUTO_PILLARS[asset] else None
+
+            # La donnée automatique a priorité; en son absence un jugement app confirmé peut couvrir le pilier.
+            if isinstance(auto_value, (int, float)):
+                value = int(round(auto_value))
+                covered_weight += weight
+            elif isinstance(manual_value, (int, float)):
+                value = int(round(manual_value))
+                covered_weight += weight
+            else:
+                value = 0  # valeur de stockage uniquement; elle n'entre pas dans le score faute de couverture.
+
+            pillars[asset][pillar] = max(-2, min(2, value))
+
+        known_weights[asset] = covered_weight
+        coverage[asset] = round(100.0 * covered_weight / sum(weights.values()), 1)
+
+    def weighted_score(asset: str) -> float | None:
+        covered = known_weights[asset]
+        if covered <= 0:
+            return None
+        weighted = sum(
+            weight * pillars[asset][pillar] / 2.0
+            for pillar, weight in V13_PILLAR_WEIGHTS[asset].items()
+            if (
+                isinstance((auto.get(asset) or {}).get(pillar), (int, float))
+                if pillar in V13_AUTO_PILLARS[asset]
+                else False
+            ) or (
+                manual_confirmed and isinstance((manual.get(asset) or {}).get(pillar), (int, float))
+                and not isinstance((auto.get(asset) or {}).get(pillar), (int, float))
+            )
+        )
+        return round(weighted * 100.0 / covered, 2)
 
     raw_scores = {asset: weighted_score(asset) for asset in V13_PILLAR_WEIGHTS}
     valid = {asset: coverage[asset] >= AUTO_COVERAGE_MIN_PCT for asset in V13_PILLAR_WEIGHTS}
