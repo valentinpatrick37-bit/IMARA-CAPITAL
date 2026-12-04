@@ -48,7 +48,7 @@ P(G, "mt5_login", 0, "Login MT5 (compte DEMO)")
 P(G, "mt5_password", "", "Mot de passe MT5")
 P(G, "mt5_server", "", "Serveur MT5 (ex: Broker-Demo)")
 P(G, "mt5_path", "", "Chemin terminal64.exe (optionnel)")
-P(G, "symbols", "XAUUSD", "Symboles broker, separes par des virgules (ex: XAUUSD,EURUSD)")
+P(G, "symbols", "XAUUSD,EURUSD,GBPUSD,USDJPY,EURJPY", "Symboles broker, separes par des virgules (ex: XAUUSD,EURUSD,GBPUSD,USDJPY,EURJPY)")
 P(G, "chart_tf", "M5", "Timeframe du bot (M5 obligatoire pour Wick Impulse)", ["M5", "M15", "M30"])
 P(G, "server_utc_offset_h", 99.0, "Decalage heure serveur broker vs UTC en heures (99 = auto)")
 P(G, "pip_override", 0.0, "Taille d'un pip en prix (0 = auto : XAU 0.1, XAG 0.01, forex point*10)")
@@ -328,7 +328,7 @@ P(G, "rg_max_daily_loss_pct", 2.0, "Perte journaliere max (% de l'equity de debu
 P(G, "rg_max_dd_pct", 4.0, "Drawdown max (% sous le plus haut d'equity)")
 P(G, "rg_max_positions", 5, "Positions simultanees max (toutes les positions du compte)")
 P(G, "rg_max_open_risk_pct", 2.0, "Risque cumule max des positions ouvertes (% equity, distance au SL actuel)")
-P(G, "rg_symbols", "XAUUSD,EURUSD,GBPUSD,USDJPY", "Instruments autorises (prefixe du symbole broker, separes par des virgules)")
+P(G, "rg_symbols", "XAUUSD,EURUSD,GBPUSD,USDJPY,EURJPY", "Instruments autorises (prefixe du symbole broker, separes par des virgules)")
 P(G, "rg_day_tz", "Europe/Lisbon", "Fuseau du reset de la journee (a aligner sur la regle de la prop firm)")
 P(G, "rg_day_reset_hour", 0, "Heure locale (0-23) du reset de la journee")
 P(G, "sync_on", True, "Publier positions ouvertes + evenements de trade vers l'app (tables Supabase live_positions / trade_events). Necessite rg_account_id + cles Supabase")
@@ -476,6 +476,9 @@ def mg(C, kind, fx=False):
                            trP=C.arTrailProfitR, useFo=C.arUseFollow, foT=C.arFollowStartR, foS=C.arFollowStepR, foL=C.arFollowLagR)
 
 STRAT_NAME = {1: "EMA PB", 2: "ASIAN REINT", 3: "ASIAN BRK", 4: "WICK"}
+STRAT_POLICY_KEY = {1: "ema", 2: "asian_reint", 3: "asian_brk", 4: "wick"}
+STRAT_RISK_POLICY_KEY = {1: "risk_ema_pullback_pct", 2: "risk_asian_range_reintegration_pct",
+                         3: "risk_asian_range_breakout_pct", 4: "risk_wick_impulse_pct"}
 
 # =====================================================================================
 #  SIMULATION D'UN TRADE EMA / ASIAN (historique : BE + trailing + suiveur, comme le Pine)
@@ -697,8 +700,8 @@ class Engine:
         s.arTfScale = (C.arTfMin / s.tfm) if (C.arTfMin > 0 and s.tfm < C.arTfMin) else 1.0
         s.retMinE = rnd(C.arRetestMin * s.arTfScale); s.retMaxE = rnd(C.arRetestMax * s.arTfScale)
         # Remote switches are applied before strategy generation, not only at execution.
-        s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and C.strat_asian_reint_on
-        s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and C.strat_asian_brk_on
+        s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and s.bot.strat_enabled(2, s.sym)
+        s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and s.bot.strat_enabled(3, s.sym)
         s.arActive = (s.emaOn or s.asianExtra) and C.useAsianStrat and s.arTfOk and (s.arFakeOn or s.arBrkOn)
         s.cA = C.asianFxContract if s.wickAuto else C.accAContract
         s.cB = C.asianFxContract if s.wickAuto else C.accBContract
@@ -832,7 +835,7 @@ class Engine:
         profRR = C.tpM30R if isM30 else C.tpM5R
         minQ = C.qualityM30 if isM30 else C.qualityM5
         pbL = pbS = False; qL = qS = 0; lagL = lagS = None; depL = depS = 0.0; forte = False
-        if s.emaOn and C.useEMAStrat and C.strat_ema_on and atr > 0 and not np.isnan(emaH1):
+        if s.emaOn and C.useEMAStrat and s.bot.strat_enabled(1, s.sym) and atr > 0 and not np.isnan(emaH1):
             tol = C.pullbackTolPips * pip
             for i in range(2, C.pbTouchLookback + 2):
                 if lagL is None and s.L[j - i] <= s.ef[j - i] + tol: lagL = i
@@ -1028,7 +1031,7 @@ class Engine:
         spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
         # Existing Wick trades are managed above even when the strategy is OFF.
         # This switch gates only the creation of a new Wick entry.
-        if C.strat_wick_on and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
+        if s.bot.strat_enabled(4, s.sym) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
             entry = c + spread if sigDir == 1 else c
             sl = l - stopDist if sigDir == 1 else h + stopDist
             risk = abs(entry - sl)
@@ -1403,7 +1406,7 @@ class LiveSync:
 #  Un RiskGuard par instance du bot = un jeu de regles par compte (1 dossier + 1 params + 1 terminal MT5 par compte).
 #  Fail-closed : si l'etat du compte est illisible ou si le controle plante, l'ordre est refuse.
 # =====================================================================================
-RG_UNIVERSE = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+RG_UNIVERSE = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"}
 RG_RESET_FLAG = "imara_reset_risk.flag"      # creer ce fichier (vide) dans le dossier du bot pour lever un blocage
 
 class RiskGuard:
@@ -1440,7 +1443,37 @@ class RiskGuard:
                     open_risk=float(r.get("max_open_risk_pct", C.rg_max_open_risk_pct)),
                     symbols=[x.upper() for x in syms],
                     enabled=bool(C.rg_trading_on) and bool(r.get("execution_enabled", True)),
-                    kill=bool(C.rg_kill_switch) or bool(r.get("kill_switch", False)))
+                    kill=bool(C.rg_kill_switch) or bool(r.get("kill_switch", False)),
+                    pair_rules=r.get("pair_rules", {}) if isinstance(r.get("pair_rules", {}), dict) else {})
+
+    def pair_rule(s, sym):
+        rules = s.remote.get("pair_rules", {})
+        if not isinstance(rules, dict): return {}
+        up = str(sym or "").upper()
+        matches = [(len(str(k)), v) for k, v in rules.items()
+                   if isinstance(v, dict) and (up == str(k).upper() or up.startswith(str(k).upper()))]
+        return max(matches, key=lambda x: x[0])[1] if matches else {}
+
+    def strategy_enabled(s, sym, strat):
+        C = s.bot.C
+        local = {1: C.strat_ema_on, 2: C.strat_asian_reint_on,
+                 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+        if not local: return False
+        key = STRAT_POLICY_KEY.get(strat)
+        rule = s.pair_rule(sym)
+        switches = rule.get("strategies", {}) if isinstance(rule, dict) else {}
+        return bool(local) and (bool(switches[key]) if key in switches else True)
+
+    def risk_pct(s, sym, strat=None):
+        p = s.pol()
+        ceiling = float(p["risk"])
+        if strat not in STRAT_POLICY_KEY: return ceiling
+        key = STRAT_POLICY_KEY[strat]
+        configured = s.remote.get("strategy_risk_pct", {}).get(key, ceiling)
+        rule = s.pair_rule(sym)
+        pair_risks = rule.get("strategy_risk_pct", {}) if isinstance(rule, dict) else {}
+        if key in pair_risks: configured = pair_risks[key]
+        return min(ceiling, float(configured))
 
     def apply_remote(s, data):
         """Lit app_settings.data.execution_policy_by_account[rg_account_id]. Valeur invalide = on garde la derniere politique valide."""
@@ -1460,9 +1493,51 @@ class RiskGuard:
                 if not 1 <= v <= 20: raise ValueError("max_simultaneous_positions=%r hors limites [1,20]" % p["max_simultaneous_positions"])
                 new["max_simultaneous_positions"] = v
             if "allowed_symbols" in p:
+                if not isinstance(p["allowed_symbols"], list): raise ValueError("allowed_symbols doit etre une liste")
                 lst = [str(x).upper().strip() for x in p["allowed_symbols"]]; lst = [x for x in lst if x in RG_UNIVERSE]
                 if not lst: raise ValueError("allowed_symbols vide ou invalide")
                 new["allowed_symbols"] = lst
+            # Risque de base par strategie (plafonne ensuite par risk_per_trade_pct).
+            base_risks = {}
+            for strat_key, policy_key in STRAT_RISK_POLICY_KEY.items():
+                if policy_key in p:
+                    v = float(p[policy_key])
+                    if not (math.isfinite(v) and 0 < v <= 2.0):
+                        raise ValueError("%s=%r hors limites (0,2]" % (policy_key, p[policy_key]))
+                    base_risks[STRAT_POLICY_KEY[strat_key]] = v
+            if base_risks:
+                new["strategy_risk_pct"] = base_risks
+            # Surcharges distinctes par instrument, avec suffixes broker reconnus au runtime.
+            if "pair_rules" in p:
+                raw_pairs = p["pair_rules"]
+                if not isinstance(raw_pairs, dict): raise ValueError("pair_rules doit etre un objet")
+                normalized_pairs = {}
+                for pair, rule in raw_pairs.items():
+                    pair_key = str(pair).upper().strip()
+                    if pair_key not in RG_UNIVERSE: raise ValueError("pair_rules: instrument non autorise (%s)" % pair_key)
+                    if not isinstance(rule, dict): raise ValueError("pair_rules[%s] doit etre un objet" % pair_key)
+                    normalized_rule = {}
+                    pair_strats = rule.get("strategies", {})
+                    if pair_strats is not None:
+                        if not isinstance(pair_strats, dict): raise ValueError("pair_rules[%s].strategies invalide" % pair_key)
+                        clean_strats = {}
+                        for sk, enabled in pair_strats.items():
+                            if sk not in STRAT_POLICY_KEY.values(): raise ValueError("strategie inconnue dans pair_rules[%s]: %s" % (pair_key, sk))
+                            clean_strats[sk] = _cast(True, enabled)
+                        normalized_rule["strategies"] = clean_strats
+                    pair_risks = rule.get("strategy_risk_pct", {})
+                    if pair_risks is not None:
+                        if not isinstance(pair_risks, dict): raise ValueError("pair_rules[%s].strategy_risk_pct invalide" % pair_key)
+                        clean_risks = {}
+                        for sk, raw_risk in pair_risks.items():
+                            if sk not in STRAT_POLICY_KEY.values(): raise ValueError("strategie inconnue dans pair_rules[%s].strategy_risk_pct: %s" % (pair_key, sk))
+                            v = float(raw_risk)
+                            if not (math.isfinite(v) and 0 < v <= 2.0):
+                                raise ValueError("risque pair/strategie hors limites: %s.%s" % (pair_key, sk))
+                            clean_risks[sk] = v
+                        normalized_rule["strategy_risk_pct"] = clean_risks
+                    normalized_pairs[pair_key] = normalized_rule
+                new["pair_rules"] = normalized_pairs
             for k in ("execution_enabled", "kill_switch"):
                 if k in p: new[k] = _cast(True, p[k])
         except Exception as e:
@@ -1536,15 +1611,15 @@ class RiskGuard:
         if pr: return abs(pr)
         return abs(entry - sl) * info.trade_contract_size if info else 0.0
 
-    def check(s, sym, side, px, sl, lots):
-        """Retourne (lots, None) si OK (lots eventuellement plafonnes au risque/trade), sinon (lots, raison)."""
+    def check(s, sym, side, px, sl, lots, strat=None):
+        """Retourne (lots, None) si OK; strat sélectionne le plafond stratégie/paire."""
         if not s.bot.C.rg_on: return lots, None
         try:
-            return s._check(sym, side, px, sl, lots)
+            return s._check(sym, side, px, sl, lots, strat)
         except Exception as e:
             return lots, "erreur_riskguard(%s)" % str(e)[:80]      # fail-closed
 
-    def _check(s, sym, side, px, sl, lots):
+    def _check(s, sym, side, px, sl, lots, strat=None):
         C = s.bot.C; p = s.pol()
         ai = mt5.account_info() if mt5 is not None else None
         if ai is None or not math.isfinite(ai.equity) or ai.equity <= 0: return lots, "etat_compte_indisponible"
@@ -1563,12 +1638,15 @@ class RiskGuard:
         ot = mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL
         per_lot = s._loss_per_lot(sym, ot, px, sl, info)
         if not per_lot > 0: return lots, "risque_par_lot_indeterminable"
-        cap = ref * p["risk"] / 100.0; step = info.volume_step
+        effective_risk = s.risk_pct(sym, strat)
+        cap = ref * effective_risk / 100.0
+        account_cap = ref * p["risk"] / 100.0
+        step = info.volume_step
         if lots * per_lot > cap * (1 + 1e-9):
             lc = round(math.floor(cap / per_lot / step + 1e-9) * step, 2 if step >= 0.01 else 4)
             if lc < max(info.volume_min, C.accAMinLot) - 1e-12:
                 return lots, "lot_minimum_depasse_risque_trade (%.2f%% max)" % p["risk"]
-            s.bot.log("RiskGuard : lots %s -> %s (risque/trade plafonne a %.2f%%)" % (lots, lc, p["risk"])); lots = lc
+            s.bot.log("RiskGuard : lots %s -> %s (%s risque plafonne a %.2f%%)" % (lots, lc, STRAT_NAME.get(strat, "trade"), effective_risk)); lots = lc
         new_risk = lots * per_lot
         open_risk = 0.0
         for q in pos:
@@ -1577,7 +1655,7 @@ class RiskGuard:
                 qt = mt5.ORDER_TYPE_BUY if q.type == mt5.POSITION_TYPE_BUY else mt5.ORDER_TYPE_SELL
                 pr = mt5.order_calc_profit(qt, q.symbol, q.volume, q.price_open, q.sl)
                 if pr is not None: r_ = max(0.0, -pr)       # SL deja au-dela du BE = risque 0
-            open_risk += r_ if r_ is not None else cap      # SL absent / illisible : risque plein compte
+            open_risk += r_ if r_ is not None else account_cap      # SL absent / illisible : hypothese conservative au plafond compte
         if open_risk + new_risk > ref * p["open_risk"] / 100.0 * (1 + 1e-9):
             return lots, "risque_cumule (%.2f%% + %.2f%% > %.2f%%)" % (open_risk / ref * 100, new_risk / ref * 100, p["open_risk"])
         return lots, None
@@ -1608,6 +1686,7 @@ class RiskGuard:
 class Bot:
     def __init__(s, C, log=print):
         s.C = C; s.log = log; s.engines = {}; s.fonda = Fonda(s); s.live = {}; s.executed = set()
+        s.pair_engine_attempts = set()
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
         s.acct = None
         s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
@@ -1699,11 +1778,48 @@ class Bot:
         if dc is None or dh is None or db is None or dm is None: return False
         E.update_data(dc, dh, db, dm); return True
 
+    def sync_pair_engines(s):
+        """Charge les paires configurées dans l'app, sans démarrer de symbole ambigu."""
+        rules = s.risk.remote.get("pair_rules", {})
+        if not isinstance(rules, dict) or not rules: return
+        try:
+            allowed = set(s.risk.pol()["symbols"])
+            broker_symbols = list(mt5.symbols_get() or [])
+            names = [str(getattr(x, "name", "")) for x in broker_symbols]
+            for base in sorted(rules):
+                base = str(base).upper()
+                if base not in allowed or base in s.pair_engine_attempts: continue
+                if any(name.upper().startswith(base) for name in s.engines): 
+                    s.pair_engine_attempts.add(base); continue
+                exact = [name for name in names if name.upper() == base]
+                candidates = exact or [name for name in names if name.upper().startswith(base)]
+                if len(candidates) != 1:
+                    if base not in s.pair_engine_attempts:
+                        why = "aucun symbole broker" if not candidates else "plusieurs suffixes broker possibles"
+                        s.log("TradeSync paire %s : %s; ajoute le nom exact dans 'symbols' pour l'activer." % (base, why))
+                    s.pair_engine_attempts.add(base); continue
+                actual = candidates[0]
+                try:
+                    E = s.get_engine(actual)
+                    if not s.load_engine_data(E):
+                        s.engines.pop(actual, None)
+                        s.log("TradeSync paire %s : historique MT5 indisponible; activation ignoree." % actual)
+                    else:
+                        E.process_new()       # initialise l'historique; aucune ancienne entree n'est executee ici
+                        s.log("TradeSync paire %s activee depuis la configuration IMARA." % actual)
+                except Exception as e:
+                    s.engines.pop(actual, None)
+                    s.log("TradeSync paire %s non chargee : %s" % (actual, str(e)[:120]))
+                s.pair_engine_attempts.add(base)
+        except Exception as e:
+            s.log("TradeSync activation des paires : %s" % str(e)[:120])
+
     # ---------- lots / ordres ----------
     def lots_for(s, sym, side, entry, sl):
         C = s.C; info = mt5.symbol_info(sym)
         eq = mt5.account_info().equity if C.live_equity else C.accAEquity
-        risk_money = eq * C.accARisk / 100.0
+        risk_pct = s.risk.risk_pct(sym, getattr(s, "_sizing_strategy", None))
+        risk_money = eq * risk_pct / 100.0
         pr = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL, sym, 1.0, entry, sl)
         per_lot = abs(pr) if pr else abs(entry - sl) * info.trade_contract_size
         lots = risk_money / per_lot if per_lot > 0 else info.volume_min
@@ -1755,9 +1871,9 @@ class Bot:
         return t
 
     # ---------- ON/OFF des strategies ----------
-    def strat_enabled(s, strat):
+    def strat_enabled(s, strat, sym=None):
         C = s.C
-        return {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+        return s.risk.strategy_enabled(sym, strat) if sym else {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
 
     REMOTE_KEYS = {"strat_ema": "strat_ema_on", "strat_asian_reint": "strat_asian_reint_on",
                    "strat_asian_brk": "strat_asian_brk_on", "strat_wick": "strat_wick_on"}
@@ -1826,7 +1942,7 @@ class Bot:
         C = s.C; key = "%s|%d|%d|%d" % (E.sym, g.strat, g.t, g.side)
         if key in s.executed: return
         s.executed.add(key)
-        if not s.strat_enabled(g.strat):
+        if not s.strat_enabled(g.strat, E.sym):
             s.log("Strategie OFF : signal ignore (%s %s %s)" % (E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT")); return
         if C.tg_ev_setup: s.tg(s.sig_text(E, g))
         if not C.execute_trades: return
@@ -1844,8 +1960,12 @@ class Bot:
         if g.strat == 4:
             spr = (tk.ask - tk.bid) / info.point
             if spr > C.wk_iMaxSpread: s.log("Wick ignore : spread %.0f pts > max" % spr); return
-        lots = s.lots_for(E.sym, g.side, px, g.sl)
-        lots, rg_why = s.risk.check(E.sym, g.side, px, g.sl, lots)
+        s._sizing_strategy = g.strat
+        try:
+            lots = s.lots_for(E.sym, g.side, px, g.sl)
+        finally:
+            s._sizing_strategy = None
+        lots, rg_why = s.risk.check(E.sym, g.side, px, g.sl, lots, g.strat)
         if rg_why:
             s.sync.event("blocked", symbol=E.sym, side="BUY" if g.side == 1 else "SELL", strategy=STRAT_NAME[g.strat], message=str(rg_why)[:200])
             s.tg("⛔ Trade BLOQUE (RiskGuard : %s) : %s %s %s" % (rg_why, E.sym, STRAT_NAME[g.strat], "LONG" if g.side == 1 else "SHORT")); return
@@ -1938,11 +2058,11 @@ class Bot:
             g.fresh = age <= C.max_signal_age_bars
             if g.fresh: s.execute(E, g)
         for (t, kind, txt) in E.events:
-            if kind == "range" and not (C.strat_asian_reint_on or C.strat_asian_brk_on): continue
+            if kind == "range" and not (s.strat_enabled(2, E.sym) or s.strat_enabled(3, E.sym)): continue
             if kind == "setup":
                 # Setup text includes the exact strategy; suppress only the disabled one.
-                if "REINTEGRATION" in txt and not C.strat_asian_reint_on: continue
-                if "BREAKOUT" in txt and not C.strat_asian_brk_on: continue
+                if "REINTEGRATION" in txt and not s.strat_enabled(2, E.sym): continue
+                if "BREAKOUT" in txt and not s.strat_enabled(3, E.sym): continue
             if (now - t) / E.tfsec <= C.max_signal_age_bars + 1 and C.tg_ev_range:
                 key = "%s|%s|%d" % (E.sym, kind, t)
                 if key not in s.executed: s.executed.add(key); s.tg(txt)
@@ -1987,7 +2107,7 @@ class Bot:
                                         s.manage_wick_bar(E, len(E.T) - 1)
                                 else:
                                     s.handle(E, sigs, now)
-                    s.remote_tick(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
+                    s.remote_tick(); s.sync_pair_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
                 except Exception as ex:
                     s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
                 time.sleep(max(0.2, C.poll_seconds))
