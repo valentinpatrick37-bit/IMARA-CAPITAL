@@ -364,7 +364,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       ])),
       const SectionTitle('FONDA par compte'),
       Panel(child: Column(children: [
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Le réglage est stocké par compte. Le filtrage macro du moteur Python reste indépendant tant que son raccord dédié n’est pas activé.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Le réglage est enregistré par compte, mais il n’est pas encore branché au filtre macro qui autorise les entrées. Il ne bloque donc pas encore les trades. Les protections de risque restent actives.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
       ])),
       const SectionTitle('Contrôles d’exécution'),
       Panel(child: Column(children: [
