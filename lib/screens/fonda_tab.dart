@@ -274,6 +274,22 @@ class _FondaTabState extends State<FondaTab> {
     return value == null ? null : value * 100.0;
   }
 
+  Map<String, dynamic>? _latestAutoSnapshot() {
+    if (autoReports.isEmpty) return null;
+    final row = autoReports.first;
+    final generated = DateTime.tryParse('${row['generated_at'] ?? ''}')?.toUtc();
+    if (generated == null) return null;
+    final age = DateTime.now().toUtc().difference(generated);
+    if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) return null;
+    return row;
+  }
+
+  double? _macroScore100(String assetKey) {
+    final row = _latestAutoSnapshot();
+    if (row == null) return null;
+    return toD(_asMap(row['final_scores'])[assetKey]);
+  }
+
   String _fusionBias(String symbol) {
     final score = _fusionScore100(symbol);
     return score == null ? 'INDISPONIBLE' : biasLabel(score, thr);
@@ -427,7 +443,6 @@ class _FondaTabState extends State<FondaTab> {
   Widget build(BuildContext context) {
     if (loading) return const LoadingBox();
     if (error != null) return ErrorBox(message: error!, onRetry: load);
-    final sc = allScores(vals);
     final fusedXau = _fusionScore100('XAUUSD');
     final fusedEur = _fusionScore100('EURUSD');
     final todayStr = isoDay(day);
@@ -474,11 +489,18 @@ class _FondaTabState extends State<FondaTab> {
           Panel(
             child: Column(
               children: [
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'SCORES MACRO CENTRAUX',
+                    style: TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1),
+                  ),
+                ),
                 Row(
                   children: [
-                    _score('USD', sc['usd']!),
-                    _score('EUR', sc['eur']!),
-                    _score('GOLD', sc['gold']!),
+                    _score('USD', _macroScore100('usd')),
+                    _score('EUR', _macroScore100('eur')),
+                    _score('GOLD', _macroScore100('gold')),
                   ],
                 ),
                 const Divider(height: 24),
@@ -706,7 +728,7 @@ class _FondaTabState extends State<FondaTab> {
     );
   }
 
-  Widget _score(String label, double v) => Expanded(
+  Widget _score(String label, double? v) => Expanded(
         child: Column(
           children: [
             Text(
@@ -719,9 +741,9 @@ class _FondaTabState extends State<FondaTab> {
             ),
             const SizedBox(height: 4),
             Text(
-              v.toStringAsFixed(0),
+              v == null ? '—' : v.toStringAsFixed(0),
               style: TextStyle(
-                color: rColor(v),
+                color: v == null ? Palette.muted : rColor(v),
                 fontSize: 22,
                 fontWeight: FontWeight.w900,
               ),
