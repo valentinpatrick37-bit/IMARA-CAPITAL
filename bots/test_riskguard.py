@@ -114,14 +114,14 @@ reset_env(); b, clk, msgs = new_bot(rg_on=False); lots, why = b.risk.check("USDC
 
 print("8) politique par compte lue depuis l'app")
 reset_env(); b, clk, msgs = new_bot(rg_account_id="acc-5ers", remote_on=True); r = b.risk; r.tick()
-r.apply_remote({"execution_policy_by_account": {"acc-5ers": {"risk_per_trade_pct": 0.25, "max_simultaneous_positions": 2, "allowed_symbols": ["XAUUSD"], "kill_switch": False}}})
+r.apply_remote({"execution_policy_by_account": {"acc-5ers": {"risk_per_trade_pct": 0.25, "max_simultaneous_positions": 2, "allowed_symbols": ["XAUUSD"], "execution_enabled": True, "kill_switch": False}}})
 lots, why = r.check("XAUUSD", 1, E, SL, 0.50); check("risque/trade app 0.25% -> 0.25 lot", why is None and lots == 0.25, (lots, why))
 lots, why = r.check("EURUSD", 1, 1.1, 1.09, 0.1); check("instrument limite par l'app", why and "instrument" in why, why)
 r.apply_remote({"execution_policy_by_account": {"acc-5ers": {"kill_switch": True}}}); lots, why = r.check("XAUUSD", 1, E, SL, 0.1)
 check("kill switch depuis l'app", why == "kill_switch_manuel", why)
 r.apply_remote({"execution_policy_by_account": {"acc-5ers": {"max_drawdown_pct": 99}}}); check("valeur invalide : derniere politique valide conservee", r.remote.get("kill_switch") is True)
 r.apply_remote({"execution_policy_by_account": {"autre-compte": {"kill_switch": False}}}); check("politique d'un autre compte ignoree", r.remote.get("kill_switch") is True)
-r.apply_remote({"execution_policy_by_account": {"acc-5ers": {}}}); lots, why = r.check("XAUUSD", 1, E, SL, 0.1); check("cles retirees dans l'app -> retour aux params locaux", why is None, why)
+r.apply_remote({"execution_policy_by_account": {"acc-5ers": {}}}); lots, why = r.check("XAUUSD", 1, E, SL, 0.1); check("cles retirees dans l'app -> fail closed", why == "kill_switch_manuel", why)
 
 print("9) strategies ON/OFF par compte (politique de l'app)")
 reset_env(); b, clk, msgs = new_bot(rg_account_id="acc-5ers", remote_on=True); r = b.risk; r.tick()
