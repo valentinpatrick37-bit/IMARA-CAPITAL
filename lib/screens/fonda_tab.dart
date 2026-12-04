@@ -277,11 +277,9 @@ class _FondaTabState extends State<FondaTab> {
 
   Widget _fusionSection() {
     final latest = <String, Map<String, dynamic>>{};
-    for (final row in fusedScores) {
-      final symbol = '${row['symbol'] ?? ''}';
-      if (row['source_bot'] == 'FONDA-IMARA-UNIFIED' &&
-          (symbol == 'XAUUSD' || symbol == 'EURUSD') &&
-          !latest.containsKey(symbol)) latest[symbol] = row;
+    for (final symbol in ['XAUUSD', 'EURUSD']) {
+      final row = _latestFusion(symbol);
+      if (row != null) latest[symbol] = row;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SectionTitle('FONDA FINAL · 60% macro / 40% momentum commun'),
@@ -294,8 +292,8 @@ class _FondaTabState extends State<FondaTab> {
               Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
               Pill(
                 _fusionBias(symbol),
-                latest[symbol]!['bias'] == 'BULL' ? Palette.green :
-                    latest[symbol]!['bias'] == 'BEAR' ? Palette.red : Palette.amber,
+                _fusionBias(symbol) == 'BULL' ? Palette.green :
+                    _fusionBias(symbol) == 'BEAR' ? Palette.red : Palette.amber,
               ),
               const SizedBox(width: 8),
               Text(toD(latest[symbol]!['final_score'])?.toStringAsFixed(2) ?? '—',
