@@ -346,7 +346,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     final wick = double.tryParse(_pairRiskWick.text.replaceAll(',', '.'));
     final values = [ema, reint, breakout, wick];
     if (values.any((v) => v == null || v <= 0 || v > 2)) {
-      toast(context, 'Risque par paire invalide : chaque valeur doit être comprise entre 0,01 % et 2,00 %.');
+      toast(context, 'Risque par paire invalide : chaque valeur doit être strictement supérieure à 0 % et ne pas dépasser 2,00 %.');
       return false;
     }
     _pairRules[_selectedPair] = {
