@@ -2307,6 +2307,9 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         _, fx_quote, fx_errors = f_fx.result()
 
     eur_state = str(fx_quote.get("market_state") or "unknown")
+    if str(dxy_state).upper() == "UNKNOWN" and eur_state.upper() in ("OPEN", "CLOSED"):
+        # FX and DXY share the same weekday/weekend market calendar for this freshness guard.
+        dxy_state = eur_state
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_dxy_h4 = pool.submit(_fetch_one_fonda_h4, "dxy", ["DXY", "USDX"], now, dxy_state)
         f_eur_h4 = pool.submit(_fetch_one_fonda_h4, "eurusd", fx_symbols, now, eur_state)
@@ -2522,7 +2525,7 @@ def _supabase_get(url: str, key: str, path_query: str) -> list[dict[str, Any]]:
 
 
 # ======================================================================================
-# FONDA UNIFIE — fusion des piliers macro (app + moteur) et du momentum marché partagé.
+# FONDA UNIFIE — fusion des piliers macro (app + moteur) et du score technique H4 partagé.
 # Le résultat final est publié UNE fois par utilisateur, jamais recalculé par broker MT5.
 # ======================================================================================
 MANUAL_PILLAR_WEIGHTS = {
