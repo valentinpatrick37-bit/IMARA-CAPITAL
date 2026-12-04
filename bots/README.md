@@ -21,6 +21,12 @@ The central workflow `.github/workflows/fonda.yml` publishes every 30 minutes. A
 
 The service-role key is a server secret. Never place it in Flutter, Android resources, source control, or a public release build.
 
+## Per-pair strategy and risk rules
+
+The app stores `pair_rules` inside each account's `mt5_account_policies.policy`. Each configured pair can enable/disable EMA Pullback, Asian Reintegration, Asian Breakout and Wick independently, and set a risk percentage for each strategy. The bot selects the most-specific matching pair prefix, so a broker symbol such as `EURJPYm` matches the `EURJPY` rule. Pair/strategy risk is always capped by the account-level `risk_per_trade_pct`; pair switches cannot re-enable a strategy disabled for the account. A configured pair is loaded automatically only when it is also in `allowed_symbols` and the broker symbol resolves unambiguously. Add the exact broker symbol to the local `symbols` setting if the broker exposes multiple suffix variants.
+
+EURJPY is included in the supported universe. FONDA coverage for JPY/GBP is a separate follow-on; the existing central scores still cover Gold, EUR and USD only.
+
 Run the simulation tests from the repository root with:
 
 ```powershell
