@@ -102,12 +102,13 @@ class UnifiedFondaTests(unittest.TestCase):
         }
         manual = {
             "manual_confirmed": True,
-            "manual_pillars": {"usd": {"inflation": 2}},
+            "manual_pillars": {"usd": {"fed": 2}},
+            "manual_touched": ["usd.fed"],
         }
         result = build_final_macro(v13, manual)
-        self.assertEqual(result["coverage_pct"]["usd"], 60.0)
+        self.assertEqual(result["coverage_pct"]["usd"], 70.0)
         self.assertIsNotNone(result["scores"]["usd"])
-        self.assertEqual(result["pillars"]["usd"]["inflation"], 2)
+        self.assertEqual(result["pillars"]["usd"]["fed"], 2)
 
     def test_low_macro_coverage_is_unavailable_not_neutral(self):
         v13 = {
