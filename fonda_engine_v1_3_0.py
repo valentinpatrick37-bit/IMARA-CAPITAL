@@ -2380,77 +2380,291 @@ def _supabase_get(url: str, key: str, path_query: str) -> list[dict[str, Any]]:
         raise SourceError(f"Supabase GET {path_query.split('?')[0]} : {exc.__class__.__name__}: {exc}") from exc
 
 
-def _autosave_recap(url: str, key: str, uid: str, local_day: str, slot: str, slot_idx: int, v13: dict[str, Any]) -> str:
-    """Option A : enregistre le recap du créneau dans fonda_reports (comme le bouton ENREGISTRER de l'app).
 
-    - piliers auto du moteur + jugements manuels repris du dernier recap (même logique que l'app) ;
-    - n'écrase JAMAIS un recap déjà présent pour ce jour/créneau (ignore-duplicates) : une saisie
-      manuelle reste prioritaire, et un relancement du moteur ne change rien.
-    Retourne "created" ou "skipped: ...".
-    """
-    if v13.get("quality") in (None, "NONE"):
-        return "skipped: aucun pilier automatique disponible"
-    last = _supabase_get(url, key, f"fonda_reports?select=pillars&user_id=eq.{urllib.parse.quote(uid)}"
-                                   "&order=report_date.desc,slot_idx.desc&limit=1")
-    base = (last[0].get("pillars") if last else None) or {}
+
+# ======================================================================================
+# FONDA UNIFIE — fusion des piliers macro (app + moteur) et du momentum marché partagé.
+# Le résultat final est publié UNE fois par utilisateur, jamais recalculé par broker MT5.
+# ======================================================================================
+MANUAL_PILLAR_WEIGHTS = {
+    "usd": {"fed": 30, "risk": 10},
+    "eur": {"ecb": 30, "risk": 10},
+    "gold": {"haven": 20, "flows": 10, "cb": 10},
+}
+AUTO_COVERAGE_MIN_PCT = 50.0
+FUSION_MACRO_WEIGHT = 0.60
+FUSION_TECHNICAL_WEIGHT = 0.40
+FUSION_SOURCE = "FONDA-IMARA-UNIFIED"
+
+
+def _load_fonda_user_context(url: str, key: str, uid: str) -> dict[str, Any]:
+    """Charge les derniers jugements manuels validés et les réglages globaux de gate."""
+    quoted_uid = urllib.parse.quote(uid)
+    manual_rows = _supabase_get(
+        url, key,
+        f"fonda_reports?select=pillars,notes,report_date,slot,slot_idx&user_id=eq.{quoted_uid}"
+        "&manual_confirmed=eq.true&order=report_date.desc,slot_idx.desc&limit=1",
+    )
+    manual_row = manual_rows[0] if manual_rows else {}
+    raw_manual = manual_row.get("pillars") if isinstance(manual_row.get("pillars"), dict) else {}
+    settings_rows = _supabase_get(url, key, f"app_settings?select=data&user_id=eq.{quoted_uid}&limit=1")
+    raw_settings = settings_rows[0].get("data") if settings_rows else {}
+    settings = raw_settings if isinstance(raw_settings, dict) else {}
+    try:
+        threshold = float(settings.get("gate_threshold", 30))
+    except (TypeError, ValueError):
+        threshold = 30.0
+    return {
+        "manual_pillars": raw_manual,
+        "manual_confirmed": bool(manual_row),
+        "manual_report_date": manual_row.get("report_date"),
+        "manual_slot": manual_row.get("slot"),
+        "manual_notes": str(manual_row.get("notes") or "")[:500],
+        "gate_enabled": settings.get("gate_enabled", True) is not False,
+        "gate_threshold": round(clamp(threshold, 10.0, 60.0), 2),
+    }
+
+
+def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    """Fusionne les piliers auto vérifiés et les jugements app confirmés, sans inventer de données."""
+    manual_confirmed = bool(context.get("manual_confirmed"))
+    manual = context.get("manual_pillars") if isinstance(context.get("manual_pillars"), dict) else {}
+    auto = v13.get("auto_pillars") if isinstance(v13.get("auto_pillars"), dict) else {}
+    auto_coverage = v13.get("coverage_weight_pct") if isinstance(v13.get("coverage_weight_pct"), dict) else {}
     pillars: dict[str, dict[str, int]] = {}
+    coverage: dict[str, float] = {}
+
     for asset, weights in V13_PILLAR_WEIGHTS.items():
-        prev = base.get(asset) if isinstance(base.get(asset), dict) else {}
+        manual_asset = manual.get(asset) if isinstance(manual.get(asset), dict) else {}
+        auto_asset = auto.get(asset) if isinstance(auto.get(asset), dict) else {}
         pillars[asset] = {}
-        for k in weights:
-            v = prev.get(k)
-            pillars[asset][k] = max(-2, min(2, int(round(v)))) if isinstance(v, (int, float)) else 0
-    for asset, d in (v13.get("auto_pillars") or {}).items():
-        for k, v in d.items():
-            if v is not None and asset in pillars and k in pillars[asset]:
-                pillars[asset][k] = max(-2, min(2, int(v)))
-    def asset_score(asset: str) -> float:
-        return sum(w * pillars[asset][k] / 2.0 for k, w in V13_PILLAR_WEIGHTS[asset].items())
-    usd, eur, gold = asset_score("usd"), asset_score("eur"), asset_score("gold")
-    scores = {"usd": usd, "eur": eur, "gold": gold, "xauusd": gold, "eurusd": (eur - usd) / 2.0}
-    row = {"user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
-           "pillars": pillars, "scores": scores,
-           "notes": f"Auto {VERSION} ({v13.get('quality')}) : piliers auto + jugements repris du dernier recap"}
-    _supabase_upsert(url, key, "fonda_reports", [row], "user_id,report_date,slot", resolution="ignore-duplicates")
-    return "created"
+        for pillar in weights:
+            value = manual_asset.get(pillar) if manual_confirmed else 0
+            pillars[asset][pillar] = max(-2, min(2, int(round(value)))) if isinstance(value, (int, float)) else 0
+            automatic_value = auto_asset.get(pillar)
+            if pillar in V13_AUTO_PILLARS[asset] and isinstance(automatic_value, (int, float)):
+                pillars[asset][pillar] = max(-2, min(2, int(round(automatic_value))))
+        auto_weight = float(auto_coverage.get(asset, 0) or 0)
+        manual_weight = sum(MANUAL_PILLAR_WEIGHTS[asset].values()) if manual_confirmed else 0
+        coverage[asset] = round(min(100.0, auto_weight + manual_weight), 1)
+
+    def weighted_score(asset: str) -> float:
+        return round(sum(weight * pillars[asset][pillar] / 2.0
+                         for pillar, weight in V13_PILLAR_WEIGHTS[asset].items()), 2)
+
+    raw_scores = {asset: weighted_score(asset) for asset in V13_PILLAR_WEIGHTS}
+    valid = {asset: coverage[asset] >= AUTO_COVERAGE_MIN_PCT for asset in V13_PILLAR_WEIGHTS}
+    scores: dict[str, float | None] = {
+        "usd": raw_scores["usd"] if valid["usd"] else None,
+        "eur": raw_scores["eur"] if valid["eur"] else None,
+        "gold": raw_scores["gold"] if valid["gold"] else None,
+        "xauusd": raw_scores["gold"] if valid["gold"] else None,
+        "eurusd": round((raw_scores["eur"] - raw_scores["usd"]) / 2.0, 2)
+                  if valid["eur"] and valid["usd"] else None,
+    }
+    coverage["xauusd"] = coverage["gold"]
+    coverage["eurusd"] = min(coverage["eur"], coverage["usd"])
+    threshold = float(context.get("gate_threshold", 30.0))
+
+    def bias(value: float | None) -> str:
+        if value is None: return "UNAVAILABLE"
+        if value >= threshold: return "BULL"
+        if value <= -threshold: return "BEAR"
+        return "NEUTRAL"
+
+    biases = {name: bias(value) for name, value in scores.items()}
+    legs = [coverage["usd"], coverage["eur"], coverage["gold"]]
+    if all(value >= 99.9 for value in legs): quality = "FULL"
+    elif all(value >= AUTO_COVERAGE_MIN_PCT for value in legs): quality = "PARTIAL"
+    elif any(value > 0 for value in legs): quality = "MINIMAL"
+    else: quality = "NONE"
+    return {
+        "pillars": pillars, "scores": scores, "biases": biases,
+        "coverage_pct": coverage, "quality": quality,
+        "manual_confirmed": manual_confirmed,
+    }
+
+
+def shared_market_momentum_score(quote: dict[str, Any] | None) -> float | None:
+    """Momentum quotidien commun aux comptes, calculé sur les clôtures BiQuote validées."""
+    if not isinstance(quote, dict) or not quote.get("trend_available"): return None
+    age = quote.get("history_age_calendar_days")
+    if age is None or int(age) < 0 or int(age) > 4: return None
+    change_5d = _numeric_value(quote.get("change_5d_pct"))
+    change_1d = _numeric_value(quote.get("change_1d_pct"))
+    parts: list[tuple[float, float]] = []
+    if change_5d is not None: parts.append((0.70, math.tanh(change_5d / 2.0)))
+    if change_1d is not None: parts.append((0.30, math.tanh(change_1d / 0.75)))
+    if not parts: return None
+    return round(clamp(sum(w * v for w, v in parts) / sum(w for w, _ in parts), -1.0, 1.0), 4)
+
+
+def build_fusion_record(
+    uid: str, symbol: str, macro_score_100: float | None, macro_coverage_pct: float,
+    technical_score: float | None, macro_quality: str, threshold_100: float,
+    quote: dict[str, Any] | None, now: datetime,
+) -> dict[str, Any]:
+    """Construit le score final partagé : 60 % macro + 40 % momentum quand les deux existent."""
+    macro_score = (
+        round(clamp(float(macro_score_100) / 100.0, -1.0, 1.0), 4)
+        if macro_score_100 is not None and macro_coverage_pct >= AUTO_COVERAGE_MIN_PCT else None
+    )
+    if macro_score is not None and technical_score is not None:
+        final_score = FUSION_MACRO_WEIGHT * macro_score + FUSION_TECHNICAL_WEIGHT * technical_score
+        fusion_quality = "FULL"
+    elif macro_score is not None:
+        final_score = macro_score; fusion_quality = "PARTIAL"
+    elif technical_score is not None:
+        final_score = technical_score; fusion_quality = "PARTIAL"
+    else:
+        final_score = None; fusion_quality = "NONE"
+    final_score = round(clamp(final_score, -1.0, 1.0), 4) if final_score is not None else None
+    threshold = clamp(float(threshold_100) / 100.0, 0.10, 0.60)
+    if final_score is None: final_bias = "UNAVAILABLE"
+    elif final_score >= threshold: final_bias = "BULL"
+    elif final_score <= -threshold: final_bias = "BEAR"
+    else: final_bias = "NEUTRAL"
+    quote = quote if isinstance(quote, dict) else {}
+    return {
+        "user_id": uid, "account_id": None, "source_bot": FUSION_SOURCE, "symbol": symbol,
+        "macro_score": macro_score, "technical_score": technical_score, "final_score": final_score,
+        "bias": final_bias, "macro_quality": macro_quality, "fusion_quality": fusion_quality,
+        "macro_coverage_pct": round(float(macro_coverage_pct), 1),
+        "components": {
+            "fusion": {"macro_weight": FUSION_MACRO_WEIGHT, "technical_weight": FUSION_TECHNICAL_WEIGHT,
+                       "policy": "si une composante manque, la composante disponible est utilisée seule"},
+            "macro": {"score": macro_score, "coverage_pct": round(float(macro_coverage_pct), 1),
+                      "quality": macro_quality, "engine": VERSION},
+            "technical": {"score": technical_score, "provider": quote.get("provider"),
+                          "history_as_of": quote.get("history_as_of"),
+                          "change_1d_pct": quote.get("change_1d_pct"),
+                          "change_5d_pct": quote.get("change_5d_pct"),
+                          "method": "momentum des clôtures quotidiennes partagées (70 % cinq jours / 30 % une séance)"},
+            "gate_threshold": round(float(threshold_100), 2),
+        },
+        "engine_version": "FONDA-IMARA-1.3.0-UNIFIED-60-40",
+        "created_at": now.isoformat(),
+    }
+
+
+def _autosave_recap(
+    url: str, key: str, uid: str, local_day: str, slot: str, slot_idx: int,
+    final_macro: dict[str, Any], context: dict[str, Any], engine_version: str,
+) -> str:
+    """Publie le récap courant en gardant la dernière saisie manuelle confirmée."""
+    manual_date = context.get("manual_report_date") or "aucune"
+    note = (
+        f"Auto {engine_version} ({final_macro.get('quality')}) : "
+        f"piliers auto + jugements manuels confirmés repris du {manual_date}"
+        if context.get("manual_confirmed")
+        else f"Auto {engine_version} ({final_macro.get('quality')}) : aucun jugement manuel confirmé"
+    )
+    row = {
+        "user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
+        "pillars": final_macro["pillars"], "scores": final_macro["scores"], "notes": note,
+        "manual_confirmed": bool(context.get("manual_confirmed")),
+    }
+    _supabase_upsert(url, key, "fonda_reports", [row], "user_id,report_date,slot")
+    return "upserted"
 
 
 def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool = True, now: datetime | None = None) -> dict[str, Any]:
-    """Publie le calendrier (global) et, aux créneaux de recap, les piliers auto (privés à l'utilisateur).
-
-    Ne lève jamais : un échec Supabase n'empêche ni le diagnostic ni l'envoi au bridge local.
-    """
+    """Publie le calendrier, le FONDA macro fusionné et le score final commun à tous les comptes."""
     url = str(config.get("supabase_url", "")).strip().rstrip("/")
     key = str(config.get("supabase_service_key", "")).strip()
     uid = str(config.get("supabase_user_id", "")).strip()
     v13 = report.get("_v13") or {}
-    if not url or not key:
-        return {"skipped": "supabase_url / supabase_service_key absents de fonda-engine-config.json"}
+    if not url or not key or not uid:
+        return {"skipped": "supabase_url / service_key / user_id manquants dans la configuration FONDA"}
     if not v13.get("ok"):
         return {"skipped": "bloc v1.3 indisponible : " + str(v13.get("error", "inconnu"))}
+
+    now = now or utc_now()
     result: dict[str, Any] = {}
     try:
-        result["calendar_events"] = _supabase_upsert(url, key, "calendar_events", v13.get("calendar_rows", []), "event_time,country,title")
-    except SourceError as exc:
-        result["calendar_error"] = str(exc)
-    if with_auto:
-        if not uid:
-            result["auto_skipped"] = "supabase_user_id absent"
-        else:
-            slot, slot_idx, local_day = _v13_slot(config, now or utc_now())
-            row = {"user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx, "quality": v13.get("quality"),
-                   "auto_pillars": {a: {k: v for k, v in d.items() if v is not None} for a, d in v13["auto_pillars"].items()},
-                   "details": v13["details"], "partial_scores": v13["partial_scores"], "engine_version": VERSION}
+        context = _load_fonda_user_context(url, key, uid)
+        final_macro = build_final_macro(v13, context)
+        slot, slot_idx, local_day = _v13_slot(config, now)
+
+        try:
+            result["calendar_events"] = _supabase_upsert(
+                url, key, "calendar_events", v13.get("calendar_rows", []),
+                "event_time,country,title",
+            )
+        except SourceError as exc:
+            result["calendar_error"] = str(exc)
+
+        auto_row = {
+            "user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
+            "quality": v13.get("quality"),
+            "auto_pillars": {
+                asset: {pillar: value for pillar, value in pillars.items() if value is not None}
+                for asset, pillars in (v13.get("auto_pillars") or {}).items()
+            },
+            "details": v13.get("details", {}), "partial_scores": v13.get("partial_scores", {}),
+            "engine_version": VERSION, "generated_at": now.isoformat(),
+            "final_pillars": final_macro["pillars"], "final_scores": final_macro["scores"],
+            "final_biases": final_macro["biases"], "final_coverage_pct": final_macro["coverage_pct"],
+            "final_quality": final_macro["quality"], "manual_confirmed": final_macro["manual_confirmed"],
+            "gate_threshold": context["gate_threshold"], "gate_enabled": context["gate_enabled"],
+            "source_health": {
+                "sources": v13.get("sources", {}), "errors": v13.get("errors", [])[:20],
+                "manual_report_date": context.get("manual_report_date"),
+                "manual_confirmed": context.get("manual_confirmed"),
+            },
+        }
+        try:
+            result["fonda_auto"] = _supabase_upsert(
+                url, key, "fonda_auto", [auto_row], "user_id,report_date,slot",
+            )
+            result["slot"] = f"{local_day} {slot}"
+            result["final_macro_quality"] = final_macro["quality"]
+            result["final_macro_scores"] = final_macro["scores"]
+        except SourceError as exc:
+            result["auto_error"] = str(exc)
+            return result
+
+        if with_auto:
+            src = _LAST_SRC.get("src") or {}
+            quotes = src.get("market_quotes", {}) if isinstance(src, dict) else {}
+            gold_quote = quotes.get("gold") if isinstance(quotes, dict) else None
+            fx_quote = v13.get("eurusd_quote") if isinstance(v13.get("eurusd_quote"), dict) else {}
+
+            def macro_quality_for(coverage: float) -> str:
+                if coverage >= 99.9: return "FULL"
+                if coverage >= AUTO_COVERAGE_MIN_PCT: return "PARTIAL"
+                return "NONE"
+
+            fusion_rows = [
+                build_fusion_record(
+                    uid, "XAUUSD", final_macro["scores"].get("xauusd"),
+                    final_macro["coverage_pct"].get("xauusd", 0.0),
+                    shared_market_momentum_score(gold_quote),
+                    macro_quality_for(final_macro["coverage_pct"].get("xauusd", 0.0)),
+                    context["gate_threshold"], gold_quote, now,
+                ),
+                build_fusion_record(
+                    uid, "EURUSD", final_macro["scores"].get("eurusd"),
+                    final_macro["coverage_pct"].get("eurusd", 0.0),
+                    shared_market_momentum_score(fx_quote),
+                    macro_quality_for(final_macro["coverage_pct"].get("eurusd", 0.0)),
+                    context["gate_threshold"], fx_quote, now,
+                ),
+            ]
             try:
-                result["fonda_auto"] = _supabase_upsert(url, key, "fonda_auto", [row], "user_id,report_date,slot")
-                result["slot"] = f"{local_day} {slot}"
+                result["fonda_scores"] = _supabase_upsert(
+                    url, key, "fonda_scores", fusion_rows, "user_id,source_bot,symbol",
+                )
             except SourceError as exc:
-                result["auto_error"] = str(exc)
-            else:
-                try:
-                    result["fonda_recap"] = _autosave_recap(url, key, uid, local_day, slot, slot_idx, v13)
-                except SourceError as exc:
-                    result["recap_error"] = str(exc)
+                result["fusion_error"] = str(exc)
+            try:
+                result["fonda_recap"] = _autosave_recap(
+                    url, key, uid, local_day, slot, slot_idx, final_macro, context, VERSION,
+                )
+            except SourceError as exc:
+                result["recap_error"] = str(exc)
+    except SourceError as exc:
+        result["publish_error"] = str(exc)
     return result
 
 
