@@ -136,7 +136,12 @@ bool ResolvePairStrategyRisk(string symbol,string strategy,double legacy_risk,
    if(gPairStrategyPolicyJson=="") return true;
    string pair=JsonObject(gPairStrategyPolicyJson,base);
    if(pair=="") { reason="No pair policy configured for "+base; return false; }
-   string rule=JsonObject(pair,strategy);
+   string policy_strategy=strategy;
+   if(strategy=="ema_pullback") policy_strategy="ema";
+   else if(strategy=="asian_range_reintegration") policy_strategy="asian_reint";
+   else if(strategy=="asian_range_breakout") policy_strategy="asian_brk";
+   else if(strategy=="wick_impulse") policy_strategy="wick";
+   string rule=JsonObject(pair,policy_strategy);
    if(rule=="") { reason="No strategy rule configured for "+base+"/"+strategy; return false; }
    if(!JsonBool(rule,"enabled",false))
    {
