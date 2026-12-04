@@ -119,7 +119,7 @@ begin
     end if;
     new.request_id := new.payload->>'request_id';
     s := new.payload->>'symbol';
-    if s is null or s not in ('XAUUSD','EURUSD','GBPUSD','USDJPY') then
+    if s is null or s not in ('XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY') then
       raise exception 'IMARA: symbol not permitted';
     end if;
     if new.payload->>'side' is null or new.payload->>'side' not in ('BUY','SELL') then
@@ -189,13 +189,13 @@ create table if not exists public.mt5_account_policies (
   max_drawdown_pct numeric(5,2) not null default 4.00 check (max_drawdown_pct > 0 and max_drawdown_pct <= 20),
   max_simultaneous_positions integer not null default 5 check (max_simultaneous_positions between 1 and 20),
   max_trades_per_day integer not null default 5 check (max_trades_per_day between 1 and 50),
-  allowed_symbols text[] not null default array['XAUUSD','EURUSD','GBPUSD','USDJPY']::text[],
+  allowed_symbols text[] not null default array['XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY']::text[],
   execution_enabled boolean not null default false,
   kill_switch boolean not null default true,
   fonda_enabled boolean not null default true,
   updated_at timestamptz not null default now(),
   constraint mt5_account_policies_symbols_check
-    check (cardinality(allowed_symbols) > 0 and allowed_symbols <@ array['XAUUSD','EURUSD','GBPUSD','USDJPY']::text[])
+    check (cardinality(allowed_symbols) > 0 and allowed_symbols <@ array['XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY']::text[])
 );
 alter table public.mt5_account_policies enable row level security;
 drop policy if exists "own mt5 account policies" on public.mt5_account_policies;
