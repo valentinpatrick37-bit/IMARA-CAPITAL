@@ -509,7 +509,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       )])),
       const SectionTitle('FONDA par compte'),
       Panel(child: Column(children: [
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Réglage enregistré par compte. Le FONDA multi-paires pour GBP et JPY reste en cours de finalisation ; ce bouton ne constitue pas encore un filtre macro validé pour ces devises.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Ce réglage est enregistré par compte, mais le gate macro par compte n’est pas encore entièrement raccordé. Le FONDA central actuel reste limité à XAUUSD/EURUSD ; les modèles et filtres GBP/JPY seront ajoutés après validation. Ce bouton ne constitue pas encore une autorisation macro par devise.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
       ])),
       const SectionTitle('Contrôles d’exécution'),
       Panel(child: Column(children: [
