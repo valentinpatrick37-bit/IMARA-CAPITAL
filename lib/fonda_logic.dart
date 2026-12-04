@@ -33,7 +33,9 @@ String currentSlotId([DateTime? now]) {
   return id;
 }
 
-const Map<String, String> assetLabels = {'usd': 'USD', 'eur': 'EUR', 'gold': 'GOLD'};
+const Map<String, String> assetLabels = {
+  'usd': 'USD', 'eur': 'EUR', 'gold': 'GOLD', 'gbp': 'GBP', 'jpy': 'JPY',
+};
 
 const Map<String, List<Pillar>> pillarsByAsset = {
   'usd': [
@@ -56,6 +58,22 @@ const Map<String, List<Pillar>> pillarsByAsset = {
     Pillar('haven', 'Demande refuge / géopolitique', 20, '+2 forte · -2 nulle'),
     Pillar('flows', 'Flux (ETF, COT, positionnement)', 10, '+2 entrées · -2 sorties'),
     Pillar('cb', 'Achats banques centrales', 10, '+2 forts · -2 faibles'),
+  ],
+  'gbp': [
+    Pillar('policy', 'Politique Banque d’Angleterre', 25, '+2 très hawkish · -2 très dovish'),
+    Pillar('inflation', 'Inflation Royaume-Uni (CPI)', 20, '+2 surprise haussière · -2 baissière · AUTO si consensus dispo'),
+    Pillar('labor', 'Emploi & salaires britanniques', 15, '+2 solides · -2 faibles · AUTO si consensus dispo'),
+    Pillar('growth', 'Croissance & activité UK (PIB/PMI)', 15, '+2 solide · -2 faible · AUTO si consensus dispo'),
+    Pillar('spread', 'Différentiel de taux UK-US', 15, '+2 favorable GBP · -2 défavorable'),
+    Pillar('risk', 'Risque politique / flux refuge', 10, '+2 favorable GBP · -2 défavorable'),
+  ],
+  'jpy': [
+    Pillar('policy', 'Politique Banque du Japon', 25, '+2 très hawkish · -2 très dovish'),
+    Pillar('inflation', 'Inflation japonaise (CPI)', 20, '+2 surprise haussière · -2 baissière · AUTO si consensus dispo'),
+    Pillar('labor', 'Emploi & salaires japonais', 15, '+2 solides · -2 faibles · AUTO si consensus dispo'),
+    Pillar('growth', 'Croissance & activité japonaise (PIB/PMI)', 15, '+2 solide · -2 faible · AUTO si consensus dispo'),
+    Pillar('spread', 'Différentiel de taux US-Japon', 15, '+2 favorable JPY · -2 défavorable'),
+    Pillar('risk', 'Demande de yen refuge / carry trade', 10, '+2 yen soutenu · -2 yen délaissé'),
   ],
 };
 
@@ -116,13 +134,19 @@ double assetScore(String asset, Map<String, int> vals) {
   return s;
 }
 
-/// XAUUSD = score Gold. EURUSD = (EUR - USD) / 2 (le dollar n'est pas compté deux fois :
-/// les piliers EUR n'utilisent pas le DXY).
+/// Scores de devises normalisés : XAUUSD = Gold, EURUSD = (EUR - USD) / 2,
+/// GBPUSD = (GBP - USD) / 2 et USDJPY = (USD - JPY) / 2.
 Map<String, double> allScores(Map<String, Map<String, int>> vals) {
   final usd = assetScore('usd', vals['usd']!);
   final eur = assetScore('eur', vals['eur']!);
   final gold = assetScore('gold', vals['gold']!);
-  return {'usd': usd, 'eur': eur, 'gold': gold, 'xauusd': gold, 'eurusd': (eur - usd) / 2.0};
+  final gbp = assetScore('gbp', vals['gbp']!);
+  final jpy = assetScore('jpy', vals['jpy']!);
+  return {
+    'usd': usd, 'eur': eur, 'gold': gold, 'gbp': gbp, 'jpy': jpy,
+    'xauusd': gold, 'eurusd': (eur - usd) / 2.0,
+    'gbpusd': (gbp - usd) / 2.0, 'usdjpy': (usd - jpy) / 2.0,
+  };
 }
 
 String biasLabel(double b, double thr) {

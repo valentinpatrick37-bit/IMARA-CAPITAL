@@ -215,7 +215,7 @@ class _FondaTabState extends State<FondaTab> {
       );
     }
 
-    const assetOrder = ['usd', 'eur', 'gold'];
+    const assetOrder = ['usd', 'eur', 'gbp', 'jpy', 'gold'];
     final keys = [
       ...assetOrder.where(pillars.containsKey),
       ...pillars.keys.where((k) => !assetOrder.contains(k)),
@@ -271,7 +271,7 @@ class _FondaTabState extends State<FondaTab> {
       );
     }
 
-    const scoreOrder = ['usd', 'eur', 'gold', 'eurusd', 'xauusd'];
+    const scoreOrder = ['usd', 'eur', 'gbp', 'jpy', 'gold', 'eurusd', 'gbpusd', 'usdjpy', 'xauusd'];
     final keys = [
       ...scoreOrder.where(scores.containsKey),
       ...scores.keys.where((k) => !scoreOrder.contains(k)),
@@ -352,21 +352,32 @@ class _FondaTabState extends State<FondaTab> {
     return 'Source H4 : $source · clôture $timestamp · âge ${age?.toStringAsFixed(1) ?? '—'} h';
   }
 
-  double? _scoreForGate(String symbol, double? xau, double? eur) =>
-      symbol == 'xauusd' ? xau : eur;
+  double? _scoreForGate(
+    String symbol, double? xau, double? eur, double? gbp, double? jpy,
+  ) {
+    switch (symbol) {
+      case 'xauusd': return xau;
+      case 'eurusd': return eur;
+      case 'gbpusd': return gbp;
+      case 'usdjpy': return jpy;
+      default: return null;
+    }
+  }
 
   bool _isAutoPillar(String assetKey, String pillarKey) {
     const automatic = {
       'usd': {'inflation', 'labor', 'yields'},
       'eur': {'hicp', 'growth', 'spread'},
       'gold': {'real', 'usd'},
+      'gbp': {'inflation', 'labor', 'growth'},
+      'jpy': {'inflation', 'labor', 'growth'},
     };
     return automatic[assetKey]?.contains(pillarKey) ?? false;
   }
 
   Widget _fusionSection() {
     final latest = <String, Map<String, dynamic>>{};
-    for (final symbol in ['XAUUSD', 'EURUSD']) {
+    for (final symbol in ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY']) {
       final row = _latestFusion(symbol);
       if (row != null) latest[symbol] = row;
     }
@@ -375,7 +386,7 @@ class _FondaTabState extends State<FondaTab> {
       if (latest.isEmpty)
         const Panel(child: Text('FONDA final indisponible. Le moteur central doit publier les scores dans fonda_scores.', style: TextStyle(color: Palette.muted)))
       else Panel(padding: const EdgeInsets.all(14), child: Column(children: [
-        for (final symbol in ['XAUUSD', 'EURUSD'])
+        for (final symbol in ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'])
           if (latest.containsKey(symbol)) ...[
             Row(children: [
               Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
@@ -403,7 +414,7 @@ class _FondaTabState extends State<FondaTab> {
               _technicalSourceLine(latest[symbol]!),
               style: const TextStyle(color: Palette.muted, fontSize: 10),
             ),
-            if (symbol == 'XAUUSD') const Divider(height: 22),
+            if (symbol != 'USDJPY') const Divider(height: 22),
           ],
       ])),
       const SizedBox(height: 12),
@@ -456,7 +467,7 @@ class _FondaTabState extends State<FondaTab> {
                   _autoScores(_asMap(row['final_scores']).isNotEmpty ? _asMap(row['final_scores']) : _asMap(row['partial_scores'])),
                   const SizedBox(height: 8),
                   Text(
-                    'Couverture USD ${toD(_asMap(row['final_coverage_pct'])['usd'])?.toStringAsFixed(0) ?? '—'}% · EUR ${toD(_asMap(row['final_coverage_pct'])['eur'])?.toStringAsFixed(0) ?? '—'}% · OR ${toD(_asMap(row['final_coverage_pct'])['gold'])?.toStringAsFixed(0) ?? '—'}% · Gate ${row['gate_enabled'] == true ? 'ON' : 'OFF'} / seuil ${toD(row['gate_threshold'])?.toStringAsFixed(0) ?? '—'}',
+                    'Couverture USD ${toD(_asMap(row['final_coverage_pct'])['usd'])?.toStringAsFixed(0) ?? '—'}% · EUR ${toD(_asMap(row['final_coverage_pct'])['eur'])?.toStringAsFixed(0) ?? '—'}% · GBP ${toD(_asMap(row['final_coverage_pct'])['gbp'])?.toStringAsFixed(0) ?? '—'}% · JPY ${toD(_asMap(row['final_coverage_pct'])['jpy'])?.toStringAsFixed(0) ?? '—'}% · OR ${toD(_asMap(row['final_coverage_pct'])['gold'])?.toStringAsFixed(0) ?? '—'}% · Gate ${row['gate_enabled'] == true ? 'ON' : 'OFF'} / seuil ${toD(row['gate_threshold'])?.toStringAsFixed(0) ?? '—'}',
                     style: const TextStyle(color: Palette.muted, fontSize: 11),
                   ),
                   const SizedBox(height: 14),
@@ -519,6 +530,8 @@ class _FondaTabState extends State<FondaTab> {
     if (error != null) return ErrorBox(message: error!, onRetry: load);
     final fusedXau = _fusionScore100('XAUUSD');
     final fusedEur = _fusionScore100('EURUSD');
+    final fusedGbp = _fusionScore100('GBPUSD');
+    final fusedJpy = _fusionScore100('USDJPY');
     final todayStr = isoDay(day);
     final doneSlots = reports
         .where((r) => r['report_date'] == todayStr)
@@ -570,18 +583,26 @@ class _FondaTabState extends State<FondaTab> {
                     style: TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1),
                   ),
                 ),
-                Row(
+                Wrap(
+                  spacing: 18,
+                  runSpacing: 10,
                   children: [
-                    _score('USD', _macroScore100('usd')),
-                    _score('EUR', _macroScore100('eur')),
-                    _score('GOLD', _macroScore100('gold')),
+                    for (final item in const [
+                      ['USD', 'usd'], ['EUR', 'eur'], ['GBP', 'gbp'],
+                      ['JPY', 'jpy'], ['GOLD', 'gold'],
+                    ])
+                      SizedBox(width: 58, child: _score(item[0], _macroScore100(item[1]))),
                   ],
                 ),
                 const Divider(height: 24),
-                Row(
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
                   children: [
                     _bias('XAUUSD', fusedXau),
                     _bias('EURUSD', fusedEur),
+                    _bias('GBPUSD', fusedGbp),
+                    _bias('USDJPY', fusedJpy),
                   ],
                 ),
               ],
@@ -710,7 +731,7 @@ class _FondaTabState extends State<FondaTab> {
                   onChangeEnd: (_) => saveSettings(),
                 ),
                 const SizedBox(height: 4),
-                for (final sym in const ['xauusd', 'eurusd'])
+                for (final sym in const ['xauusd', 'eurusd', 'gbpusd', 'usdjpy'])
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -724,11 +745,11 @@ class _FondaTabState extends State<FondaTab> {
                         ),
                         for (final side in const ['LONG', 'SHORT']) ...[
                           Pill(
-                            _scoreForGate(sym, fusedXau, fusedEur) == null && gateOn
+                            _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) == null && gateOn
                                 ? '$side INDISPONIBLE'
-                                : '$side ${!gateOn || gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur) ?? 0.0, thr) ? 'OK' : 'REFUSÉ'}',
-                            !gateOn || (_scoreForGate(sym, fusedXau, fusedEur) != null &&
-                                gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur)!, thr))
+                                : '$side ${!gateOn || gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) ?? 0.0, thr) ? 'OK' : 'REFUSÉ'}',
+                            !gateOn || (_scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) != null &&
+                                gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy)!, thr))
                                 ? Palette.green
                                 : Palette.red,
                           ),
@@ -801,8 +822,10 @@ class _FondaTabState extends State<FondaTab> {
                       final savedScores = _asMap(r['scores']);
                       final xau = toD(savedScores['xauusd']);
                       final eur = toD(savedScores['eurusd']);
+                      final gbp = toD(savedScores['gbpusd']);
+                      final jpy = toD(savedScores['usdjpy']);
                       return Text(
-                        'Macro XAU ${xau?.toStringAsFixed(0) ?? '—'}  EURUSD ${eur?.toStringAsFixed(0) ?? '—'}',
+                        'XAU ${xau?.toStringAsFixed(0) ?? '—'} · EURUSD ${eur?.toStringAsFixed(0) ?? '—'} · GBPUSD ${gbp?.toStringAsFixed(0) ?? '—'} · USDJPY ${jpy?.toStringAsFixed(0) ?? '—'}',
                         style: const TextStyle(
                           color: Palette.muted,
                           fontSize: 12,
@@ -817,8 +840,7 @@ class _FondaTabState extends State<FondaTab> {
     );
   }
 
-  Widget _score(String label, double? v) => Expanded(
-        child: Column(
+  Widget _score(String label, double? v) => Column(
           children: [
             Text(
               label,
@@ -838,11 +860,10 @@ class _FondaTabState extends State<FondaTab> {
               ),
             ),
           ],
-        ),
-      );
+        );
 
-  Widget _bias(String label, double? v) => Expanded(
-        child: Column(
+  Widget _bias(String label, double? v) => Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(label, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
             const SizedBox(height: 4),
@@ -857,8 +878,7 @@ class _FondaTabState extends State<FondaTab> {
             Text(v == null ? '—' : '${v.toStringAsFixed(0)}/100',
                 style: const TextStyle(color: Palette.muted, fontSize: 12)),
           ],
-        ),
-      );
+        );
 
   Widget _steps(
     int value,

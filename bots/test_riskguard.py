@@ -219,29 +219,44 @@ b.risk.apply_remote({"execution_policy_by_account": {"acc-pair": {
     "max_drawdown_pct": 4.0,
     "max_simultaneous_positions": 5,
     "max_open_risk_pct": 2.0,
+    "allowed_symbols": ["GBPUSD"],
+    "execution_enabled": True,
+    "kill_switch": False,
+    "symbol_strategies": {"GBPUSD": "wick"},
+    "risk_by_symbol_strategy_pct": {"GBPUSD": {"wick": 0.25}},
+}}})
+check("GBPUSD accepté dans l'allowlist", "GBPUSD" in b.risk.pol()["symbols"])
+check("mode Wick lu pour GBPUSD.a", b.risk.symbol_strategy("GBPUSD.a") == "wick")
+check("risque GBPUSD/Wick = 0.25%", abs(b.risk.effective_risk_pct("GBPUSD.a", 4) - 0.25) < 1e-9)
+lots, why = b.risk.check("GBPUSD", 1, 1.30, 1.20, 0.10, 4)
+check("lots plafonnés au risque pair/stratégie (0.02)", why is None and lots == 0.02, (lots, why))
+
+# EURJPY is intentionally deferred. A stale remote policy containing only EURJPY
+# must be applied as an empty allowlist (fail-closed), never mapped to another pair.
+check("EURJPY absent de l'univers actif", "EURJPY" not in bot.RG_UNIVERSE)
+b.risk.apply_remote({"execution_policy_by_account": {"acc-pair": {
     "allowed_symbols": ["EURJPY"],
     "execution_enabled": True,
     "kill_switch": False,
     "symbol_strategies": {"EURJPY": "wick"},
     "risk_by_symbol_strategy_pct": {"EURJPY": {"wick": 0.25}},
 }}})
-check("EURJPY accepté dans l'allowlist", "EURJPY" in b.risk.pol()["symbols"])
-check("mode Wick lu pour EURJPY.a", b.risk.symbol_strategy("EURJPY.a") == "wick")
-check("risque EURJPY/Wick = 0.25%", abs(b.risk.effective_risk_pct("EURJPY.a", 4) - 0.25) < 1e-9)
-lots, why = b.risk.check("EURJPY", 1, 160.0, 159.9, 0.10, 4)
-check("lots plafonnés au risque pair/stratégie (0.02)", why is None and lots == 0.02, (lots, why))
+check("la config distante EURJPY est retirée", b.risk.pol()["symbols"] == [], b.risk.remote)
+lots, why = b.risk.check("GBPUSD", 1, 1.30, 1.20, 0.10, 4)
+check("une allowlist vide bloque toute nouvelle entrée",
+      why is not None and "instrument_non_autorise" in why, (lots, why))
 
 print("12) routage des stratégies par symbole")
 b.C.set("strat_ema_on", True)
 b.C.set("strat_asian_reint_on", True)
 b.C.set("strat_asian_brk_on", True)
 b.C.set("strat_wick_on", True)
-b.risk.remote["symbol_strategies"] = {"EURJPY": "asian_reint"}
-E = bot.Engine(b, "EURJPY"); E.route()
-check("Asian réintégration seule sur EURJPY", not E.emaOn and not E.wickOn and E.asianExtra and E.arFakeOn and not E.arBrkOn)
-b.risk.remote["symbol_strategies"] = {"EURJPY": "ema"}; E.route()
-check("EMA seule sur EURJPY", E.emaOn and not E.wickOn and not E.asianExtra and not E.arActive)
-b.risk.remote["symbol_strategies"] = {"EURJPY": "off"}; E.route()
+b.risk.remote["symbol_strategies"] = {"GBPUSD": "asian_reint"}
+E = bot.Engine(b, "GBPUSD"); E.route()
+check("Asian réintégration seule sur GBPUSD", not E.emaOn and not E.wickOn and E.asianExtra and E.arFakeOn and not E.arBrkOn)
+b.risk.remote["symbol_strategies"] = {"GBPUSD": "ema"}; E.route()
+check("EMA seule sur GBPUSD", E.emaOn and not E.wickOn and not E.asianExtra and not E.arActive)
+b.risk.remote["symbol_strategies"] = {"GBPUSD": "off"}; E.route()
 check("OFF désactive les nouvelles stratégies", not E.emaOn and not E.wickOn and not E.asianExtra and not E.arActive)
 
 

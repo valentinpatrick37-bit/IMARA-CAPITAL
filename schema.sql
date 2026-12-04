@@ -99,7 +99,7 @@ create table if not exists public.calendar_events (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references auth.users(id) on delete cascade,
   event_time timestamptz not null,
-  country text not null check (country in ('US','EU')),
+  country text not null check (country in ('US','EU','GB','JP')),
   title text not null,
   impact text not null default 'high' check (impact in ('low','medium','high')),
   forecast text, previous text, actual text,

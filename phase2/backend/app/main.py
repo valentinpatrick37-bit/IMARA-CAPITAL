@@ -129,6 +129,8 @@ def publish_fonda(body: dict, terminal=Depends(resolve_terminal)):
             "usd": {"fed", "risk"},
             "eur": {"ecb", "risk"},
             "gold": {"haven", "flows", "cb"},
+            "gbp": {"policy", "spread", "risk"},
+            "jpy": {"policy", "spread", "risk"},
         }
         manual_touched = [
             f"{asset}.{key}"
