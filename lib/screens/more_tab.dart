@@ -226,7 +226,18 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   final _riskReintegration = TextEditingController();
   final _riskWick = TextEditingController();
   final _tradesPerDay = TextEditingController();
+  static const List<String> _pairSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
+  static const Map<String, String> _pairStrategies = {
+    'auto': 'AUTO · routage actuel',
+    'off': 'OFF · aucune nouvelle entrée',
+    'ema': 'EMA Pullback uniquement',
+    'asian_reint': 'Asian Range · réintégration',
+    'asian_brk': 'Asian Range · breakout',
+    'wick': 'Wick Impulse uniquement',
+  };
   final Set<String> _symbols = {'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'};
+  final Map<String, String> _pairModes = {};
+  final Map<String, Map<String, TextEditingController>> _pairRisk = {};
   List<Map<String, dynamic>> _accounts = [];
   String? _selectedAccountId;
   bool _executionEnabled = false;
@@ -240,9 +251,26 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   bool _saving = false;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    for (final symbol in _pairSymbols) {
+      _pairModes[symbol] = 'auto';
+      _pairRisk[symbol] = {
+        for (final strategy in _stratLabels.keys) strategy: TextEditingController(),
+      };
+    }
+    _load();
+  }
   @override
-  void dispose() { _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose(); _riskEma.dispose(); _riskBreakout.dispose(); _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose(); super.dispose(); }
+  void dispose() {
+    _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose();
+    _openRisk.dispose(); _riskEma.dispose(); _riskBreakout.dispose();
+    _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose();
+    for (final pair in _pairRisk.values) {
+      for (final controller in pair.values) { controller.dispose(); }
+    }
+    super.dispose();
+  }
 
   Future<void> _load() async {
     try {
@@ -272,6 +300,17 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _riskWick.text = '${p['risk_wick_impulse_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
     _tradesPerDay.text = '${p['max_trades_per_day'] ?? 5}';
     _symbols..clear()..addAll((p['allowed_symbols'] is List) ? List<String>.from(p['allowed_symbols']) : ['XAUUSD','EURUSD','GBPUSD','USDJPY']);
+    final modes = p['symbol_strategies'];
+    final pairRisks = p['risk_by_symbol_strategy_pct'];
+    for (final symbol in _pairSymbols) {
+      final mode = modes is Map ? modes[symbol] : null;
+      _pairModes[symbol] = _pairStrategies.containsKey(mode) ? mode.toString() : 'auto';
+      final values = pairRisks is Map ? pairRisks[symbol] : null;
+      for (final strategy in _stratLabels.keys) {
+        final value = values is Map ? values[strategy] : null;
+        _pairRisk[symbol]![strategy]!.text = value is num ? value.toString() : '';
+      }
+    }
     _executionEnabled = p['execution_enabled'] == true;
     _fondaEnabled = p['fonda_enabled'] != false;
     _killSwitch = p['kill_switch'] != false;
@@ -293,13 +332,29 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     final riskReintegration = double.tryParse(_riskReintegration.text.replaceAll(',', '.'));
     final riskWick = double.tryParse(_riskWick.text.replaceAll(',', '.'));
     final tradesPerDay = int.tryParse(_tradesPerDay.text);
+    final pairRiskValues = <String, Map<String, double>>{};
+    var pairRiskInvalid = false;
+    for (final symbol in _pairSymbols) {
+      final values = <String, double>{};
+      for (final strategy in _stratLabels.keys) {
+        final raw = _pairRisk[symbol]![strategy]!.text.trim().replaceAll(',', '.');
+        if (raw.isEmpty) continue; // vide = hériter du risque global de cette stratégie
+        final value = double.tryParse(raw);
+        if (value == null || value < 0.01 || value > 2 || !value.isFinite) {
+          pairRiskInvalid = true;
+        } else {
+          values[strategy] = value;
+        }
+      }
+      if (values.isNotEmpty) pairRiskValues[symbol] = values;
+    }
     if (_selectedAccountId == null) { toast(context, 'Ajoute d’abord un compte MT5.'); return; }
     if (risk == null || daily == null || dd == null || positions == null || openRisk == null ||
         riskEma == null || riskBreakout == null || riskReintegration == null || riskWick == null || tradesPerDay == null ||
         risk <= 0 || risk > 2 || daily <= 0 || daily > 10 || dd <= 0 || dd > 20 ||
         positions < 1 || positions > 20 || openRisk <= 0 || openRisk > 10 ||
         [riskEma, riskBreakout, riskReintegration, riskWick].any((v) => v <= 0 || v > 2) ||
-        tradesPerDay < 1 || tradesPerDay > 50 || _symbols.isEmpty) {
+        tradesPerDay < 1 || tradesPerDay > 50 || _symbols.isEmpty || pairRiskInvalid) {
       toast(context, 'Valeurs invalides. Vérifie les limites et sélectionne au moins un instrument.'); return;
     }
     setState(() => _saving = true);
@@ -313,6 +368,8 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         'risk_asian_range_reintegration_pct': riskReintegration,
         'risk_wick_impulse_pct': riskWick,
         'max_trades_per_day': tradesPerDay,
+        'symbol_strategies': Map<String, String>.from(_pairModes),
+        'risk_by_symbol_strategy_pct': pairRiskValues,
         'fonda_enabled': _fondaEnabled,
         'execution_enabled': _executionEnabled, 'kill_switch': _killSwitch,
         if (_stratsDefined || _stratsTouched) 'strategies': Map<String, bool>.from(_strats),
@@ -343,18 +400,36 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       _number('Drawdown maximal', _drawdown, '%'),
       _number('Positions simultanées maximum', _positions, 'positions'),
       _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
-      const SectionTitle('Risque par stratégie'),
-      const Text('Ces quatre risques sont transmis à l’EA MQL5. Le bot Python conserve le plafond général par trade et ses réglages de stratégie locaux.' , style: TextStyle(color: Palette.muted, fontSize: 12)),
+      const SectionTitle('Risque par stratégie · défaut du compte'),
+      const Text('Ces valeurs servent de risque par défaut. Les champs renseignés dans la section « Réglages par paire » les remplacent pour la paire et la stratégie concernées. Le plafond général du compte reste prioritaire.', style: TextStyle(color: Palette.muted, fontSize: 12)),
       _number('EMA Pullback', _riskEma, '%'),
       _number('Asian Range · breakout', _riskBreakout, '%'),
       _number('Asian Range · réintégration', _riskReintegration, '%'),
       _number('Wick Impulse', _riskWick, '%'),
       _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
       const SectionTitle('Instruments autorisés'),
-      Panel(child: Column(children: [for (final symbol in ['XAUUSD','EURUSD','GBPUSD','USDJPY']) CheckboxListTile(
+      Panel(child: Column(children: [for (final symbol in _pairSymbols) CheckboxListTile(
         contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
         onChanged: (v) => setState(() { if (v == true) { _symbols.add(symbol); } else { _symbols.remove(symbol); } }),
       )])),
+      const SectionTitle('Réglages par paire'),
+      const Text('Choisis la stratégie à exécuter sur chaque instrument. AUTO conserve le routage historique du bot. Laisse un risque vide pour hériter du risque par défaut de la stratégie ci-dessus.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+      for (final symbol in _pairSymbols)
+        Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            value: _pairModes[symbol] ?? 'auto',
+            dropdownColor: Palette.surface2,
+            decoration: const InputDecoration(labelText: 'Stratégie de cette paire'),
+            items: [for (final e in _pairStrategies.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+            onChanged: (v) => setState(() => _pairModes[symbol] = v ?? 'auto'),
+          ),
+          const SizedBox(height: 8),
+          const Text('Risque par stratégie (%) · vide = défaut du compte', style: TextStyle(color: Palette.muted, fontSize: 12)),
+          for (final e in _stratLabels.entries)
+            _number(e.value, _pairRisk[symbol]![e.key]!, '%'),
+        ])),
       const SectionTitle('Stratégies actives (ce compte)'),
       Panel(child: Column(children: [
         for (final e in _stratLabels.entries)
