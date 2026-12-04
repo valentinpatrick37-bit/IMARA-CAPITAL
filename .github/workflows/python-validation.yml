@@ -1,0 +1,39 @@
+name: IMARA Python validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bots/**"
+      - "phase2/backend/**"
+      - ".github/workflows/python-validation.yml"
+  pull_request:
+    paths:
+      - "bots/**"
+      - "phase2/backend/**"
+      - ".github/workflows/python-validation.yml"
+
+jobs:
+  backend-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip pytest
+      - name: Run backend execution-policy tests
+        env:
+          PYTHONPATH: phase2/backend
+        run: python -m pytest -q phase2/backend/tests
+
+  python-bot-riskguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip numpy pandas requests
+      - name: Run MT5 bot riskguard simulation tests
+        run: python bots/test_riskguard.py
