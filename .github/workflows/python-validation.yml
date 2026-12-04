@@ -39,6 +39,8 @@ jobs:
         run: python bots/test_riskguard.py
       - name: Run MT5 bot riskguard simulation tests (The5ers guarded variant)
         run: IMARA_BOT_FILE=imara_bot_the5ers_account_guard.py python bots/test_riskguard.py
+      - name: Test The5ers account identity guard and per-pair risk
+        run: python bots/test_the5ers_variant.py
 
   fonda-regression:
     runs-on: ubuntu-latest
