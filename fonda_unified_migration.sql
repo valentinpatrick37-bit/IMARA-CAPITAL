@@ -97,4 +97,4 @@ grant select on public.fonda_reports to authenticated;
 grant select, insert, update, delete on public.fonda_reports to service_role;
 
 comment on table public.fonda_scores is
-  'Single shared FONDA final score: 60% normalized macro + 40% broker-independent daily market momentum. A missing component uses the available one and is marked PARTIAL; if both are missing bias is UNAVAILABLE.';
+  'Single shared FONDA final score: 60% normalized macro + 40% broker-independent H4 EMA20/EMA50 ATR14 technical score. A missing component uses the available one and is marked PARTIAL; if both are missing bias is UNAVAILABLE.';
