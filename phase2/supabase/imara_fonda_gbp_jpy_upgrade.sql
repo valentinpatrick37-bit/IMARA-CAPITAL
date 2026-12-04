@@ -50,7 +50,7 @@ begin
 end $$;
 
 -- Legacy JSONB policy schema: strip EURJPY from the allowlist and per-pair maps.
--- Keep other account settings and strategy/risk overrides unchanged.
+-- Preserve fields that were not present in the old policy; keep other account settings.
 do $$
 begin
   if to_regclass('public.mt5_account_policies') is not null
@@ -60,54 +60,49 @@ begin
      ) then
     execute $q$
       update public.mt5_account_policies p
-      set policy =
-        case
-          when p.policy is null then p.policy
-          else
-            jsonb_set(
+      set policy = jsonb_set(
+        jsonb_set(
+          case
+            when jsonb_typeof(p.policy->'allowed_symbols') = 'array' then
               jsonb_set(
-                jsonb_set(
-                  coalesce(p.policy, '{}'::jsonb),
-                  '{allowed_symbols}',
-                  case
-                    when jsonb_typeof(p.policy->'allowed_symbols') = 'array' then
-                      coalesce((
-                        select jsonb_agg(to_jsonb(v.symbol) order by v.symbol)
-                        from (
-                          select distinct symbol
-                          from jsonb_array_elements_text(p.policy->'allowed_symbols') as x(symbol)
-                          where symbol in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
-                        ) v
-                      ), '[]'::jsonb)
-                    else coalesce(p.policy->'allowed_symbols', '[]'::jsonb)
-                  end,
-                  true
-                ),
-                '{symbol_strategies}',
-                case
-                  when jsonb_typeof(p.policy->'symbol_strategies') = 'object' then
-                    coalesce((
-                      select jsonb_object_agg(key, value)
-                      from jsonb_each(p.policy->'symbol_strategies') as x(key, value)
-                      where key in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
-                    ), '{}'::jsonb)
-                  else coalesce(p.policy->'symbol_strategies', '{}'::jsonb)
-                end,
+                coalesce(p.policy, '{}'::jsonb),
+                '{allowed_symbols}',
+                coalesce((
+                  select jsonb_agg(to_jsonb(v.symbol) order by v.symbol)
+                  from (
+                    select distinct symbol
+                    from jsonb_array_elements_text(p.policy->'allowed_symbols') as x(symbol)
+                    where symbol in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
+                  ) v
+                ), '[]'::jsonb),
                 true
-              ),
-              '{risk_by_symbol_strategy_pct}',
-              case
-                when jsonb_typeof(p.policy->'risk_by_symbol_strategy_pct') = 'object' then
-                  coalesce((
-                    select jsonb_object_agg(key, value)
-                    from jsonb_each(p.policy->'risk_by_symbol_strategy_pct') as x(key, value)
-                    where key in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
-                  ), '{}'::jsonb)
-                else coalesce(p.policy->'risk_by_symbol_strategy_pct', '{}'::jsonb)
-              end,
-              true
-            )
-        end
+              )
+            else coalesce(p.policy, '{}'::jsonb)
+          end,
+          '{symbol_strategies}',
+          case
+            when jsonb_typeof(p.policy->'symbol_strategies') = 'object' then
+              coalesce((
+                select jsonb_object_agg(key, value)
+                from jsonb_each(p.policy->'symbol_strategies') as x(key, value)
+                where key in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
+              ), '{}'::jsonb)
+            else coalesce(p.policy->'symbol_strategies', '{}'::jsonb)
+          end,
+          true
+        ),
+        '{risk_by_symbol_strategy_pct}',
+        case
+          when jsonb_typeof(p.policy->'risk_by_symbol_strategy_pct') = 'object' then
+            coalesce((
+              select jsonb_object_agg(key, value)
+              from jsonb_each(p.policy->'risk_by_symbol_strategy_pct') as x(key, value)
+              where key in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
+            ), '{}'::jsonb)
+          else coalesce(p.policy->'risk_by_symbol_strategy_pct', '{}'::jsonb)
+        end,
+        true
+      )
       where p.policy is not null;
     $q$;
   end if;
