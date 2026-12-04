@@ -37,10 +37,12 @@ bool IsAllowedSymbol(string symbol)
    if(!gConfigLoaded) return false;
    string parts[];
    int n=StringSplit(gAllowedSymbols,',',parts);
-   string candidate=StringToUpper(Trim(symbol));
+   string candidate=Trim(symbol);
+   StringToUpper(candidate);
    for(int i=0;i<n;i++)
    {
-      string base=StringToUpper(Trim(parts[i]));
+      string base=Trim(parts[i]);
+      StringToUpper(base);
       if(base!="" && StringFind(candidate,base)==0) return true; // broker suffix allowed
    }
    return false;
@@ -52,14 +54,16 @@ bool FindPairStrategyRisk(string symbol,string strategy,double &riskPct)
    if(gPairStrategyRulesCsv=="") return false;
    string rows[];
    int n=StringSplit(gPairStrategyRulesCsv,';',rows);
-   string candidate=StringToUpper(Trim(symbol));
+   string candidate=Trim(symbol);
+   StringToUpper(candidate);
    int bestLength=-1;
    bool found=false;
    for(int i=0;i<n;i++)
    {
       string fields[];
       if(StringSplit(rows[i],'|',fields)!=4) continue;
-      string base=StringToUpper(Trim(fields[0]));
+      string base=Trim(fields[0]);
+      StringToUpper(base);
       string strat=Trim(fields[1]);
       if(base=="" || strat!=strategy || StringFind(candidate,base)!=0) continue;
       if(StringLen(base)<bestLength) continue;
