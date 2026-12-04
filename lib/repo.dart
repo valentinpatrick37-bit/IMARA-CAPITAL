@@ -181,6 +181,7 @@ class Repo {
     required Map<String, dynamic> pillars,
     required Map<String, dynamic> scores,
     required String notes,
+    required List<String> manualTouched,
   }) async {
     await sb.from('fonda_reports').upsert({
       'user_id': uid,
@@ -191,6 +192,7 @@ class Repo {
       'scores': scores,
       'notes': notes,
       'manual_confirmed': true,
+      'manual_touched': manualTouched,
     }, onConflict: 'user_id,report_date,slot');
   }
 
