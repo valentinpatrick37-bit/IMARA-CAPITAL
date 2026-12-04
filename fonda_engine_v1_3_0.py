@@ -1018,6 +1018,105 @@ def _fetch_biquote_candles(symbol: str) -> dict[str, Any]:
     }
 
 
+
+def _fonda_h4_z_from_bars(bars: list[dict[str, Any]]) -> float | None:
+    """Port exact de Bot.Fonda._z : EMA20/EMA50 et ATR14 sur bougies H4 clôturées."""
+    normalized = [b for b in bars if isinstance(b, dict) and b.get("isOpen") is not True]
+    normalized.sort(key=lambda b: str(b.get("openTime") or ""))
+    if len(normalized) < 80:
+        return None
+    high = [_numeric_value(b.get("high")) for b in normalized]
+    low = [_numeric_value(b.get("low")) for b in normalized]
+    close = [_numeric_value(b.get("close")) for b in normalized]
+    if any(v is None for v in high + low + close):
+        return None
+    h = [float(v) for v in high]
+    l = [float(v) for v in low]
+    c = [float(v) for v in close]
+
+    tr: list[float] = []
+    for i in range(len(c)):
+        if i == 0:
+            tr.append(h[i] - l[i])
+        else:
+            tr.append(max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1])))
+
+    def ewm(values: list[float], alpha: float) -> list[float]:
+        out = [values[0]]
+        for value in values[1:]:
+            out.append(alpha * value + (1.0 - alpha) * out[-1])
+        return out
+
+    atr = ewm(tr, 1.0 / 14.0)
+    ema20 = ewm(c, 2.0 / 21.0)
+    ema50 = ewm(c, 2.0 / 51.0)
+    a = atr[-1]
+    if not math.isfinite(a) or a <= 0:
+        return None
+
+    def clip(value: float) -> float:
+        return max(-1.0, min(1.0, value))
+
+    score = 0.5 * clip((c[-1] - ema50[-1]) / (2.0 * a)) + 0.5 * clip((ema20[-1] - ema50[-1]) / a)
+    return round(max(-1.0, min(1.0, score)), 6)
+
+
+def _fetch_one_fonda_h4(
+    key: str, symbols: list[str], now: datetime, market_state: str,
+) -> tuple[str, dict[str, Any], list[str]]:
+    """Récupère le FONDA H4 commun, sans utiliser les symboles MT5 de chaque compte."""
+    errors: list[str] = []
+    for symbol in symbols:
+        try:
+            url = "https://biquote.io/api/" + urllib.parse.quote(symbol, safe="") + "/ohlc?" + urllib.parse.urlencode({
+                "interval": "4h", "limit": 180,
+            })
+            payload = _json_get(url)
+            bars = payload.get("bars", []) if isinstance(payload, dict) else []
+            if not isinstance(bars, list):
+                raise SourceError("structure OHLC H4 inattendue")
+            closed = [b for b in bars if isinstance(b, dict) and b.get("isOpen") is not True]
+            closed.sort(key=lambda b: str(b.get("openTime") or ""))
+            score = _fonda_h4_z_from_bars(closed)
+            if score is None:
+                raise SourceError("moins de 80 bougies H4 clôturées ou OHLC invalide")
+            last_open = _parse_datetime(closed[-1].get("openTime"))
+            if last_open is None:
+                raise SourceError("horodatage H4 absent")
+            last_close = last_open + timedelta(hours=4)
+            age_hours = (now - last_close).total_seconds() / 3600.0
+            is_closed = str(market_state or "").upper() == "CLOSED"
+            max_age_hours = 96.0 if is_closed else 8.0
+            if age_hours < -2.0 or age_hours > max_age_hours:
+                raise SourceError("bougie H4 périmée (âge %.1f h, max %.0f h)" % (age_hours, max_age_hours))
+            return key, {
+                "available": True,
+                "score": score,
+                "symbol": symbol,
+                "provider": "BiQuote shared H4 OHLC (mid-price; feed MT5/CFD indicatif)",
+                "history_as_of": last_close.isoformat(),
+                "age_hours": round(max(0.0, age_hours), 2),
+                "method": "50% (Close - EMA50)/(2*ATR14) + 50% (EMA20 - EMA50)/ATR14",
+                "market_state": str(market_state or "unknown").upper(),
+            }, errors
+        except (SourceError, KeyError, TypeError, ValueError) as exc:
+            errors.append("%s H4: %s" % (symbol, str(exc)[:150]))
+    return key, {
+        "available": False, "score": None, "attempted_symbols": symbols,
+        "provider": "BiQuote shared H4 OHLC",
+    }, errors
+
+
+def _grouped_surprise_sum(
+    sums: dict[str, float], used: dict[str, list[dict[str, Any]]], families: tuple[str, ...],
+) -> float | None:
+    """None lorsqu'aucune surprise publiée n'existe dans ces familles; zéro signifie vraiment in-line."""
+    if not any(used.get(family) for family in families):
+        return None
+    return sum(sums.get(family, 0.0) for family in families)
+
+
+
 def _fetch_one_biquote_asset(key: str, label: str, symbols: list[str], now: datetime) -> tuple[str, dict[str, Any], list[str]]:
     errors: list[str] = []
     for symbol in symbols:
@@ -2194,20 +2293,39 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     scoring_on = bool(config.get("surprise_scoring_enabled", True))
     countries = str(config.get("eu_calendar_countries", "EU,DE,FR,IT,ES"))
     fx_symbols = list(config.get("eurusd_symbols") or ["EURUSD"])
+    market_quotes = src.get("market_quotes", {}) or {}
+    dxy_state = (market_quotes.get("dxy") or {}).get("market_state", "unknown")
+    eur_state = "unknown"
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         f_ecb = pool.submit(fetch_ecb_yields)
         f_cal = pool.submit(fetch_eu_calendar, now, countries)
         f_fx = pool.submit(_fetch_one_biquote_asset, "eurusd", "EUR/USD", fx_symbols, now)
+        f_dxy_h4 = pool.submit(_fetch_one_fonda_h4, "dxy", ["DXY", "USDX"], now, dxy_state)
+        f_eur_h4 = pool.submit(_fetch_one_fonda_h4, "eurusd", fx_symbols, now, eur_state)
         ecb_rows, ecb_ok, ecb_err = f_ecb.result()
         eu_rows, eu_cal_ok, eu_cal_err = f_cal.result()
         _, fx_quote, fx_errors = f_fx.result()
+        _, dxy_h4, dxy_h4_errors = f_dxy_h4.result()
+        _, eur_h4, eur_h4_errors = f_eur_h4.result()
+        eur_state = str(fx_quote.get("market_state") or "unknown")
+        # If the FX quote endpoint provides market state, refresh the H4 freshness verdict.
+        if eur_h4.get("available") and eur_state.upper() != "UNKNOWN":
+            last_h4 = _parse_datetime(eur_h4.get("history_as_of"))
+            age_h4 = (now - last_h4).total_seconds() / 3600.0 if last_h4 else None
+            max_h4_age = 96.0 if eur_state.upper() == "CLOSED" else 8.0
+            if age_h4 is None or age_h4 < -2.0 or age_h4 > max_h4_age:
+                eur_h4 = {"available": False, "score": None, "provider": "BiQuote shared H4 OHLC",
+                          "error": "bougie H4 EURUSD périmée selon l'état du marché"}
+                eur_h4_errors.append("EURUSD H4: bougie H4 périmée selon l'état du marché")
 
     errors: list[str] = []
     for e in (ecb_err, eu_cal_err):
         if e:
             errors.append(e)
     errors.extend(f"EURUSD: {e}" for e in fx_errors[-2:])
+    errors.extend(dxy_h4_errors[-2:])
+    errors.extend(eur_h4_errors[-2:])
 
     us_rows = src.get("economic_calendar", []) or []
     us_cal_ok = bool(src.get("sources", {}).get("calendar_biquote_actual_forecast", {}).get("ok"))
@@ -2226,35 +2344,60 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     c2 = change_over_observations([{"date": r["date"], "value": r["two_year"]} for r in nominal_rows if r.get("two_year") is not None], 5)
     c10 = change_over_observations([{"date": r["date"], "value": r["ten_year"]} for r in nominal_rows if r.get("ten_year") is not None], 5)
     parts = [(w, c["absolute_change"] * 100.0) for w, c in ((0.6, c2), (0.4, c10)) if c]
-    yield_bps = (sum(w * v for w, v in parts) / sum(w for w, _ in parts)) if parts else None
+    yield_bps = (
+        (sum(w * v for w, v in parts) / sum(w for w, _ in parts))
+        if parts and rates.get("available") else None
+    )
 
     # --- EUR : écart de taux 2 ans US - zone euro (dates communes) ---
     us2 = {r["date"]: r["two_year"] for r in nominal_rows if r.get("two_year") is not None}
     eu2 = {r["date"]: r["two_year"] for r in ecb_rows if r.get("two_year") is not None}
     spread_series = [{"date": d, "value": us2[d] - eu2[d]} for d in sorted(set(us2) & set(eu2))]
     spread_change = change_over_observations(spread_series, 5)
-    spread_bps = spread_change["absolute_change"] * 100.0 if spread_change else None
+    ecb_latest_date = parse_date(ecb_rows[-1].get("date")) if ecb_rows else None
+    ecb_age_days = (now.date() - ecb_latest_date).days if ecb_latest_date else None
+    ecb_fresh = ecb_age_days is not None and 0 <= ecb_age_days <= max(5, int(config.get("rate_max_age_calendar_days", 5)))
+    spread_bps = (
+        spread_change["absolute_change"] * 100.0
+        if spread_change and rates.get("available") and ecb_fresh else None
+    )
 
     def surprise_pillar(ok: bool, total: float | None) -> int | None:
         if not (ok and scoring_on) or total is None:
             return None
         return _pillar_from_surprise(total)
 
-    def grouped(sums: dict[str, float], *families: str) -> float | None:
-        return sum(sums.get(f, 0.0) for f in families) if sums else None
-
     gold_real = _v13_bucket(real_bps, 15.0, 6.0)
     gold_usd = _v13_bucket(usd_pct, 0.5, 0.15)
     spread_b = _v13_bucket(spread_bps, 12.0, 5.0)
+    dxy_score = _numeric_value(dxy_h4.get("score")) if dxy_h4.get("available") else None
+    eur_h4_score = _numeric_value(eur_h4.get("score")) if eur_h4.get("available") else None
+    usd_technical = dxy_score if dxy_score is not None else (-eur_h4_score if eur_h4_score is not None else None)
+    technical_scores = {
+        "usd": usd_technical,
+        "eur": -usd_technical if usd_technical is not None else None,
+        # Same as the original bot: Gold is the inverse of DXY (US10Y weight is not configured by default).
+        "gold": -dxy_score if dxy_score is not None else None,
+        "xauusd": -dxy_score if dxy_score is not None else None,
+        "eurusd": -usd_technical if usd_technical is not None else None,
+    }
+    technical_details = {
+        "usd": dxy_h4 if dxy_score is not None else eur_h4,
+        "eur": dxy_h4 if dxy_score is not None else eur_h4,
+        "gold": dxy_h4,
+        "xauusd": dxy_h4,
+        "eurusd": dxy_h4 if dxy_score is not None else eur_h4,
+    }
+
     auto: dict[str, dict[str, int | None]] = {
         "usd": {
-            "inflation": surprise_pillar(us_cal_ok, grouped(us_sums, "inflation")),
-            "labor": surprise_pillar(us_cal_ok, grouped(us_sums, "labor", "growth")),
+            "inflation": surprise_pillar(us_cal_ok, _grouped_surprise_sum(us_sums, us_used, ("inflation",))),
+            "labor": surprise_pillar(us_cal_ok, _grouped_surprise_sum(us_sums, us_used, ("labor", "growth"))),
             "yields": _v13_bucket(yield_bps, 15.0, 6.0),
         },
         "eur": {
-            "hicp": surprise_pillar(eu_cal_ok, grouped(eu_sums, "inflation")),
-            "growth": surprise_pillar(eu_cal_ok, grouped(eu_sums, "labor", "growth")),
+            "hicp": surprise_pillar(eu_cal_ok, _grouped_surprise_sum(eu_sums, eu_used, ("inflation",))),
+            "growth": surprise_pillar(eu_cal_ok, _grouped_surprise_sum(eu_sums, eu_used, ("labor", "growth"))),
             "spread": None if spread_b is None else -spread_b,   # écart qui se resserre = euro soutenu
         },
         "gold": {
@@ -2322,6 +2465,8 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     return {
         "ok": True, "engine_version": VERSION, "generated_at_utc": now.isoformat(), "quality": quality,
         "auto_pillars": auto, "details": details, "partial_scores": partial, "coverage_weight_pct": coverage,
+        "fonda_technical": {"scores": technical_scores, "details": technical_details,
+                            "engine": "BOT FONDA H4 / EMA20-EMA50 / ATR14", "quality": "FULL" if dxy_score is not None else ("PARTIAL" if eur_h4_score is not None else "NONE")},
         "sources": {"ecb_yields": ecb_ok, "eu_calendar": eu_cal_ok, "us_calendar_consensus": us_cal_ok,
                     "eurusd_quote": bool(fx_quote.get("available")),
                     "eu_calendar_rows": len(eu_rows), "ecb_rows": len(ecb_rows)},
@@ -2503,26 +2648,12 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
     }
 
 
-def shared_market_momentum_score(quote: dict[str, Any] | None) -> float | None:
-    """Momentum quotidien commun aux comptes, calculé sur les clôtures BiQuote validées."""
-    if not isinstance(quote, dict) or not quote.get("trend_available"): return None
-    age = quote.get("history_age_calendar_days")
-    if age is None or int(age) < 0 or int(age) > 4: return None
-    change_5d = _numeric_value(quote.get("change_5d_pct"))
-    change_1d = _numeric_value(quote.get("change_1d_pct"))
-    parts: list[tuple[float, float]] = []
-    if change_5d is not None: parts.append((0.70, math.tanh(change_5d / 2.0)))
-    if change_1d is not None: parts.append((0.30, math.tanh(change_1d / 0.75)))
-    if not parts: return None
-    return round(clamp(sum(w * v for w, v in parts) / sum(w for w, _ in parts), -1.0, 1.0), 4)
-
-
 def build_fusion_record(
     uid: str, symbol: str, macro_score_100: float | None, macro_coverage_pct: float,
     technical_score: float | None, macro_quality: str, threshold_100: float,
-    quote: dict[str, Any] | None, now: datetime,
+    technical_context: dict[str, Any] | None, now: datetime,
 ) -> dict[str, Any]:
-    """Construit le score final partagé : 60 % macro + 40 % momentum quand les deux existent."""
+    """Construit le score final partagé : 60 % macro + 40 % FONDA technique H4 historique."""
     macro_score = (
         round(clamp(float(macro_score_100) / 100.0, -1.0, 1.0), 4)
         if macro_score_100 is not None and macro_coverage_pct >= AUTO_COVERAGE_MIN_PCT else None
@@ -2542,7 +2673,7 @@ def build_fusion_record(
     elif final_score >= threshold: final_bias = "BULL"
     elif final_score <= -threshold: final_bias = "BEAR"
     else: final_bias = "NEUTRAL"
-    quote = quote if isinstance(quote, dict) else {}
+    technical_context = technical_context if isinstance(technical_context, dict) else {}
     return {
         "user_id": uid, "account_id": None, "source_bot": FUSION_SOURCE, "symbol": symbol,
         "macro_score": macro_score, "technical_score": technical_score, "final_score": final_score,
@@ -2553,11 +2684,12 @@ def build_fusion_record(
                        "policy": "si une composante manque, la composante disponible est utilisée seule"},
             "macro": {"score": macro_score, "coverage_pct": round(float(macro_coverage_pct), 1),
                       "quality": macro_quality, "engine": VERSION},
-            "technical": {"score": technical_score, "provider": quote.get("provider"),
-                          "history_as_of": quote.get("history_as_of"),
-                          "change_1d_pct": quote.get("change_1d_pct"),
-                          "change_5d_pct": quote.get("change_5d_pct"),
-                          "method": "momentum des clôtures quotidiennes partagées (70 % cinq jours / 30 % une séance)"},
+            "technical": {"score": technical_score, "provider": technical_context.get("provider"),
+                          "symbol": technical_context.get("symbol"),
+                          "history_as_of": technical_context.get("history_as_of"),
+                          "age_hours": technical_context.get("age_hours"),
+                          "market_state": technical_context.get("market_state"),
+                          "method": "formule H4 du bot : 50% (Close-EMA50)/(2*ATR14) + 50% (EMA20-EMA50)/ATR14"},
             "gate_threshold": round(float(threshold_100), 2),
         },
         "engine_version": "FONDA-IMARA-1.3.0-UNIFIED-60-40",
@@ -2645,10 +2777,9 @@ def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool 
             return result
 
         if with_auto:
-            src = _LAST_SRC.get("src") or {}
-            quotes = src.get("market_quotes", {}) if isinstance(src, dict) else {}
-            gold_quote = quotes.get("gold") if isinstance(quotes, dict) else None
-            fx_quote = v13.get("eurusd_quote") if isinstance(v13.get("eurusd_quote"), dict) else {}
+            technical = v13.get("fonda_technical") if isinstance(v13.get("fonda_technical"), dict) else {}
+            technical_scores = technical.get("scores") if isinstance(technical.get("scores"), dict) else {}
+            technical_details = technical.get("details") if isinstance(technical.get("details"), dict) else {}
 
             def macro_quality_for(coverage: float) -> str:
                 if coverage >= 99.9: return "FULL"
@@ -2659,16 +2790,16 @@ def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool 
                 build_fusion_record(
                     uid, "XAUUSD", final_macro["scores"].get("xauusd"),
                     final_macro["coverage_pct"].get("xauusd", 0.0),
-                    shared_market_momentum_score(gold_quote),
+                    technical_scores.get("xauusd"),
                     macro_quality_for(final_macro["coverage_pct"].get("xauusd", 0.0)),
-                    context["gate_threshold"], gold_quote, now,
+                    context["gate_threshold"], technical_details.get("xauusd"), now,
                 ),
                 build_fusion_record(
                     uid, "EURUSD", final_macro["scores"].get("eurusd"),
                     final_macro["coverage_pct"].get("eurusd", 0.0),
-                    shared_market_momentum_score(fx_quote),
+                    technical_scores.get("eurusd"),
                     macro_quality_for(final_macro["coverage_pct"].get("eurusd", 0.0)),
-                    context["gate_threshold"], fx_quote, now,
+                    context["gate_threshold"], technical_details.get("eurusd"), now,
                 ),
             ]
             try:
