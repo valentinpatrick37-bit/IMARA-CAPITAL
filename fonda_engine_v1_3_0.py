@@ -2694,30 +2694,6 @@ def build_fusion_record(
     }
 
 
-def _autosave_recap(
-    url: str, key: str, uid: str, local_day: str, slot: str, slot_idx: int,
-    final_macro: dict[str, Any], context: dict[str, Any], engine_version: str,
-) -> str:
-    """Publie le récap courant en gardant la dernière saisie manuelle confirmée."""
-    manual_date = context.get("manual_report_date") or "aucune"
-    auto_note = (
-        f"Auto {engine_version} ({final_macro.get('quality')}) : "
-        f"piliers auto + jugements manuels confirmés repris du {manual_date}"
-        if context.get("manual_confirmed")
-        else f"Auto {engine_version} ({final_macro.get('quality')}) : aucun jugement manuel confirmé"
-    )
-    manual_note = str(context.get("manual_notes") or "").strip()
-    note = manual_note if manual_note else auto_note
-    row = {
-        "user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
-        "pillars": final_macro["pillars"], "scores": final_macro["scores"], "notes": note,
-        # This row is an automatic snapshot, never a new manual input for the next run.
-        "manual_confirmed": False,
-    }
-    _supabase_upsert(url, key, "fonda_reports", [row], "user_id,report_date,slot")
-    return "upserted"
-
-
 def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool = True, now: datetime | None = None) -> dict[str, Any]:
     """Publie le calendrier, le FONDA macro fusionné et le score final commun à tous les comptes."""
     url = str(config.get("supabase_url", "")).strip().rstrip("/")
@@ -2806,12 +2782,8 @@ def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool 
                 )
             except SourceError as exc:
                 result["fusion_error"] = str(exc)
-            try:
-                result["fonda_recap"] = _autosave_recap(
-                    url, key, uid, local_day, slot, slot_idx, final_macro, context, VERSION,
-                )
-            except SourceError as exc:
-                result["recap_error"] = str(exc)
+            # Keep fonda_reports exclusively for human-confirmed app recaps.
+            # The automatic + merged snapshot is already persisted in fonda_auto.
     except SourceError as exc:
         result["publish_error"] = str(exc)
     return result
