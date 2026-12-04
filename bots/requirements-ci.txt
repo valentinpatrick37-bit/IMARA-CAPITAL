@@ -3,3 +3,5 @@
 numpy>=2.1,<3
 pandas>=2.2,<4
 requests>=2.31,<3
+
+certifi>=2024.0
