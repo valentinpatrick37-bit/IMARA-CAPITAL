@@ -707,8 +707,8 @@ class Engine:
             s.emaOn = bool(ema_on)
             s.wickOn = bool(wick_on)
             s.asianExtra = bool(reint_on or breakout_on)
-            s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and bool(reint_on)
-            s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and bool(breakout_on)
+            s.arFakeOn = bool(reint_on)
+            s.arBrkOn = bool(breakout_on)
         else:
             s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and C.strat_asian_reint_on
             s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and C.strat_asian_brk_on
