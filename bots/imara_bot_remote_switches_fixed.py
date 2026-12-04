@@ -697,8 +697,8 @@ class Engine:
         s.arTfScale = (C.arTfMin / s.tfm) if (C.arTfMin > 0 and s.tfm < C.arTfMin) else 1.0
         s.retMinE = rnd(C.arRetestMin * s.arTfScale); s.retMaxE = rnd(C.arRetestMax * s.arTfScale)
         # Remote switches are applied before strategy generation, not only at execution.
-        s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and C.strat_asian_reint_on
-        s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and C.strat_asian_brk_on
+        s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and (C.strat_asian_reint_on or isinstance(s.bot.risk.remote.get("pair_strategy_policy"), dict))
+        s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and (C.strat_asian_brk_on or isinstance(s.bot.risk.remote.get("pair_strategy_policy"), dict))
         s.arActive = (s.emaOn or s.asianExtra) and C.useAsianStrat and s.arTfOk and (s.arFakeOn or s.arBrkOn)
         s.cA = C.asianFxContract if s.wickAuto else C.accAContract
         s.cB = C.asianFxContract if s.wickAuto else C.accBContract
@@ -832,7 +832,7 @@ class Engine:
         profRR = C.tpM30R if isM30 else C.tpM5R
         minQ = C.qualityM30 if isM30 else C.qualityM5
         pbL = pbS = False; qL = qS = 0; lagL = lagS = None; depL = depS = 0.0; forte = False
-        if s.emaOn and C.useEMAStrat and C.strat_ema_on and atr > 0 and not np.isnan(emaH1):
+        if s.emaOn and C.useEMAStrat and (C.strat_ema_on or isinstance(s.bot.risk.remote.get("pair_strategy_policy"), dict)) and atr > 0 and not np.isnan(emaH1):
             tol = C.pullbackTolPips * pip
             for i in range(2, C.pbTouchLookback + 2):
                 if lagL is None and s.L[j - i] <= s.ef[j - i] + tol: lagL = i
@@ -1028,7 +1028,7 @@ class Engine:
         spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
         # Existing Wick trades are managed above even when the strategy is OFF.
         # This switch gates only the creation of a new Wick entry.
-        if C.strat_wick_on and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
+        if (C.strat_wick_on or isinstance(s.bot.risk.remote.get("pair_strategy_policy"), dict)) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
             entry = c + spread if sigDir == 1 else c
             sl = l - stopDist if sigDir == 1 else h + stopDist
             risk = abs(entry - sl)
@@ -2039,8 +2039,9 @@ class Bot:
             g.fresh = age <= C.max_signal_age_bars
             if g.fresh: s.execute(E, g)
         for (t, kind, txt) in E.events:
-            if kind == "range" and not (C.strat_asian_reint_on or C.strat_asian_brk_on): continue
-            if kind == "setup":
+            has_pair_policy = isinstance(s.risk.remote.get("pair_strategy_policy"), dict)
+            if kind == "range" and not has_pair_policy and not (C.strat_asian_reint_on or C.strat_asian_brk_on): continue
+            if kind == "setup" and not has_pair_policy:
                 # Setup text includes the exact strategy; suppress only the disabled one.
                 if "REINTEGRATION" in txt and not C.strat_asian_reint_on: continue
                 if "BREAKOUT" in txt and not C.strat_asian_brk_on: continue
