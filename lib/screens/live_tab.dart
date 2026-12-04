@@ -147,6 +147,7 @@ class _LiveTabState extends State<LiveTab> with WidgetsBindingObserver {
     if (_restBusy) return;
     _restBusy = true;
     try {
+      await _ensureValidSession();
       if (_accounts.isEmpty) _accounts = await Repo.accounts();
       final openRows = await Repo.openPositions();
       final liveRows = await Repo.livePositions();
@@ -185,8 +186,7 @@ class _LiveTabState extends State<LiveTab> with WidgetsBindingObserver {
   Future<void> _manualRefresh() async {
     try {
       await _ensureValidSession();
-      await _refreshAll(reconnect: true);
-      if (_sub == null || _realtimeError != null) await _restartRealtime();
+      await _restartRealtime();
       await _refreshAll();
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
