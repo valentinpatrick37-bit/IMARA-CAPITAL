@@ -34,6 +34,7 @@ The Phase 2 migration adds tables; it does not replace Phase 1 tables.
 
 ## 1. Supabase migration
 Run `supabase/phase2_migration.sql` in Supabase SQL Editor after the existing Phase 1 `supabase/schema.sql`.
+If Phase 2 was already installed, run the additive `supabase/phase2_2_eurjpy_allowlist_migration.sql` as well. It updates the table constraint and command trigger allowlist without loosening the execution gates.
 Do not delete, rename or replace any Phase 1 table.
 
 ## 2. Start the API locally (development only)
@@ -121,6 +122,10 @@ L'onglet **Plus > Configuration > TradeSync Execution** permet maintenant de mod
 - sous-ensemble des symboles autorisés parmi XAUUSD, EURUSD, GBPUSD, USDJPY et EURJPY ;
 - autorisation distante des nouvelles exécutions démo et kill switch.
 
-Les réglages sont sauvegardés dans `app_settings.data.execution_policy`. L'EA authentifié appelle `/v1/tradesync/execution-config` pour récupérer la politique du propriétaire et du compte MT5 exacts. En cas d'indisponibilité ou de paramètres invalides, l'EA bloque les nouvelles exécutions (fail-closed). Le verrou local `InpAllowExecution=false`, le kill switch local, le compte démo et l'approbation serveur restent obligatoires : l'application ne peut pas activer un compte live.
+La configuration par paire permet de choisir indépendamment les stratégies EMA Pullback, Asian réintégration, Asian breakout et Wick Impulse, avec un risque propre à chacune. Ces règles sont stockées dans `pair_rules` à l'intérieur de `mt5_account_policies.policy`. Le risque effectif d'une paire/stratégie ne peut jamais dépasser le `risk_per_trade_pct` global du compte. Le bot Python peut charger une paire configurée depuis l'application si elle est également autorisée et si le symbole broker est résolu sans ambiguïté ; les suffixes comme `EURJPYm` sont reconnus.
+
+EURJPY est ajouté à l'univers autorisé. Le moteur FONDA existant n'évalue toujours que GOLD, EUR et USD : les paires JPY et GBP ne sont donc pas encore filtrées par FONDA. Leur couverture macro reste une étape séparée.
+
+Les réglages de compte sont sauvegardés dans `mt5_account_policies.policy`. Le bot Python lit cette politique par compte ; l'EA authentifié appelle `/v1/tradesync/execution-config` pour récupérer les limites compatibles avec son contrat MQL5. En cas d'indisponibilité ou de paramètres invalides, les nouvelles exécutions sont bloquées (fail-closed). Le verrou local `InpAllowExecution=false`, le kill switch local, le compte démo et l'approbation serveur restent obligatoires : l'application ne peut pas activer un compte live.
 
 Les plafonds de saisie sont des limites techniques de configuration, pas une recommandation de risque. Toute modification doit être retestée sur compte démo avant utilisation. La politique SQL de la file de commandes conserve son allowlist stricte des cinq instruments approuvés, dont EURJPY.
