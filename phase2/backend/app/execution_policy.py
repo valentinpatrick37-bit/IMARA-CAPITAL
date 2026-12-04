@@ -181,12 +181,34 @@ def build_execution_config(account_id: str, account_kind: str, policy_row: dict 
             raise ValueError(f"{key} out of range")
         return value
 
+    # Strategy defaults are always capped by the account-level trade-risk ceiling.
     strategy_risks = {
-        "ema_pullback": strategy_risk("risk_ema_pullback_pct"),
-        "asian_range_breakout": strategy_risk("risk_asian_range_breakout_pct"),
-        "asian_range_reintegration": strategy_risk("risk_asian_range_reintegration_pct"),
-        "wick_impulse": strategy_risk("risk_wick_impulse_pct"),
+        "ema_pullback": min(strategy_risk("risk_ema_pullback_pct"), risk),
+        "asian_range_breakout": min(strategy_risk("risk_asian_range_breakout_pct"), risk),
+        "asian_range_reintegration": min(strategy_risk("risk_asian_range_reintegration_pct"), risk),
+        "wick_impulse": min(strategy_risk("risk_wick_impulse_pct"), risk),
     }
+    strategy_key_map = {
+        "ema": "ema_pullback",
+        "asian_brk": "asian_range_breakout",
+        "asian_reint": "asian_range_reintegration",
+        "wick": "wick_impulse",
+    }
+    # Flatten the nested per-pair settings for the small MQL5 JSON reader.
+    # This preserves the JSONB contract while allowing the EA to validate each command.
+    pair_config = {}
+    configured_strategies = normalized.get("strategies", {})
+    for strategy_key in strategy_key_map:
+        pair_config["strategy_enabled_" + strategy_key] = configured_strategies.get(strategy_key, True)
+    for symbol in sorted(ALLOWED_SYMBOLS):
+        lower_symbol = symbol.lower()
+        pair_config["symbol_strategy_" + lower_symbol] = normalized["symbol_strategies"].get(symbol, "auto")
+        pair_values = normalized["risk_by_symbol_strategy_pct"].get(symbol, {})
+        for strategy_key, risk_key in strategy_key_map.items():
+            inherited = strategy_risks[risk_key]
+            pair_value = float(pair_values.get(strategy_key, inherited))
+            pair_config[f"risk_{lower_symbol}_{strategy_key}_pct"] = min(pair_value, risk)
+
     try:
         max_trades_per_day = int(raw.get("max_trades_per_day", 5))
     except (TypeError, ValueError):
@@ -214,6 +236,7 @@ def build_execution_config(account_id: str, account_kind: str, policy_row: dict 
         "allowed_symbols_csv": ",".join(normalized["allowed_symbols"]),
         "symbol_strategies": normalized["symbol_strategies"],
         "risk_by_symbol_strategy_pct": normalized["risk_by_symbol_strategy_pct"],
+        **pair_config,
         "execution_enabled": execution_enabled,
         "kill_switch": normalized["kill_switch"],
         "fonda_enabled": fonda_enabled,
