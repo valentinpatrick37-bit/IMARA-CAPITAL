@@ -251,7 +251,13 @@ class _FondaTabState extends State<FondaTab> {
 
   Map<String, dynamic>? _latestFusion(String symbol) {
     for (final row in fusedScores) {
-      if (row['symbol'] == symbol && row['source_bot'] == 'FONDA-IMARA-UNIFIED') return row;
+      if (row['symbol'] == symbol && row['source_bot'] == 'FONDA-IMARA-UNIFIED') {
+        final created = DateTime.tryParse('${row['created_at'] ?? ''}')?.toUtc();
+        if (created == null) continue;
+        final age = DateTime.now().toUtc().difference(created);
+        if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) continue;
+        return row;
+      }
     }
     return null;
   }
@@ -259,6 +265,11 @@ class _FondaTabState extends State<FondaTab> {
   double? _fusionScore100(String symbol) {
     final value = toD(_latestFusion(symbol)?['final_score']);
     return value == null ? null : value * 100.0;
+  }
+
+  String _fusionBias(String symbol) {
+    final score = _fusionScore100(symbol);
+    return score == null ? 'INDISPONIBLE' : biasLabel(score, thr);
   }
 
   double? _scoreForGate(String symbol, double? xau, double? eur) =>
@@ -282,7 +293,7 @@ class _FondaTabState extends State<FondaTab> {
             Row(children: [
               Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
               Pill(
-                latest[symbol]!['bias'] == 'NEUTRAL' ? 'NEUTRE' : '${latest[symbol]!['bias'] ?? 'INDISPONIBLE'}',
+                _fusionBias(symbol),
                 latest[symbol]!['bias'] == 'BULL' ? Palette.green :
                     latest[symbol]!['bias'] == 'BEAR' ? Palette.red : Palette.amber,
               ),
