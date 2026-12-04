@@ -13,6 +13,12 @@ Copy the appropriate example to `imara_params.json` in each bot's local folder, 
 
 `remote_on=true` reads the corresponding account policy from `mt5_account_policies` and the global strategy toggles from `app_settings`. `sync_on=true` publishes positions and trade events to the separate live-sync tables.
 
+## Shared FONDA
+
+Both account processes must use the same `supabase_url`, `supabase_user_id`, and locally stored `supabase_service_key`. The two `rg_account_id` values remain different. FONDA reads `fonda_scores`, `fonda_auto` and `calendar_events`; it no longer calculates direction from broker-specific `USDX`, `EURUSD` or US10Y symbols. The central 40% technical component preserves the original bot H4 formula (EMA20/EMA50 + ATR14), calculated once from shared BiQuote DXY/EURUSD H4 candles and reused by both accounts.
+
+The central workflow `.github/workflows/fonda.yml` publishes every 30 minutes. Automated snapshots go to `fonda_auto` and final 60/40 records to `fonda_scores`; `fonda_reports` is reserved for manual app recaps and is never overwritten by the scheduled engine. Each manual recap includes `manual_touched`, so an explicitly selected zero counts as a neutral manual judgement while an untouched zero default contributes no macro coverage. Confirm that GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_USER_ID` and `FRED_API_KEY` are configured. If the central score is missing or older than 45 minutes, the FONDA gate blocks new entries when enabled. Existing open positions continue to be managed by the bot.
+
 The service-role key is a server secret. Never place it in Flutter, Android resources, source control, or a public release build.
 
 Run the simulation tests from the repository root with:

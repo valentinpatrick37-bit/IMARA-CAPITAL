@@ -122,10 +122,28 @@ def score_fonda(body: dict):
 @app.post("/v1/fonda/publish")
 def publish_fonda(body: dict, terminal=Depends(resolve_terminal)):
     report = build_report(body.get("pillars", {}), str(body.get("notes","")))
+    manual_touched = body.get("manual_touched")
+    if not isinstance(manual_touched, list):
+        # Legacy API clients: non-zero manual pillars are known; default zeroes are not.
+        manual_fields = {
+            "usd": {"fed", "risk"},
+            "eur": {"ecb", "risk"},
+            "gold": {"haven", "flows", "cb"},
+        }
+        manual_touched = [
+            f"{asset}.{key}"
+            for asset, fields in report["pillars"].items()
+            if isinstance(fields, dict)
+            for key, value in fields.items()
+            if key in manual_fields.get(asset, set())
+            and isinstance(value, (int, float))
+            and float(value) != 0.0
+        ]
     db().table("fonda_reports").upsert({
         "user_id":terminal["user_id"], "report_date":report["report_date"],
         "slot":body.get("slot","morning"), "slot_idx":int(body.get("slot_idx",0)),
-        "pillars":report["pillars"], "scores":report["scores"], "notes":report["notes"]
+        "pillars":report["pillars"], "scores":report["scores"], "notes":report["notes"],
+        "manual_confirmed":True, "manual_touched":manual_touched
     }, on_conflict="user_id,report_date,slot").execute()
     return report
 

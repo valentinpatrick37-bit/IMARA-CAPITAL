@@ -167,6 +167,7 @@ class Repo {
     final r = await sb
         .from('fonda_reports')
         .select()
+        .eq('manual_confirmed', true)
         .order('report_date', ascending: false)
         .order('slot_idx', ascending: false)
         .limit(limit);
@@ -180,6 +181,7 @@ class Repo {
     required Map<String, dynamic> pillars,
     required Map<String, dynamic> scores,
     required String notes,
+    required List<String> manualTouched,
   }) async {
     await sb.from('fonda_reports').upsert({
       'user_id': uid,
@@ -189,6 +191,8 @@ class Repo {
       'pillars': pillars,
       'scores': scores,
       'notes': notes,
+      'manual_confirmed': true,
+      'manual_touched': manualTouched,
     }, onConflict: 'user_id,report_date,slot');
   }
 
@@ -197,8 +201,7 @@ class Repo {
     final r = await sb
         .from('fonda_auto')
         .select()
-        .order('report_date', ascending: false)
-        .order('slot_idx', ascending: false)
+        .order('generated_at', ascending: false)
         .limit(limit);
     return List<Map<String, dynamic>>.from(r);
   }

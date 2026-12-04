@@ -25,6 +25,7 @@ class _FondaTabState extends State<FondaTab> {
   DateTime day = DateTime.now();
   String asset = 'usd';
   Map<String, Map<String, int>> vals = emptyPillars();
+  final Set<String> touchedManual = {};
   bool carried = false;
   final notes = TextEditingController();
 
@@ -81,16 +82,39 @@ class _FondaTabState extends State<FondaTab> {
         break;
       }
     }
+    Map<String, dynamic>? autoFor(String reportDate, String reportSlot) {
+      for (final row in autoReports) {
+        if (row['report_date'] == reportDate && row['slot'] == reportSlot) return row;
+      }
+      return null;
+    }
+
     if (found != null) {
       vals = decodePillars(found['pillars']);
+      touchedManual
+        ..clear()
+        ..addAll(_manualTouchedFrom(found['pillars'], found['manual_touched']));
+      final automatic = autoFor(d, slot);
+      if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '${found['notes'] ?? ''}';
       carried = false;
     } else if (reports.isNotEmpty) {
-      vals = decodePillars(reports.first['pillars']);
+      final latest = reports.first;
+      final reportDate = '${latest['report_date'] ?? ''}';
+      final reportSlot = '${latest['slot'] ?? ''}';
+      vals = decodePillars(latest['pillars']);
+      touchedManual
+        ..clear()
+        ..addAll(_manualTouchedFrom(latest['pillars'], latest['manual_touched']));
+      final automatic = autoFor(reportDate, reportSlot);
+      if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '';
       carried = true;
     } else {
       vals = emptyPillars();
+      touchedManual.clear();
+      final automatic = autoFor(d, slot);
+      if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '';
       carried = false;
     }
@@ -102,15 +126,31 @@ class _FondaTabState extends State<FondaTab> {
   Future<void> save() async {
     setState(() => saving = true);
     try {
-      final sc = allScores(vals);
       final s = slots.firstWhere((x) => x.id == slot);
+      Map<String, dynamic> centralMacroScores = {};
+      for (final snapshot in autoReports) {
+        if (snapshot['report_date'] == isoDay(day) && snapshot['slot'] == slot) {
+          centralMacroScores = _asMap(snapshot['final_scores']);
+          break;
+        }
+      }
+      final manualPillars = <String, Map<String, int>>{
+        for (final entry in vals.entries)
+          entry.key: {
+            for (final pillar in entry.value.entries)
+              if (!_isAutoPillar(entry.key, pillar.key) &&
+                  touchedManual.contains('${entry.key}.${pillar.key}'))
+                pillar.key: pillar.value,
+          },
+      };
       await Repo.saveFonda(
         day: isoDay(day),
         slot: slot,
         slotIdx: s.idx,
-        pillars: vals,
-        scores: sc,
+        pillars: manualPillars,
+        scores: centralMacroScores,
         notes: notes.text.trim(),
+        manualTouched: touchedManual.toList(),
       );
       bump();
       if (mounted) toast(context, 'Recap ${s.label} enregistré');
@@ -132,6 +172,33 @@ class _FondaTabState extends State<FondaTab> {
   Map<String, dynamic> _asMap(dynamic value) {
     if (value is Map) return Map<String, dynamic>.from(value);
     return <String, dynamic>{};
+  }
+
+  Set<String> _manualTouchedFrom(dynamic raw, dynamic touchedRaw) {
+    if (touchedRaw is List) {
+      return touchedRaw
+          .whereType<String>()
+          .where((key) {
+            final parts = key.split('.');
+            return parts.length == 2 &&
+                !_isAutoPillar(parts[0], parts[1]);
+          })
+          .toSet();
+    }
+    // Legacy fallback: before manual_touched existed, zero was the untouched default.
+    final touched = <String>{};
+    final pillars = _asMap(raw);
+    for (final assetEntry in pillars.entries) {
+      final assetKey = assetEntry.key;
+      final fields = _asMap(assetEntry.value);
+      for (final field in fields.entries) {
+        if (!_isAutoPillar(assetKey, field.key) &&
+            field.value is num && (field.value as num) != 0) {
+          touched.add('$assetKey.${field.key}');
+        }
+      }
+    }
+    return touched;
   }
 
   String _signed(dynamic value) {
@@ -233,28 +300,109 @@ class _FondaTabState extends State<FondaTab> {
     );
   }
 
+  Map<String, dynamic>? _latestFusion(String symbol) {
+    for (final row in fusedScores) {
+      if (row['symbol'] == symbol && row['source_bot'] == 'FONDA-IMARA-UNIFIED') {
+        final created = DateTime.tryParse('${row['created_at'] ?? ''}')?.toUtc();
+        if (created == null) continue;
+        final age = DateTime.now().toUtc().difference(created);
+        if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) continue;
+        return row;
+      }
+    }
+    return null;
+  }
+
+  double? _fusionScore100(String symbol) {
+    final value = toD(_latestFusion(symbol)?['final_score']);
+    return value == null ? null : value * 100.0;
+  }
+
+  String _scoreText100(dynamic value) {
+    final score = toD(value);
+    return score == null ? '—' : (score * 100.0).toStringAsFixed(1);
+  }
+
+  Map<String, dynamic>? _latestAutoSnapshot() {
+    if (autoReports.isEmpty) return null;
+    final row = autoReports.first;
+    final generated = DateTime.tryParse('${row['generated_at'] ?? ''}')?.toUtc();
+    if (generated == null) return null;
+    final age = DateTime.now().toUtc().difference(generated);
+    if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) return null;
+    return row;
+  }
+
+  double? _macroScore100(String assetKey) {
+    final row = _latestAutoSnapshot();
+    if (row == null) return null;
+    return toD(_asMap(row['final_scores'])[assetKey]);
+  }
+
+  String _fusionBias(String symbol) {
+    final score = _fusionScore100(symbol);
+    return score == null ? 'INDISPONIBLE' : biasLabel(score, thr);
+  }
+
+  String _technicalSourceLine(Map<String, dynamic> row) {
+    final technical = _asMap(_asMap(row['components'])['technical']);
+    final source = '${technical['symbol'] ?? '—'}';
+    final timestamp = '${technical['history_as_of'] ?? 'H4 indisponible'}';
+    final age = toD(technical['age_hours']);
+    return 'Source H4 : $source · clôture $timestamp · âge ${age?.toStringAsFixed(1) ?? '—'} h';
+  }
+
+  double? _scoreForGate(String symbol, double? xau, double? eur) =>
+      symbol == 'xauusd' ? xau : eur;
+
+  bool _isAutoPillar(String assetKey, String pillarKey) {
+    const automatic = {
+      'usd': {'inflation', 'labor', 'yields'},
+      'eur': {'hicp', 'growth', 'spread'},
+      'gold': {'real', 'usd'},
+    };
+    return automatic[assetKey]?.contains(pillarKey) ?? false;
+  }
+
   Widget _fusionSection() {
     final latest = <String, Map<String, dynamic>>{};
-    for (final row in fusedScores) {
-      final symbol = '${row['symbol'] ?? ''}';
-      if ((symbol == 'XAUUSD' || symbol == 'EURUSD') && !latest.containsKey(symbol)) latest[symbol] = row;
+    for (final symbol in ['XAUUSD', 'EURUSD']) {
+      final row = _latestFusion(symbol);
+      if (row != null) latest[symbol] = row;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const SectionTitle('FONDA fusionné · 60% macro / 40% technique'),
+      const SectionTitle('FONDA FINAL · 60% macro / 40% technique H4 commun'),
       if (latest.isEmpty)
-        const Panel(child: Text('Aucun score fusionné reçu. Vérifie que le bot publie ses scores et que la migration fonda_fusion_migration.sql est appliquée.', style: TextStyle(color: Palette.muted)))
+        const Panel(child: Text('FONDA final indisponible. Le moteur central doit publier les scores dans fonda_scores.', style: TextStyle(color: Palette.muted)))
       else Panel(padding: const EdgeInsets.all(14), child: Column(children: [
         for (final symbol in ['XAUUSD', 'EURUSD'])
           if (latest.containsKey(symbol)) ...[
             Row(children: [
               Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
-              Pill('${latest[symbol]!['bias'] ?? 'NEUTRAL'}', latest[symbol]!['bias'] == 'BULL' ? Palette.green : latest[symbol]!['bias'] == 'BEAR' ? Palette.red : Palette.amber),
+              Pill(
+                _fusionBias(symbol),
+                _fusionBias(symbol) == 'BULL' ? Palette.green :
+                    _fusionBias(symbol) == 'BEAR' ? Palette.red : Palette.amber,
+              ),
               const SizedBox(width: 8),
-              Text(toD(latest[symbol]!['final_score'])?.toStringAsFixed(2) ?? '—', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              Text(
+                _scoreText100(latest[symbol]!['final_score']),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+              ),
             ]),
             const SizedBox(height: 5),
-            Text('Macro ${toD(latest[symbol]!['macro_score'])?.toStringAsFixed(2) ?? '—'} · Technique ${toD(latest[symbol]!['technical_score'])?.toStringAsFixed(2) ?? '—'} · Couverture ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%', style: const TextStyle(color: Palette.muted, fontSize: 12)),
-            Text('Qualité ${latest[symbol]!['macro_quality'] ?? 'N/D'} · ${latest[symbol]!['created_at'] ?? ''}', style: const TextStyle(color: Palette.muted, fontSize: 10)),
+            Text(
+              'Macro ${_scoreText100(latest[symbol]!['macro_score'])} · Technique H4 ${_scoreText100(latest[symbol]!['technical_score'])} · Couverture macro ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
+              style: const TextStyle(color: Palette.muted, fontSize: 12),
+            ),
+            Text(
+              'Fusion ${latest[symbol]!['fusion_quality'] ?? 'N/D'} · Macro ${latest[symbol]!['macro_quality'] ?? 'N/D'} · ${latest[symbol]!['created_at'] ?? ''}',
+              style: const TextStyle(color: Palette.muted, fontSize: 10),
+            ),
+            Text(
+              _technicalSourceLine(latest[symbol]!),
+              style: const TextStyle(color: Palette.muted, fontSize: 10),
+            ),
             if (symbol == 'XAUUSD') const Divider(height: 22),
           ],
       ])),
@@ -290,23 +438,27 @@ class _FondaTabState extends State<FondaTab> {
                         ),
                       ),
                       Pill(
-                        '${row['quality'] ?? 'N/D'}',
-                        row['quality'] == 'FULL'
-                            ? Palette.green
-                            : Palette.amber,
+                        '${row['final_quality'] ?? row['quality'] ?? 'N/D'}',
+                        row['final_quality'] == 'FULL' ? Palette.green : Palette.amber,
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Moteur ${row['engine_version'] ?? 'version inconnue'}',
+                    'Moteur ${row['engine_version'] ?? 'version inconnue'} · actualisé ${row['generated_at'] ?? 'heure inconnue'}',
                     style: const TextStyle(
                       color: Palette.muted,
                       fontSize: 11,
                     ),
                   ),
                   const Divider(height: 20),
-                  _autoScores(_asMap(row['partial_scores'])),
+                  const Text('Scores macro finaux · piliers auto + jugements manuels', style: TextStyle(color: Palette.muted, fontSize: 11)),
+                  _autoScores(_asMap(row['final_scores']).isNotEmpty ? _asMap(row['final_scores']) : _asMap(row['partial_scores'])),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Couverture USD ${toD(_asMap(row['final_coverage_pct'])['usd'])?.toStringAsFixed(0) ?? '—'}% · EUR ${toD(_asMap(row['final_coverage_pct'])['eur'])?.toStringAsFixed(0) ?? '—'}% · OR ${toD(_asMap(row['final_coverage_pct'])['gold'])?.toStringAsFixed(0) ?? '—'}% · Gate ${row['gate_enabled'] == true ? 'ON' : 'OFF'} / seuil ${toD(row['gate_threshold'])?.toStringAsFixed(0) ?? '—'}',
+                    style: const TextStyle(color: Palette.muted, fontSize: 11),
+                  ),
                   const SizedBox(height: 14),
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
@@ -317,6 +469,17 @@ class _FondaTabState extends State<FondaTab> {
                     ),
                     children: [
                       _autoPillars(_asMap(row['auto_pillars'])),
+                    ],
+                  ),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Piliers FONDA fusionnés (app + moteur)',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    children: [
+                      _autoPillars(_asMap(row['final_pillars'])),
                     ],
                   ),
                   if (_asMap(row['details']).isNotEmpty)
@@ -354,7 +517,8 @@ class _FondaTabState extends State<FondaTab> {
   Widget build(BuildContext context) {
     if (loading) return const LoadingBox();
     if (error != null) return ErrorBox(message: error!, onRetry: load);
-    final sc = allScores(vals);
+    final fusedXau = _fusionScore100('XAUUSD');
+    final fusedEur = _fusionScore100('EURUSD');
     final todayStr = isoDay(day);
     final doneSlots = reports
         .where((r) => r['report_date'] == todayStr)
@@ -399,18 +563,25 @@ class _FondaTabState extends State<FondaTab> {
           Panel(
             child: Column(
               children: [
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'SCORES MACRO CENTRAUX',
+                    style: TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1),
+                  ),
+                ),
                 Row(
                   children: [
-                    _score('USD', sc['usd']!),
-                    _score('EUR', sc['eur']!),
-                    _score('GOLD', sc['gold']!),
+                    _score('USD', _macroScore100('usd')),
+                    _score('EUR', _macroScore100('eur')),
+                    _score('GOLD', _macroScore100('gold')),
                   ],
                 ),
                 const Divider(height: 24),
                 Row(
                   children: [
-                    _bias('XAUUSD', sc['xauusd']!),
-                    _bias('EURUSD', sc['eurusd']!),
+                    _bias('XAUUSD', fusedXau),
+                    _bias('EURUSD', fusedEur),
                   ],
                 ),
               ],
@@ -442,6 +613,16 @@ class _FondaTabState extends State<FondaTab> {
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
+                      if (_isAutoPillar(asset, p.key))
+                        const Padding(
+                          padding: EdgeInsets.only(right: 8),
+                          child: Pill('AUTO', Palette.gold),
+                        )
+                      else if (!touchedManual.contains('$asset.${p.key}'))
+                        const Padding(
+                          padding: EdgeInsets.only(right: 8),
+                          child: Pill('NON RENSEIGNÉ', Palette.muted),
+                        ),
                       Text(
                         '${p.weight}%',
                         style: const TextStyle(
@@ -462,7 +643,14 @@ class _FondaTabState extends State<FondaTab> {
                   const SizedBox(height: 10),
                   _steps(
                     vals[asset]![p.key] ?? 0,
-                    (v) => setState(() => vals[asset]![p.key] = v),
+                    _isAutoPillar(asset, p.key)
+                        ? null
+                        : (v) => setState(() {
+                              vals[asset]![p.key] = v;
+                              touchedManual.add('$asset.${p.key}');
+                            }),
+                    showSelected: _isAutoPillar(asset, p.key) ||
+                        touchedManual.contains('$asset.${p.key}'),
                   ),
                 ],
               ),
@@ -536,8 +724,11 @@ class _FondaTabState extends State<FondaTab> {
                         ),
                         for (final side in const ['LONG', 'SHORT']) ...[
                           Pill(
-                            '$side ${!gateOn || gateAllows(side, sc[sym]!, thr) ? 'OK' : 'REFUSÉ'}',
-                            !gateOn || gateAllows(side, sc[sym]!, thr)
+                            _scoreForGate(sym, fusedXau, fusedEur) == null && gateOn
+                                ? '$side INDISPONIBLE'
+                                : '$side ${!gateOn || gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur) ?? 0.0, thr) ? 'OK' : 'REFUSÉ'}',
+                            !gateOn || (_scoreForGate(sym, fusedXau, fusedEur) != null &&
+                                gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur)!, thr))
                                 ? Palette.green
                                 : Palette.red,
                           ),
@@ -606,13 +797,18 @@ class _FondaTabState extends State<FondaTab> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    Text(
-                      'XAU ${(toD((r['scores'] as Map?)?['xauusd']) ?? 0).toStringAsFixed(0)}  EUR ${(toD((r['scores'] as Map?)?['eurusd']) ?? 0).toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        color: Palette.muted,
-                        fontSize: 12,
-                      ),
-                    ),
+                    Builder(builder: (context) {
+                      final savedScores = _asMap(r['scores']);
+                      final xau = toD(savedScores['xauusd']);
+                      final eur = toD(savedScores['eurusd']);
+                      return Text(
+                        'Macro XAU ${xau?.toStringAsFixed(0) ?? '—'}  EURUSD ${eur?.toStringAsFixed(0) ?? '—'}',
+                        style: const TextStyle(
+                          color: Palette.muted,
+                          fontSize: 12,
+                        ),
+                      );
+                    }),
                   ],
                 ),
               ),
@@ -621,7 +817,7 @@ class _FondaTabState extends State<FondaTab> {
     );
   }
 
-  Widget _score(String label, double v) => Expanded(
+  Widget _score(String label, double? v) => Expanded(
         child: Column(
           children: [
             Text(
@@ -634,9 +830,9 @@ class _FondaTabState extends State<FondaTab> {
             ),
             const SizedBox(height: 4),
             Text(
-              v.toStringAsFixed(0),
+              v == null ? '—' : v.toStringAsFixed(0),
               style: TextStyle(
-                color: rColor(v),
+                color: v == null ? Palette.muted : rColor(v),
                 fontSize: 22,
                 fontWeight: FontWeight.w900,
               ),
@@ -645,58 +841,56 @@ class _FondaTabState extends State<FondaTab> {
         ),
       );
 
-  Widget _bias(String label, double v) => Expanded(
+  Widget _bias(String label, double? v) => Expanded(
         child: Column(
           children: [
-            Text(
-              label,
-              style: const TextStyle(
-                color: Palette.muted,
-                fontSize: 11,
-                letterSpacing: 1,
-              ),
-            ),
+            Text(label, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
             const SizedBox(height: 4),
             Text(
-              biasLabel(v, thr),
+              v == null ? 'INDISPONIBLE' : biasLabel(v, thr),
               style: TextStyle(
-                color: rColor(v.abs() >= thr ? v : 0.0),
+                color: v == null ? Palette.muted : rColor(v.abs() >= thr ? v : 0.0),
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
               ),
             ),
-            Text(
-              '${v.toStringAsFixed(0)}/100',
-              style: const TextStyle(color: Palette.muted, fontSize: 12),
-            ),
+            Text(v == null ? '—' : '${v.toStringAsFixed(0)}/100',
+                style: const TextStyle(color: Palette.muted, fontSize: 12)),
           ],
         ),
       );
 
-  Widget _steps(int value, ValueChanged<int> onChanged) {
+  Widget _steps(
+    int value,
+    ValueChanged<int>? onChanged, {
+    bool showSelected = true,
+  }) {
     return Row(
       children: [
         for (final v in const [-2, -1, 0, 1, 2])
           Expanded(
             child: GestureDetector(
-              onTap: () => onChanged(v),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: value == v
-                      ? (v > 0
-                          ? Palette.green
-                          : (v < 0 ? Palette.red : Palette.amber))
-                      : Palette.surface2,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  v > 0 ? '+$v' : '$v',
-                  style: TextStyle(
-                    color: value == v ? Colors.black : Palette.muted,
-                    fontWeight: FontWeight.w800,
+              onTap: onChanged == null ? null : () => onChanged(v),
+              child: Opacity(
+                opacity: onChanged == null ? 0.62 : 1.0,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: showSelected && value == v
+                        ? (v > 0
+                            ? Palette.green
+                            : (v < 0 ? Palette.red : Palette.amber))
+                        : Palette.surface2,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    v > 0 ? '+$v' : '$v',
+                    style: TextStyle(
+                      color: showSelected && value == v ? Colors.black : Palette.muted,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ),

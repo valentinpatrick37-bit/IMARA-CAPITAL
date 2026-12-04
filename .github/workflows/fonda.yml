@@ -1,56 +1,41 @@
-name: FONDA auto
+name: FONDA auto — moteur central unifié
 
-# Heures en UTC. Chaque créneau (07:45 / 14:00 / 20:00 Lisbonne) a deux déclenchements
-# (été UTC+1 / hiver UTC+0). Le garde-fou ci-dessous ne laisse passer que celui qui tombe
-# dans les 2 h qui suivent l'heure du créneau à Lisbonne. Le moteur est idempotent :
-# un 2e passage met à jour fonda_auto et ne touche jamais un recap déjà enregistré.
+# Une publication toutes les 30 minutes pour tous les comptes MT5.
+# Les trois créneaux Lisbonne restent utilisés pour l'historique des récaps.
 on:
   schedule:
-    - cron: '50 6 * * *'
-    - cron: '50 7 * * *'
-    - cron: '5 13 * * *'
-    - cron: '5 14 * * *'
-    - cron: '5 19 * * *'
-    - cron: '5 20 * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 concurrency:
   group: fonda
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   fonda:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout IMARA source
+        uses: actions/checkout@v4
 
-      - name: Fenêtre horaire Lisbonne
-        id: guard
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          H=$(TZ=Europe/Lisbon date +%H); M=$(TZ=Europe/Lisbon date +%M)
-          T=$((10#$H * 60 + 10#$M))
-          RUN=false
-          for S in 465 840 1200; do   # 07:45, 14:00, 20:00
-            if [ "$T" -ge "$S" ] && [ "$T" -lt $((S + 120)) ]; then RUN=true; fi
-          done
-          echo "Lisbonne: $H:$M -> run=$RUN"
-          echo "run=$RUN" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-python@v5
-        if: steps.guard.outputs.run == 'true'
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Installer les dépendances
-        if: steps.guard.outputs.run == 'true'
-        run: pip install certifi
+      - name: Installer dépendances FONDA
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install certifi requests
 
-      - name: Lancer FONDA et publier vers Supabase
-        if: steps.guard.outputs.run == 'true'
+      - name: Tests unitaires FONDA unifié
+        run: python -m unittest discover -s tests -p 'test_fonda*.py' -v
+
+      - name: Lancer FONDA et publier les scores communs vers Supabase
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
