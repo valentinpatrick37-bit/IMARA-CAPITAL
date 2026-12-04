@@ -278,7 +278,7 @@ P(G, "wk_iMgmt", "Close", "Prix utilise pour la gestion", ["Close", "High-Low"])
 
 G = "13 Fonda / News"
 P(G, "fonda_on", True, "Legacy ignoré : le moteur FONDA central se rafraîchit toujours")
-P(G, "fonda_refresh_min", 15, "Relecture du fonda toutes les N minutes")
+P(G, "fonda_refresh_min", 15, "Rythme local de relecture du FONDA central (plafonné à 15 min)")
 P(G, "fonda_gate_on", True, "Legacy ignoré : activation du gate contrôlée par FONDA app")
 P(G, "fonda_block_neutral", False, "Legacy ignoré : le neutre reste autorisé; seul le biais opposé est bloqué")
 P(G, "fonda_thr", 0.30, "Ancien seuil local — le seuil actif est lu dans FONDA app (gate_threshold / 100)")
@@ -1159,7 +1159,7 @@ class Fonda:
                     latest[symbol] = row
 
             now = time.time()
-            max_age_min = max(45.0, float(max(1, s.C.fonda_refresh_min)) * 3.0)
+            max_age_min = 45.0  # même seuil d'expiration que l'app, quel que soit le compte
             for symbol, row in latest.items():
                 timestamp = s._timestamp(row.get("created_at"))
                 age = ((now - timestamp) / 60.0) if timestamp is not None else None
@@ -1303,7 +1303,8 @@ class Fonda:
 
     def tick(s):
         C = s.C; now = time.time()
-        if now - s.upd >= max(1, C.fonda_refresh_min) * 60: s.refresh()
+        refresh_min = min(15.0, max(1.0, float(C.fonda_refresh_min)))
+        if now - s.upd >= refresh_min * 60: s.refresh()
         if now - s.ev_upd >= 900: s.load_news()
         d = datetime.now(Z(C.dispTz)); key = d.strftime("%Y%m%d %H:%M")
         if d.strftime("%H:%M") in [x.strip() for x in C.fonda_recap_times.split(",")] and key not in s.recap_done:
