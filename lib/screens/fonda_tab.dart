@@ -295,6 +295,14 @@ class _FondaTabState extends State<FondaTab> {
     return score == null ? 'INDISPONIBLE' : biasLabel(score, thr);
   }
 
+  String _technicalSourceLine(Map<String, dynamic> row) {
+    final technical = _asMap(_asMap(row['components'])['technical']);
+    final source = '${technical['symbol'] ?? '—'}';
+    final timestamp = '${technical['history_as_of'] ?? 'H4 indisponible'}';
+    final age = toD(technical['age_hours']);
+    return 'Source H4 : $source · clôture $timestamp · âge ${age?.toStringAsFixed(1) ?? '—'} h';
+  }
+
   double? _scoreForGate(String symbol, double? xau, double? eur) =>
       symbol == 'xauusd' ? xau : eur;
 
@@ -338,6 +346,10 @@ class _FondaTabState extends State<FondaTab> {
             ),
             Text(
               'Fusion ${latest[symbol]!['fusion_quality'] ?? 'N/D'} · Macro ${latest[symbol]!['macro_quality'] ?? 'N/D'} · ${latest[symbol]!['created_at'] ?? ''}',
+              style: const TextStyle(color: Palette.muted, fontSize: 10),
+            ),
+            Text(
+              _technicalSourceLine(latest[symbol]!),
               style: const TextStyle(color: Palette.muted, fontSize: 10),
             ),
             if (symbol == 'XAUUSD') const Divider(height: 22),
