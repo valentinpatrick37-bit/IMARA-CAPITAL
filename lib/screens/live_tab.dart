@@ -258,7 +258,7 @@ class _LiveTabState extends State<LiveTab> {
           child: ListView(padding: const EdgeInsets.all(16), children: [
             AccountPicker(accounts: _accounts),
             if (_error != null)
-              Panel(child: Text('Synchronisation indisponible : $_error\nVérifie que les tables live_positions / trade_events existent (SQL imara_live_sync.sql).', style: const TextStyle(color: Palette.red, fontSize: 12))),
+              Panel(child: Text('Synchronisation temps réel indisponible : $_error\nLes positions restent relues automatiquement toutes les 15 secondes ; vérifie la connexion et la session Supabase.', style: const TextStyle(color: Palette.amber, fontSize: 12))),
             Panel(child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Kpi('TRADES EN COURS', '${pos.length}'),
               Kpi('P/L FLOTTANT', '${total >= 0 ? '+' : ''}${total.toStringAsFixed(2)}', color: total >= 0 ? Palette.green : Palette.red),
