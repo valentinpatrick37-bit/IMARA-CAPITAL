@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Iterable
 
-ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"}
 RISK_PER_TRADE_PCT = 0.50
 MAX_DAILY_LOSS_PCT = 2.00
 MAX_DRAWDOWN_PCT = 4.00
@@ -36,14 +36,58 @@ def normalize_account_policy(policy: dict) -> dict:
     if not 1 <= positions <= 20: raise ValueError("max_simultaneous_positions out of range")
     if not (isfinite(open_risk) and 0 < open_risk <= 10): raise ValueError("max_open_risk_pct out of range")
     if not allowed: raise ValueError("allowed_symbols is empty or unsupported")
-    return {
+    normalized = {
         "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
         "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
         "max_open_risk_pct": open_risk, "allowed_symbols": allowed,
         "execution_enabled": policy.get("execution_enabled") is True,
         "kill_switch": policy.get("kill_switch") is not False,
-        **({"strategies": {k: policy["strategies"][k] is True for k in ("ema", "asian_reint", "asian_brk", "wick") if k in policy["strategies"]}} if isinstance(policy.get("strategies"), dict) else {}),
     }
+    if isinstance(policy.get("strategies"), dict):
+        normalized["strategies"] = {
+            k: policy["strategies"][k] is True
+            for k in ("ema", "asian_reint", "asian_brk", "wick")
+            if k in policy["strategies"]
+        }
+
+    # Validate pair-specific switches and risk overrides even though the legacy
+    # MQL5 contract only consumes the account-wide policy. The Python bot reads
+    # the complete JSON policy directly from mt5_account_policies.
+    if "pair_rules" in policy:
+        raw_pairs = policy["pair_rules"]
+        if not isinstance(raw_pairs, dict):
+            raise ValueError("pair_rules must be an object")
+        pair_rules = {}
+        strategy_keys = {"ema", "asian_reint", "asian_brk", "wick"}
+        for raw_symbol, raw_rule in raw_pairs.items():
+            symbol = str(raw_symbol).strip().upper()
+            if symbol not in ALLOWED_SYMBOLS:
+                raise ValueError(f"pair_rules contains unsupported symbol: {symbol}")
+            if not isinstance(raw_rule, dict):
+                raise ValueError(f"pair_rules[{symbol}] must be an object")
+            rule = {}
+            switches = raw_rule.get("strategies", {})
+            if switches is not None:
+                if not isinstance(switches, dict) or set(switches) - strategy_keys:
+                    raise ValueError(f"pair_rules[{symbol}].strategies is invalid")
+                rule["strategies"] = {key: value is True for key, value in switches.items()}
+            risks = raw_rule.get("strategy_risk_pct", {})
+            if risks is not None:
+                if not isinstance(risks, dict) or set(risks) - strategy_keys:
+                    raise ValueError(f"pair_rules[{symbol}].strategy_risk_pct is invalid")
+                parsed_risks = {}
+                for key, raw_value in risks.items():
+                    try:
+                        value = float(raw_value)
+                    except (TypeError, ValueError):
+                        raise ValueError(f"pair_rules[{symbol}].strategy_risk_pct.{key} must be numeric")
+                    if not isfinite(value) or not 0 < value <= 2:
+                        raise ValueError(f"pair_rules[{symbol}].strategy_risk_pct.{key} out of range")
+                    parsed_risks[key] = value
+                rule["strategy_risk_pct"] = parsed_risks
+            pair_rules[symbol] = rule
+        normalized["pair_rules"] = pair_rules
+    return normalized
 
 @dataclass(frozen=True)
 class AccountState:
