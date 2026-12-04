@@ -126,8 +126,14 @@ class _FondaTabState extends State<FondaTab> {
   Future<void> save() async {
     setState(() => saving = true);
     try {
-      final sc = allScores(vals);
       final s = slots.firstWhere((x) => x.id == slot);
+      Map<String, dynamic> centralMacroScores = {};
+      for (final snapshot in autoReports) {
+        if (snapshot['report_date'] == isoDay(day) && snapshot['slot'] == slot) {
+          centralMacroScores = _asMap(snapshot['final_scores']);
+          break;
+        }
+      }
       final manualPillars = <String, Map<String, int>>{
         for (final entry in vals.entries)
           entry.key: {
@@ -142,7 +148,7 @@ class _FondaTabState extends State<FondaTab> {
         slot: slot,
         slotIdx: s.idx,
         pillars: manualPillars,
-        scores: sc,
+        scores: centralMacroScores,
         notes: notes.text.trim(),
       );
       bump();
@@ -764,13 +770,18 @@ class _FondaTabState extends State<FondaTab> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    Text(
-                      'XAU ${(toD((r['scores'] as Map?)?['xauusd']) ?? 0).toStringAsFixed(0)}  EUR ${(toD((r['scores'] as Map?)?['eurusd']) ?? 0).toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        color: Palette.muted,
-                        fontSize: 12,
-                      ),
-                    ),
+                    Builder(builder: (context) {
+                      final savedScores = _asMap(r['scores']);
+                      final xau = toD(savedScores['xauusd']);
+                      final eur = toD(savedScores['eurusd']);
+                      return Text(
+                        'Macro XAU ${xau?.toStringAsFixed(0) ?? '—'}  EURUSD ${eur?.toStringAsFixed(0) ?? '—'}',
+                        style: const TextStyle(
+                          color: Palette.muted,
+                          fontSize: 12,
+                        ),
+                      );
+                    }),
                   ],
                 ),
               ),
