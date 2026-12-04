@@ -59,8 +59,8 @@ string JsonString(string json,string key)
 {
    string needle="\""+key+"\""; int p=StringFind(json,needle); if(p<0) return "";
    p=StringFind(json,":",p+StringLen(needle)); if(p<0) return ""; p++;
-   while(p<StringLen(json) && (StringGetCharacter(json,p)==' ' || StringGetCharacter(json,p)=='\t')) p++;
-   if(p>=StringLen(json) || StringGetCharacter(json,p)!='\"') return "";
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
    int e=StringFind(json,"\"",p+1); if(e<0) return ""; return StringSubstr(json,p+1,e-p-1);
 }
 double JsonNumber(string json,string key)
@@ -80,7 +80,7 @@ bool JsonBool(string json,string key,bool default_value=false)
    p=StringFind(json,":",p+StringLen(needle));
    if(p<0) return default_value;
    p++;
-   while(p<StringLen(json) && (StringGetCharacter(json,p)==' ' || StringGetCharacter(json,p)=='\\t')) p++;
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
    string tail=StringSubstr(json,p,5);
    if(StringSubstr(tail,0,4)=="true") return true;
    if(StringSubstr(tail,0,5)=="false") return false;
@@ -95,8 +95,8 @@ string JsonObject(string json,string key)
    p=StringFind(json,":",p+StringLen(needle));
    if(p<0) return "";
    p++;
-   while(p<StringLen(json) && (StringGetCharacter(json,p)==' ' || StringGetCharacter(json,p)=='\\t')) p++;
-   if(p>=StringLen(json) || StringGetCharacter(json,p)!='{') return "";
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
    int depth=0,end=-1;
    bool quoted=false,escaped=false;
    for(int i=p;i<StringLen(json);i++)
@@ -220,6 +220,9 @@ bool ExecuteOpenMarket(string command_id,string payload,string &reason)
    else if(strategy=="asian_range_reintegration") strategyRisk=gRiskAsianReintegrationPct;
    else if(strategy=="wick_impulse") strategyRisk=gRiskWickImpulsePct;
    else { reason="Missing or unknown strategy ID; order rejected"; return false; }
+   double pairRisk=0.0;
+   if(!ResolvePairStrategyRisk(symbol,strategy,strategyRisk,pairRisk,reason)) return false;
+   strategyRisk=pairRisk;
    double sl=JsonNumber(payload,"stop_loss"), tp=JsonNumber(payload,"take_profit");
    if(!IsAllowedSymbol(symbol)) { reason="Symbol outside IMARA allowlist"; return false; }
    if(side!="BUY" && side!="SELL") { reason="Invalid side"; return false; }
