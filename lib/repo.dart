@@ -56,6 +56,39 @@ class Repo {
     await sb.from('mt5_account_policies').upsert(rows, onConflict: 'account_id');
   }
 
+  /// Politique d'exécution enregistrée pour un seul compte MT5.
+  static Future<Map<String, dynamic>> accountPolicy(String accountId) async {
+    final row = await sb
+        .from('mt5_account_policies')
+        .select('policy,max_open_risk_pct')
+        .eq('account_id', accountId)
+        .maybeSingle();
+    final raw = row?['policy'];
+    final policy = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : <String, dynamic>{};
+    policy['max_open_risk_pct'] ??= row?['max_open_risk_pct'] ?? 2.0;
+    return policy;
+  }
+
+  /// Enregistre la politique d'un compte sans toucher aux réglages globaux historiques.
+  static Future<void> saveAccountPolicy(
+    String accountId,
+    Map<String, dynamic> policy,
+  ) async {
+    final row = <String, dynamic>{
+      'account_id': accountId,
+      'user_id': uid,
+      'policy': Map<String, dynamic>.from(policy),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+      if (policy['max_open_risk_pct'] is num)
+        'max_open_risk_pct': policy['max_open_risk_pct'],
+    };
+    await sb
+        .from('mt5_account_policies')
+        .upsert(row, onConflict: 'account_id');
+  }
+
   // ---------- Trades réels ----------
   static Future<Rows> trades() async {
     final r = await sb.from('trades').select().order('close_time', ascending: false).limit(2000);

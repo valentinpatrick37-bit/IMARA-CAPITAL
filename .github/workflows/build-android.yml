@@ -6,6 +6,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -34,6 +37,22 @@ jobs:
           channel: stable
           cache: true
 
+      # Teste les deux suites Python sans démarrer MT5.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Test du RiskGuard MT5
+        run: |
+          python -m pip install -r bots/requirements-ci.txt
+          python -m py_compile bots/imara_bot_remote_switches_fixed.py bots/test_riskguard.py
+          IMARA_BOT_FILE="$PWD/bots/imara_bot_remote_switches_fixed.py" python bots/test_riskguard.py
+
+      - name: Test politique backend
+        run: |
+          python -m pip install -r phase2/backend/requirements.txt
+          PYTHONPATH=phase2/backend pytest -q phase2/backend/tests/test_account_policy.py
       # 4. Verify Flutter project
       - name: Check Flutter project
         run: |
@@ -110,10 +129,35 @@ jobs:
             's#android:label="[^"]*"#android:label="IMARA Capital"#' \
             "$M"
 
+      - name: Configure Android notification permissions and desugaring
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          gradle = Path('android/app/build.gradle.kts')
+          text = gradle.read_text()
+          text = text.replace('targetCompatibility = JavaVersion.VERSION_17', 'targetCompatibility = JavaVersion.VERSION_17\n            isCoreLibraryDesugaringEnabled = true')
+          if 'coreLibraryDesugaring(' not in text:
+              text += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
+          gradle.write_text(text)
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          m = manifest.read_text()
+          for permission in ['android.permission.POST_NOTIFICATIONS', 'android.permission.VIBRATE']:
+              if permission not in m:
+                  m = m.replace('<application', '<uses-permission android:name="' + permission + '"/>\n    <application', 1)
+          m = re.sub(r'android:label="[^"]*"', 'android:label="IMARA Capital"', m, count=1)
+          manifest.write_text(m)
+          PY
       # 10. Install Flutter dependencies
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      - name: Flutter analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Flutter tests
+        run: flutter test
       # 11. Build release APK
       - name: Build Release APK
         run: |

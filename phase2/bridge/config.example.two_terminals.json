@@ -1,0 +1,26 @@
+{
+  "api": {
+    "base_url": "http://127.0.0.1:8000",
+    "terminal_token": "<TON_TOKEN_TERMINAL>",
+    "timeout_seconds": 20
+  },
+  "sync_interval_seconds": 30,
+  "history_days": 90,
+  "log_level": "INFO",
+  "terminals": [
+    {
+      "label": "BlackBull DEMO",
+      "imara_account_id": "629d9687-8269-4e0a-90af-f356c89e4ebd",
+      "server": "BlackBullMarkets-Demo",
+      "terminal_path": "<CHEMIN_LOCAL_VERS_TERMINAL64_BLACKBULL>",
+      "login": 929343
+    },
+    {
+      "label": "The5ers 25K",
+      "imara_account_id": "b20681ca-54de-4614-81b7-d1d151211fb3",
+      "server": "FivePercentOnline-Real",
+      "terminal_path": "<CHEMIN_LOCAL_VERS_TERMINAL64_THE5ERS>",
+      "login": 26917887
+    }
+  ]
+}
