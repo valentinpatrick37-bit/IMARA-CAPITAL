@@ -21,6 +21,7 @@ double gRiskEmaPullbackPct=0.50, gRiskAsianBreakoutPct=0.50;
 double gRiskAsianReintegrationPct=0.50, gRiskWickImpulsePct=0.50;
 int gMaxPositions=5, gMaxTradesPerDay=5;
 string gAllowedSymbols="";
+string gPairStrategyPolicyJson="";
 bool gRemoteExecutionEnabled=false, gRemoteKillSwitch=true, gFondaEnabled=true, gConfigLoaded=false;
 
 string Trim(string s) { StringTrimLeft(s); StringTrimRight(s); return s; }
@@ -31,10 +32,23 @@ string UrlEncode(string s)
    StringReplace(s,"/","%2F"); StringReplace(s,"&","%26");
    return s;
 }
+string FindAllowedBase(string symbol)
+{
+   if(!gConfigLoaded) return "";
+   string bases[5]={"XAUUSD","EURUSD","GBPUSD","USDJPY","EURJPY"};
+   string csv=","+gAllowedSymbols+",";
+   for(int i=0;i<5;i++)
+   {
+      string base=bases[i];
+      if(StringFind(csv,","+base+",")>=0 &&
+         StringSubstr(symbol,0,StringLen(base))==base)
+         return base;
+   }
+   return "";
+}
 bool IsAllowedSymbol(string symbol)
 {
-   string csv=","+gAllowedSymbols+",";
-   return (gConfigLoaded && StringFind(csv, ","+symbol+",") >= 0);
+   return FindAllowedBase(symbol)!="";
 }
 string JsonEscape(string s)
 {
@@ -45,8 +59,8 @@ string JsonString(string json,string key)
 {
    string needle="\""+key+"\""; int p=StringFind(json,needle); if(p<0) return "";
    p=StringFind(json,":",p+StringLen(needle)); if(p<0) return ""; p++;
-   while(p<StringLen(json) && (StringGetCharacter(json,p)==' ' || StringGetCharacter(json,p)=='\t')) p++;
-   if(p>=StringLen(json) || StringGetCharacter(json,p)!='\"') return "";
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
+   if(p>=StringLen(json) || StringGetCharacter(json,p)!=34) return "";
    int e=StringFind(json,"\"",p+1); if(e<0) return ""; return StringSubstr(json,p+1,e-p-1);
 }
 double JsonNumber(string json,string key)
@@ -56,6 +70,92 @@ double JsonNumber(string json,string key)
    while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
    int e=p; while(e<StringLen(json)) { ushort c=StringGetCharacter(json,e); if((c>='0'&&c<='9')||c=='-'||c=='.') e++; else break; }
    if(e==p) return 0; return StringToDouble(StringSubstr(json,p,e-p));
+}
+
+bool JsonBool(string json,string key,bool default_value=false)
+{
+   string needle="\""+key+"\"";
+   int p=StringFind(json,needle);
+   if(p<0) return default_value;
+   p=StringFind(json,":",p+StringLen(needle));
+   if(p<0) return default_value;
+   p++;
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
+   string tail=StringSubstr(json,p,5);
+   if(StringSubstr(tail,0,4)=="true") return true;
+   if(StringSubstr(tail,0,5)=="false") return false;
+   return default_value;
+}
+
+string JsonObject(string json,string key)
+{
+   string needle="\""+key+"\"";
+   int p=StringFind(json,needle);
+   if(p<0) return "";
+   p=StringFind(json,":",p+StringLen(needle));
+   if(p<0) return "";
+   p++;
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
+   if(p>=StringLen(json) || StringGetCharacter(json,p)!='{') return "";
+   int depth=0,end=-1;
+   bool quoted=false,escaped=false;
+   for(int i=p;i<StringLen(json);i++)
+   {
+      ushort c=StringGetCharacter(json,i);
+      if(quoted)
+      {
+         if(escaped) escaped=false;
+         else if(c=='\\\\') escaped=true;
+         else if(c=='\"') quoted=false;
+      }
+      else
+      {
+         if(c=='\"') quoted=true;
+         else if(c=='{') depth++;
+         else if(c=='}')
+         {
+            depth--;
+            if(depth==0) { end=i; break; }
+         }
+      }
+   }
+   if(end<0) return "";
+   return StringSubstr(json,p,end-p+1);
+}
+
+bool ResolvePairStrategyRisk(string symbol,string strategy,double legacy_risk,
+                             double &effective_risk,string &reason)
+{
+   effective_risk=legacy_risk;
+   reason="";
+   string base=FindAllowedBase(symbol);
+   if(base=="") { reason="Instrument not allowed by IMARA account policy"; return false; }
+
+   // Old accounts without a pair matrix retain their legacy strategy risk
+   // until the user saves the new matrix in the app.
+   if(gPairStrategyPolicyJson=="") return true;
+   string pair=JsonObject(gPairStrategyPolicyJson,base);
+   if(pair=="") { reason="No pair policy configured for "+base; return false; }
+   string policy_strategy=strategy;
+   if(strategy=="ema_pullback") policy_strategy="ema";
+   else if(strategy=="asian_range_reintegration") policy_strategy="asian_reint";
+   else if(strategy=="asian_range_breakout") policy_strategy="asian_brk";
+   else if(strategy=="wick_impulse") policy_strategy="wick";
+   string rule=JsonObject(pair,policy_strategy);
+   if(rule=="") { reason="No strategy rule configured for "+base+"/"+strategy; return false; }
+   if(!JsonBool(rule,"enabled",false))
+   {
+      reason="Strategy disabled for "+base+"/"+strategy;
+      return false;
+   }
+   double pair_risk=JsonNumber(rule,"risk_pct");
+   if(pair_risk<=0 || pair_risk>2)
+   {
+      reason="Invalid pair strategy risk for "+base+"/"+strategy;
+      return false;
+   }
+   effective_risk=MathMin(legacy_risk,pair_risk);
+   return true;
 }
 bool HttpRequest(string method,string path,string body,string &response,int &http_code)
 {
@@ -120,6 +220,10 @@ bool ExecuteOpenMarket(string command_id,string payload,string &reason)
    else if(strategy=="asian_range_reintegration") strategyRisk=gRiskAsianReintegrationPct;
    else if(strategy=="wick_impulse") strategyRisk=gRiskWickImpulsePct;
    else { reason="Missing or unknown strategy ID; order rejected"; return false; }
+   double pairRisk=0.0;
+   if(!ResolvePairStrategyRisk(symbol,strategy,strategyRisk,pairRisk,reason)) return false;
+   // The global per-trade ceiling always remains the final hard cap.
+   strategyRisk=MathMin(pairRisk,gRiskPerTradePct);
    double sl=JsonNumber(payload,"stop_loss"), tp=JsonNumber(payload,"take_profit");
    if(!IsAllowedSymbol(symbol)) { reason="Symbol outside IMARA allowlist"; return false; }
    if(side!="BUY" && side!="SELL") { reason="Invalid side"; return false; }
@@ -179,6 +283,7 @@ bool RefreshExecutionConfig()
    gRiskPerTradePct=risk; gRiskEmaPullbackPct=risk_ema; gRiskAsianBreakoutPct=risk_breakout;
    gRiskAsianReintegrationPct=risk_reintegration; gRiskWickImpulsePct=risk_wick;
    gMaxDailyLossPct=daily; gMaxDrawdownPct=dd; gMaxPositions=positions; gMaxTradesPerDay=trades_day; gAllowedSymbols=symbols;
+   gPairStrategyPolicyJson=JsonObject(response,"pair_strategy_policy");
    gFondaEnabled=(StringFind(response,"\\"fonda_enabled\\":false")<0);
    gRemoteExecutionEnabled=(StringFind(response,"\"execution_enabled\":true")>=0);
    gRemoteKillSwitch=(StringFind(response,"\"kill_switch\":true")>=0);

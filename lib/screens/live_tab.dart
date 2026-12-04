@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -12,66 +13,197 @@ class LiveTab extends StatefulWidget {
   State<LiveTab> createState() => _LiveTabState();
 }
 
+
 class _LiveTabState extends State<LiveTab> {
   StreamSubscription<List<Map<String, dynamic>>>? _sub;
+  StreamSubscription? _authSub;
   Timer? _timer;
   Rows _positions = [];
   Rows _events = [];
   Rows _accounts = [];
   bool _loading = true;
+  bool _realtimeConnected = false;
+  bool _connectBusy = false;
   String? _error;
+  DateTime _lastRealtimeAttempt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
     super.initState();
     _init();
-    refreshTick.addListener(_loadEvents);
+    refreshTick.addListener(_refreshLiveData);
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) { setState(() {}); _loadEvents(); }
+      if (!mounted) return;
+      setState(() {});
+      _refreshLiveData();
+      _ensureRealtimeAuth();
+      if (!_realtimeConnected &&
+          DateTime.now().difference(_lastRealtimeAttempt).inSeconds >= 30) {
+        _connectRealtime();
+      }
     });
+    _authSub = Repo.sb.auth.onAuthStateChange.listen(
+      (state) async {
+        final session = state.session;
+        if (session != null) {
+          try {
+            await Repo.sb.realtime.setAuth(session.accessToken);
+          } catch (e) {
+            if (mounted) setState(() {
+              _realtimeConnected = false;
+              _error = 'Renouvellement Realtime en cours : $e';
+            });
+          }
+          if (state.event == AuthChangeEvent.tokenRefreshed ||
+              state.event == AuthChangeEvent.signedIn) {
+            _connectRealtime();
+          }
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (mounted) setState(() {
+          _realtimeConnected = false;
+          _error = 'Événement d’authentification : $error';
+        });
+      },
+    );
   }
 
   @override
   void dispose() {
-    refreshTick.removeListener(_loadEvents);
+    refreshTick.removeListener(_refreshLiveData);
     _timer?.cancel();
     _sub?.cancel();
+    _authSub?.cancel();
     super.dispose();
   }
 
   Future<void> _init() async {
     try {
       _accounts = await Repo.accounts();
+      await _ensureRealtimeAuth();
+      await Future.wait([_loadPositions(), _loadEvents()]);
+      await _connectRealtime();
+    } catch (e) {
+      if (mounted) setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+    if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  Future<void> _ensureRealtimeAuth() async {
+    try {
+      var session = Repo.sb.auth.currentSession;
+      if (session == null) return;
+      if (session.isExpired) {
+        final refreshed = await Repo.sb.auth.refreshSession();
+        session = refreshed.session ?? Repo.sb.auth.currentSession;
+      }
+      if (session != null) {
+        await Repo.sb.realtime.setAuth(session.accessToken);
+      }
+    } catch (e) {
+      if (mounted) setState(() {
+        _realtimeConnected = false;
+        _error = 'Session Supabase à renouveler : $e';
+      });
+    }
+  }
+
+  Future<void> _connectRealtime() async {
+    if (_connectBusy || !mounted) return;
+    _connectBusy = true;
+    _lastRealtimeAttempt = DateTime.now();
+    try {
+      await _ensureRealtimeAuth();
+      await _sub?.cancel();
+      if (!mounted) return;
+
       _sub = Repo.sb
           .from('live_positions')
           .stream(primaryKey: ['account_id', 'ticket'])
           .eq('user_id', Repo.uid)
           .listen(
         (rows) {
-          if (mounted) setState(() { _positions = List<Map<String, dynamic>>.from(rows); _loading = false; _error = null; });
+          if (!mounted) return;
+          setState(() {
+            _positions = List<Map<String, dynamic>>.from(rows);
+            _loading = false;
+            _realtimeConnected = true;
+            _error = null;
+          });
         },
-        onError: (e) {
-          if (mounted) setState(() { _error = '$e'; _loading = false; });
+        onError: (Object error, StackTrace stackTrace) {
+          if (!mounted) return;
+          setState(() {
+            _realtimeConnected = false;
+            _error = 'Realtime indisponible (actualisation de secours active) : $error';
+          });
+        },
+        onDone: () {
+          if (mounted) setState(() => _realtimeConnected = false);
         },
       );
-      await _loadEvents();
     } catch (e) {
-      if (mounted) setState(() { _error = '$e'; _loading = false; });
+      if (mounted) setState(() {
+        _realtimeConnected = false;
+        _error = 'Connexion Realtime impossible (actualisation de secours active) : $e';
+      });
+    } finally {
+      _connectBusy = false;
+      if (mounted && _loading) setState(() => _loading = false);
     }
-    if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  Future<void> _refreshLiveData() async {
+    await Future.wait([_loadPositions(), _loadEvents()]);
+  }
+
+  Future<void> _loadPositions() async {
+    try {
+      final rows = await Repo.sb
+          .from('live_positions')
+          .select()
+          .eq('user_id', Repo.uid)
+          .order('updated_at', ascending: false);
+      if (mounted) setState(() {
+        _positions = List<Map<String, dynamic>>.from(rows);
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted && !_realtimeConnected) setState(() {
+        _error = 'Lecture des positions indisponible : $e';
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _loadEvents() async {
     try {
-      final r = await Repo.sb.from('trade_events').select().order('created_at', ascending: false).limit(30);
-      if (mounted) setState(() => _events = List<Map<String, dynamic>>.from(r));
+      final rows = await Repo.sb
+          .from('trade_events')
+          .select()
+          .eq('user_id', Repo.uid)
+          .order('created_at', ascending: false)
+          .limit(30);
+      if (mounted) setState(() => _events = List<Map<String, dynamic>>.from(rows));
     } catch (_) {}
   }
 
-  double? _d(dynamic v) => v == null ? null : (v is num ? v.toDouble() : double.tryParse('$v'));
-  String _f(dynamic v, {int dec = 2}) { final d = _d(v); return d == null ? '-' : d.toStringAsFixed(dec); }
+  double? _d(dynamic value) =>
+      value == null ? null : (value is num ? value.toDouble() : double.tryParse('$value'));
+
+  String _f(dynamic value, {int dec = 2}) {
+    final number = _d(value);
+    return number == null ? '-' : number.toStringAsFixed(dec);
+  }
+
   String _accName(dynamic id) {
-    for (final a in _accounts) { if (a['id'] == id) return '${a['name'] ?? ''}'; }
+    for (final account in _accounts) {
+      if (account['id'] == id) return '${account['name'] ?? ''}';
+    }
     return '';
   }
 
@@ -141,7 +273,7 @@ class _LiveTabState extends State<LiveTab> {
           child: ListView(padding: const EdgeInsets.all(16), children: [
             AccountPicker(accounts: _accounts),
             if (_error != null)
-              Panel(child: Text('Synchronisation indisponible : $_error\nVérifie que les tables live_positions / trade_events existent (SQL imara_live_sync.sql).', style: const TextStyle(color: Palette.red, fontSize: 12))),
+              Panel(child: Text('Synchronisation temps réel indisponible : $_error\nLes positions restent relues automatiquement toutes les 15 secondes ; vérifie la connexion et la session Supabase.', style: const TextStyle(color: Palette.amber, fontSize: 12))),
             Panel(child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Kpi('TRADES EN COURS', '${pos.length}'),
               Kpi('P/L FLOTTANT', '${total >= 0 ? '+' : ''}${total.toStringAsFixed(2)}', color: total >= 0 ? Palette.green : Palette.red),

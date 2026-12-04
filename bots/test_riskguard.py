@@ -208,4 +208,64 @@ check("filtrage par account_id et user_id", FGR.calls[1][1]["params"].get("accou
 check("risque par compte applique depuis mt5_account_policies", b.risk.remote.get("risk_per_trade_pct") == 0.25 and b.risk.remote.get("kill_switch") is True, b.risk.remote)
 check("strategie par compte prioritaire", b.C.strat_wick_on is False)
 
+
+print("12) politiques stratégie + risque par paire, y compris EURJPY")
+reset_env()
+b, clk, msgs = new_bot(rg_account_id="acc-pairs", remote_on=True)
+r = b.risk
+r.tick()
+pair_policy = {
+    "XAUUSD": {
+        "ema": {"enabled": True, "risk_pct": 0.25},
+        "asian_reint": {"enabled": False, "risk_pct": 0.20},
+        "asian_brk": {"enabled": True, "risk_pct": 0.30},
+        "wick": {"enabled": False, "risk_pct": 0.15},
+    },
+    "EURUSD": {
+        "ema": {"enabled": False, "risk_pct": 0.20},
+        "asian_reint": {"enabled": True, "risk_pct": 0.25},
+        "asian_brk": {"enabled": False, "risk_pct": 0.25},
+        "wick": {"enabled": False, "risk_pct": 0.20},
+    },
+    "GBPUSD": {
+        "ema": {"enabled": False, "risk_pct": 0.25},
+        "asian_reint": {"enabled": False, "risk_pct": 0.25},
+        "asian_brk": {"enabled": False, "risk_pct": 0.25},
+        "wick": {"enabled": True, "risk_pct": 0.20},
+    },
+    "USDJPY": {
+        "ema": {"enabled": False, "risk_pct": 0.25},
+        "asian_reint": {"enabled": False, "risk_pct": 0.25},
+        "asian_brk": {"enabled": False, "risk_pct": 0.25},
+        "wick": {"enabled": False, "risk_pct": 0.25},
+    },
+    "EURJPY": {
+        "ema": {"enabled": True, "risk_pct": 0.20},
+        "asian_reint": {"enabled": False, "risk_pct": 0.20},
+        "asian_brk": {"enabled": False, "risk_pct": 0.20},
+        "wick": {"enabled": True, "risk_pct": 0.15},
+    },
+}
+r.apply_remote({"execution_policy_by_account": {"acc-pairs": {
+    "risk_per_trade_pct": 0.50,
+    "allowed_symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"],
+    "pair_strategy_policy": pair_policy,
+    "execution_enabled": True,
+    "kill_switch": False,
+}}})
+check("EURJPY présent dans l'univers RiskGuard", "EURJPY" in bot.RG_UNIVERSE)
+check("XAUUSD EMA autorisée", r.pair_rule("XAUUSD", 1)[0] is True)
+check("XAUUSD Asian reintegration bloquée", r.pair_rule("XAUUSD", 2)[0] is False)
+check("EURJPY EMA autorisée", r.pair_rule("EURJPY", 1)[0] is True)
+check("EURJPY suffixe broker résolu vers EURJPY", r.pair_rule("EURJPYm", 1)[0] is True)
+check("EURJPY EMA applique son risque 0.20%", r.check("EURJPY", 1, 160.0, 159.9, 0.5, strat=1)[0] <= 0.20)
+lots, why = r.check("XAUUSD", 1, E, SL, 0.50, strat=1)
+check("XAUUSD EMA plafonnée à 0.25 lot", why is None and abs(lots - 0.25) < 1e-9, (lots, why))
+lots, why = r.check("XAUUSD", 1, E, SL, 0.50, strat=2)
+check("XAUUSD réintégration désactivée refusée", why and "strategie_desactivee" in why, (lots, why))
+lots, why = r.check("EURUSD", 1, 1.10, 1.09, 0.1, strat=1)
+check("EMA désactivée sur EURUSD refusée", why and "strategie_desactivee" in why, (lots, why))
+lots, why = r.check("USDCHF", 1, 0.9, 0.89, 0.1, strat=1)
+check("paire non autorisée refusée", why and "instrument_non_autorise" in why, (lots, why))
+
 print("\n%d OK, %d ECHEC(S)" % (ok, fail)); sys.exit(1 if fail else 0)
