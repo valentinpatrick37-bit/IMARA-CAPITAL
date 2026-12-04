@@ -2829,6 +2829,15 @@ def describe_v13(report: dict[str, Any]) -> None:
         print(f"{asset.upper():5s} : {line}")
     ps = v13["partial_scores"]
     print(f"Scores partiels (auto seulement) : USD {ps['usd']:+.0f} | EUR {ps['eur']:+.0f} | GOLD {ps['gold']:+.0f} | EURUSD {ps['eurusd']:+.0f}")
+    technical = v13.get("fonda_technical") or {}
+    technical_scores = technical.get("scores") or {}
+    technical_details = technical.get("details") or {}
+    print("FONDA technique H4 commun : qualité %s" % technical.get("quality", "NONE"))
+    for symbol in ("xauusd", "eurusd", "usd"):
+        detail = technical_details.get(symbol) or {}
+        print("  %s : score %s | symbole %s | clôture H4 %s | âge %s h" % (
+            symbol.upper(), technical_scores.get(symbol), detail.get("symbol"),
+            detail.get("history_as_of"), detail.get("age_hours")))
     src_status = v13["sources"]
     print("Sources :", ", ".join(f"{k}={'OK' if v is True else ('ABSENT' if v is False else v)}" for k, v in src_status.items()))
     q = v13.get("eurusd_quote") or {}
