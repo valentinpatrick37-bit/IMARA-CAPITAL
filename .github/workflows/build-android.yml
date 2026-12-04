@@ -49,12 +49,12 @@ jobs:
           python -m pip install certifi
           python -m py_compile bots/imara_bot_remote_switches_fixed.py bots/test_riskguard.py fonda_engine_v1_3_0.py
           IMARA_BOT_FILE="$PWD/bots/imara_bot_remote_switches_fixed.py" python bots/test_riskguard.py
-          python -m unittest discover -s tests -p "test_fonda_unified.py" -v
+          python -m unittest discover -s tests -p "test_fonda*.py" -v
 
       - name: Test politique backend
         run: |
           python -m pip install -r phase2/backend/requirements.txt
-          PYTHONPATH=phase2/backend pytest -q phase2/backend/tests/test_account_policy.py
+          PYTHONPATH=phase2/backend pytest -q phase2/backend/tests/test_account_policy.py phase2/backend/tests/test_fonda.py
       # 4. Verify Flutter project
       - name: Check Flutter project
         run: |
