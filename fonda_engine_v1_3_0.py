@@ -2432,30 +2432,35 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
     auto = v13.get("auto_pillars") if isinstance(v13.get("auto_pillars"), dict) else {}
     pillars: dict[str, dict[str, int]] = {}
     coverage: dict[str, float] = {}
+    score_numerators: dict[str, float] = {}
     known_weights: dict[str, int] = {}
 
     for asset, weights in V13_PILLAR_WEIGHTS.items():
         manual_asset = manual.get(asset) if isinstance(manual.get(asset), dict) else {}
         auto_asset = auto.get(asset) if isinstance(auto.get(asset), dict) else {}
         pillars[asset] = {}
+        numerator = 0.0
         covered_weight = 0
 
         for pillar, weight in weights.items():
             manual_value = manual_asset.get(pillar) if manual_confirmed else None
             auto_value = auto_asset.get(pillar) if pillar in V13_AUTO_PILLARS[asset] else None
 
-            # La donnée automatique a priorité; en son absence un jugement app confirmé peut couvrir le pilier.
+            # La donnée automatique a priorité; en son absence un jugement app confirmé couvre le pilier.
             if isinstance(auto_value, (int, float)):
                 value = int(round(auto_value))
                 covered_weight += weight
+                numerator += weight * value / 2.0
             elif isinstance(manual_value, (int, float)):
                 value = int(round(manual_value))
                 covered_weight += weight
+                numerator += weight * value / 2.0
             else:
                 value = 0  # valeur de stockage uniquement; elle n'entre pas dans le score faute de couverture.
 
             pillars[asset][pillar] = max(-2, min(2, value))
 
+        score_numerators[asset] = numerator
         known_weights[asset] = covered_weight
         coverage[asset] = round(100.0 * covered_weight / sum(weights.values()), 1)
 
@@ -2463,19 +2468,7 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
         covered = known_weights[asset]
         if covered <= 0:
             return None
-        weighted = sum(
-            weight * pillars[asset][pillar] / 2.0
-            for pillar, weight in V13_PILLAR_WEIGHTS[asset].items()
-            if (
-                isinstance((auto.get(asset) or {}).get(pillar), (int, float))
-                if pillar in V13_AUTO_PILLARS[asset]
-                else False
-            ) or (
-                manual_confirmed and isinstance((manual.get(asset) or {}).get(pillar), (int, float))
-                and not isinstance((auto.get(asset) or {}).get(pillar), (int, float))
-            )
-        )
-        return round(weighted * 100.0 / covered, 2)
+        return round(score_numerators[asset] * 100.0 / covered, 2)
 
     raw_scores = {asset: weighted_score(asset) for asset in V13_PILLAR_WEIGHTS}
     valid = {asset: coverage[asset] >= AUTO_COVERAGE_MIN_PCT for asset in V13_PILLAR_WEIGHTS}
@@ -2578,12 +2571,14 @@ def _autosave_recap(
 ) -> str:
     """Publie le récap courant en gardant la dernière saisie manuelle confirmée."""
     manual_date = context.get("manual_report_date") or "aucune"
-    note = (
+    auto_note = (
         f"Auto {engine_version} ({final_macro.get('quality')}) : "
         f"piliers auto + jugements manuels confirmés repris du {manual_date}"
         if context.get("manual_confirmed")
         else f"Auto {engine_version} ({final_macro.get('quality')}) : aucun jugement manuel confirmé"
     )
+    manual_note = str(context.get("manual_notes") or "").strip()
+    note = auto_note + (("\\nNote manuelle : " + manual_note) if manual_note else "")
     row = {
         "user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
         "pillars": final_macro["pillars"], "scores": final_macro["scores"], "notes": note,
