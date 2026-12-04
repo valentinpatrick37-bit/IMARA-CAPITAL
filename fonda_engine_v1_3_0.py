@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-VERSION = "FONDA-IMARA-1.3.0"
+VERSION = "FONDA-IMARA-1.3.1"
 ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "fonda-engine-config.json"
 HOST_CONFIG_PATH = ROOT / "fonda-host.json"
@@ -49,7 +49,7 @@ NEWS_FEEDS = [
     ("Federal Reserve · Communiqués", "https://www.federalreserve.gov/feeds/press_all.xml"),
     ("Federal Reserve · Discours", "https://www.federalreserve.gov/feeds/speeches.xml"),
 ]
-USER_AGENT = "FONDA-IMARA/1.2.5 (personal macro analytics; contact configured locally)"
+USER_AGENT = "FONDA-IMARA/1.3.1 (personal macro analytics; contact configured locally)"
 TIMEOUT_SECONDS = 25
 _LAST_SRC: dict[str, Any] = {}  # v1.3 : dernières sources collectées par compute_report
 
@@ -66,6 +66,10 @@ DEFAULT_CONFIG = {
     "market_quote_max_age_hours": 72,
     "calendar_provider": "BiQuote public economic calendar",
     "market_news_provider": "BiQuote aggregated market news",
+    "gb_calendar_countries": "GB",
+    "jp_calendar_countries": "JP",
+    "gbpusd_symbols": ["GBPUSD"],
+    "usdjpy_symbols": ["USDJPY"],
 }
 
 class SourceError(RuntimeError):
@@ -2095,13 +2099,16 @@ V13_PILLAR_WEIGHTS = {
     "usd": {"fed": 30, "inflation": 20, "labor": 20, "yields": 20, "risk": 10},
     "eur": {"ecb": 30, "hicp": 20, "growth": 20, "spread": 20, "risk": 10},
     "gold": {"real": 35, "usd": 25, "haven": 20, "flows": 10, "cb": 10},
+    "gbp": {"policy": 25, "inflation": 20, "labor": 15, "growth": 15, "spread": 15, "risk": 10},
+    "jpy": {"policy": 25, "inflation": 20, "labor": 15, "growth": 15, "spread": 15, "risk": 10},
 }
-# Piliers que le moteur peut alimenter à partir de données vérifiables.
-# Les autres (Fed, BCE, risque, refuge, flux, banques centrales) restent des jugements manuels.
+# Auto only when a release has an actual value and a verified consensus value.
 V13_AUTO_PILLARS = {
     "usd": ("inflation", "labor", "yields"),
     "eur": ("hicp", "growth", "spread"),
     "gold": ("real", "usd"),
+    "gbp": ("inflation", "labor", "growth"),
+    "jpy": ("inflation", "labor", "growth"),
 }
 
 
@@ -2220,7 +2227,7 @@ def fetch_ecb_yields() -> tuple[list[dict[str, Any]], bool, str | None]:
 
 
 def fetch_eu_calendar(now: datetime, countries: str) -> tuple[list[dict[str, Any]], bool, str | None]:
-    """Calendrier zone euro avec réel / consensus / précédent (même fournisseur que le calendrier US)."""
+    """Calendrier pays (zone euro, Royaume-Uni ou Japon) avec réel / consensus / précédent."""
     start = (now - timedelta(days=10)).date().isoformat() + "T00:00:00Z"
     end = (now + timedelta(days=14)).date().isoformat() + "T23:59:59Z"
     url = "https://biquote.io/api/calendar?" + urllib.parse.urlencode({"from": start, "to": end, "countries": countries, "importance": "medium", "limit": 200})
@@ -2244,7 +2251,7 @@ def fetch_eu_calendar(now: datetime, countries: str) -> tuple[list[dict[str, Any
             has = a_num is not None and f_num is not None
             importance = str(item.get("importance") or "unknown").lower()
             rows.append({
-                "name": name, "time": dt.isoformat(), "country": "EU", "source_country": code[:4],
+                "name": name, "time": dt.isoformat(), "country": code if code in {"GB", "JP"} else "EU", "source_country": code[:4],
                 "importance": importance, "high_impact": bool(_calendar_high_impact(name, item.get("importance"))),
                 "actual": str(actual)[:80] if actual is not None else None,
                 "forecast": str(forecast)[:80] if forecast is not None else None,
@@ -2253,9 +2260,9 @@ def fetch_eu_calendar(now: datetime, countries: str) -> tuple[list[dict[str, Any
                 "surprise_available": bool(has),
                 "source": "BiQuote calendar aggregator (verify against official release)",
             })
-        return rows, True, None
+        return rows, bool(rows), None if rows else "aucune publication dans la fenêtre"
     except (SourceError, KeyError, TypeError, ValueError) as exc:
-        return [], False, "Calendrier zone euro (BiQuote) : " + str(exc)[:180]
+        return [], False, "Calendrier pays (BiQuote) : " + str(exc)[:180]
 
 
 def _v13_calendar_row(row: dict[str, Any], country: str) -> dict[str, Any] | None:
@@ -2292,37 +2299,59 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     lookback = int(config.get("surprise_lookback_days", 7))
     scoring_on = bool(config.get("surprise_scoring_enabled", True))
     countries = str(config.get("eu_calendar_countries", "EU,DE,FR,IT,ES"))
+    gb_countries = str(config.get("gb_calendar_countries", "GB"))
+    jp_countries = str(config.get("jp_calendar_countries", "JP"))
     fx_symbols = list(config.get("eurusd_symbols") or ["EURUSD"])
+    gbpusd_symbols = list(config.get("gbpusd_symbols") or ["GBPUSD"])
+    usdjpy_symbols = list(config.get("usdjpy_symbols") or ["USDJPY"])
     market_quotes = src.get("market_quotes", {}) or {}
     dxy_state = (market_quotes.get("dxy") or {}).get("market_state", "unknown")
-    eur_state = "unknown"
 
-    # First obtain the market state, then apply the same freshness window to both H4 feeds.
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         f_ecb = pool.submit(fetch_ecb_yields)
         f_cal = pool.submit(fetch_eu_calendar, now, countries)
+        f_gb_cal = pool.submit(fetch_eu_calendar, now, gb_countries)
+        f_jp_cal = pool.submit(fetch_eu_calendar, now, jp_countries)
         f_fx = pool.submit(_fetch_one_biquote_asset, "eurusd", "EUR/USD", fx_symbols, now)
+        f_gbp_fx = pool.submit(_fetch_one_biquote_asset, "gbpusd", "GBP/USD", gbpusd_symbols, now)
+        f_jpy_fx = pool.submit(_fetch_one_biquote_asset, "usdjpy", "USD/JPY", usdjpy_symbols, now)
         ecb_rows, ecb_ok, ecb_err = f_ecb.result()
         eu_rows, eu_cal_ok, eu_cal_err = f_cal.result()
+        gb_rows, gb_cal_ok, gb_cal_err = f_gb_cal.result()
+        jp_rows, jp_cal_ok, jp_cal_err = f_jp_cal.result()
         _, fx_quote, fx_errors = f_fx.result()
+        _, gbp_quote, gbp_fx_errors = f_gbp_fx.result()
+        _, jpy_quote, jpy_fx_errors = f_jpy_fx.result()
 
     eur_state = str(fx_quote.get("market_state") or "unknown")
-    if str(dxy_state).upper() == "UNKNOWN" and eur_state.upper() in ("OPEN", "CLOSED"):
-        # FX and DXY share the same weekday/weekend market calendar for this freshness guard.
-        dxy_state = eur_state
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    gbp_state = str(gbp_quote.get("market_state") or "unknown")
+    jpy_state = str(jpy_quote.get("market_state") or "unknown")
+    if str(dxy_state).upper() == "UNKNOWN":
+        for candidate_state in (eur_state, gbp_state, jpy_state):
+            if candidate_state.upper() in ("OPEN", "CLOSED"):
+                dxy_state = candidate_state
+                break
+    with ThreadPoolExecutor(max_workers=4) as pool:
         f_dxy_h4 = pool.submit(_fetch_one_fonda_h4, "dxy", ["DXY", "USDX"], now, dxy_state)
         f_eur_h4 = pool.submit(_fetch_one_fonda_h4, "eurusd", fx_symbols, now, eur_state)
+        f_gbp_h4 = pool.submit(_fetch_one_fonda_h4, "gbpusd", gbpusd_symbols, now, gbp_state)
+        f_jpy_h4 = pool.submit(_fetch_one_fonda_h4, "usdjpy", usdjpy_symbols, now, jpy_state)
         _, dxy_h4, dxy_h4_errors = f_dxy_h4.result()
         _, eur_h4, eur_h4_errors = f_eur_h4.result()
+        _, gbp_h4, gbp_h4_errors = f_gbp_h4.result()
+        _, jpy_h4, jpy_h4_errors = f_jpy_h4.result()
 
     errors: list[str] = []
-    for e in (ecb_err, eu_cal_err):
+    for e in (ecb_err, eu_cal_err, gb_cal_err, jp_cal_err):
         if e:
             errors.append(e)
     errors.extend(f"EURUSD: {e}" for e in fx_errors[-2:])
+    errors.extend(f"GBPUSD: {e}" for e in gbp_fx_errors[-2:])
+    errors.extend(f"USDJPY: {e}" for e in jpy_fx_errors[-2:])
     errors.extend(dxy_h4_errors[-2:])
     errors.extend(eur_h4_errors[-2:])
+    errors.extend(gbp_h4_errors[-2:])
+    errors.extend(jpy_h4_errors[-2:])
 
     us_rows = src.get("economic_calendar", []) or []
     us_cal_ok = bool(src.get("sources", {}).get("calendar_biquote_actual_forecast", {}).get("ok"))
@@ -2330,6 +2359,8 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
 
     us_sums, us_used = _surprise_sums(us_rows, now, half_life, lookback) if us_cal_ok else ({}, {})
     eu_sums, eu_used = _surprise_sums(eu_rows, now, half_life, lookback) if eu_cal_ok else ({}, {})
+    gb_sums, gb_used = _surprise_sums(gb_rows, now, half_life, lookback) if gb_cal_ok else ({}, {})
+    jp_sums, jp_used = _surprise_sums(jp_rows, now, half_life, lookback) if jp_cal_ok else ({}, {})
 
     metrics = report.get("driver_metrics", {}) or {}
     rates = metrics.get("rates", {}) or {}
@@ -2369,14 +2400,17 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     spread_b = _v13_bucket(spread_bps, 12.0, 5.0)
     dxy_score = _numeric_value(dxy_h4.get("score")) if dxy_h4.get("available") else None
     eur_h4_score = _numeric_value(eur_h4.get("score")) if eur_h4.get("available") else None
+    gbp_h4_score = _numeric_value(gbp_h4.get("score")) if gbp_h4.get("available") else None
+    jpy_h4_score = _numeric_value(jpy_h4.get("score")) if jpy_h4.get("available") else None
     usd_technical = dxy_score if dxy_score is not None else (-eur_h4_score if eur_h4_score is not None else None)
     technical_scores = {
         "usd": usd_technical,
         "eur": -usd_technical if usd_technical is not None else None,
-        # Same as the original bot: Gold is the inverse of DXY (US10Y weight is not configured by default).
         "gold": -dxy_score if dxy_score is not None else None,
         "xauusd": -dxy_score if dxy_score is not None else None,
         "eurusd": -usd_technical if usd_technical is not None else None,
+        "gbpusd": gbp_h4_score,
+        "usdjpy": jpy_h4_score,
     }
     technical_details = {
         "usd": dxy_h4 if dxy_score is not None else eur_h4,
@@ -2384,6 +2418,8 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         "gold": dxy_h4,
         "xauusd": dxy_h4,
         "eurusd": dxy_h4 if dxy_score is not None else eur_h4,
+        "gbpusd": gbp_h4,
+        "usdjpy": jpy_h4,
     }
 
     auto: dict[str, dict[str, int | None]] = {
@@ -2400,6 +2436,16 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         "gold": {
             "real": None if gold_real is None else -gold_real,   # taux réels en hausse = or pénalisé
             "usd": None if gold_usd is None else -gold_usd,      # dollar en hausse = or pénalisé
+        },
+        "gbp": {
+            "inflation": surprise_pillar(gb_cal_ok, _grouped_surprise_sum(gb_sums, gb_used, ("inflation",))),
+            "labor": surprise_pillar(gb_cal_ok, _grouped_surprise_sum(gb_sums, gb_used, ("labor",))),
+            "growth": surprise_pillar(gb_cal_ok, _grouped_surprise_sum(gb_sums, gb_used, ("growth",))),
+        },
+        "jpy": {
+            "inflation": surprise_pillar(jp_cal_ok, _grouped_surprise_sum(jp_sums, jp_used, ("inflation",))),
+            "labor": surprise_pillar(jp_cal_ok, _grouped_surprise_sum(jp_sums, jp_used, ("labor",))),
+            "growth": surprise_pillar(jp_cal_ok, _grouped_surprise_sum(jp_sums, jp_used, ("growth",))),
         },
     }
 
@@ -2421,6 +2467,22 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
             "real": {"basis": "variation 5 obs. taux réel US 10Y : " + basis(real_bps, "pb")},
             "usd": {"basis": "variation dollar (source de scoring v1.2.5) : " + basis(usd_pct, "%")},
         },
+        "gbp": {
+            "inflation": {"basis": "surprises CPI/RPI britanniques réelles vs consensus", "events": gb_used.get("inflation", [])[:4]},
+            "labor": {"basis": "surprises emploi/salaires britanniques réelles vs consensus", "events": gb_used.get("labor", [])[:4]},
+            "growth": {"basis": "surprises PIB/PMI/activité britanniques réelles vs consensus", "events": gb_used.get("growth", [])[:4]},
+            "policy": {"basis": "jugement manuel : communication et trajectoire BoE"},
+            "spread": {"basis": "jugement manuel : différentiel de taux UK-US"},
+            "risk": {"basis": "jugement manuel : risque politique / flux de refuge"},
+        },
+        "jpy": {
+            "inflation": {"basis": "surprises CPI japonaises réelles vs consensus", "events": jp_used.get("inflation", [])[:4]},
+            "labor": {"basis": "surprises emploi/salaires japonaises réelles vs consensus", "events": jp_used.get("labor", [])[:4]},
+            "growth": {"basis": "surprises PIB/PMI/activité japonaises réelles vs consensus", "events": jp_used.get("growth", [])[:4]},
+            "policy": {"basis": "jugement manuel : communication et trajectoire BoJ"},
+            "spread": {"basis": "jugement manuel : différentiel de taux US-Japon"},
+            "risk": {"basis": "jugement manuel : demande de yen refuge / carry trade"},
+        },
     }
 
     partial: dict[str, float] = {}
@@ -2438,9 +2500,14 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         coverage[asset] = covered
     partial["xauusd"] = partial["gold"]
     partial["eurusd"] = round((partial["eur"] - partial["usd"]) / 2.0, 2)
+    partial["gbpusd"] = round((partial["gbp"] - partial["usd"]) / 2.0, 2)
+    partial["usdjpy"] = round((partial["usd"] - partial["jpy"]) / 2.0, 2)
 
-    n_total = sum(len(v) for v in auto.values())
-    n_avail = sum(1 for d in auto.values() for v in d.values() if v is not None)
+    # Keep headline quality comparable with the previous version; each new pair
+    # will receive its own coverage/quality from the currency fusion.
+    core_assets = ("usd", "eur", "gold")
+    n_total = sum(len(auto[a]) for a in core_assets)
+    n_avail = sum(1 for a in core_assets for v in auto[a].values() if v is not None)
     quality = "FULL" if n_avail == n_total else ("PARTIAL" if n_avail >= 5 else ("MINIMAL" if n_avail >= 1 else "NONE"))
 
     # --- Calendrier à publier (US officiel+consensus, zone euro) ---
@@ -2451,12 +2518,13 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         if out:
             cal[(out["event_time"], out["country"], out["title"])] = out
     lo, hi = now - timedelta(hours=12), now + timedelta(days=14)
-    for row in eu_rows:
-        dt = _parse_datetime(row.get("time"))
-        if dt and lo <= dt <= hi:
-            out = _v13_calendar_row(row, "EU")
-            if out:
-                cal[(out["event_time"], out["country"], out["title"])] = out
+    for rows, label in ((eu_rows, "EU"), (gb_rows, "GB"), (jp_rows, "JP")):
+        for row in rows:
+            dt = _parse_datetime(row.get("time"))
+            if dt and lo <= dt <= hi:
+                out = _v13_calendar_row(row, label)
+                if out:
+                    cal[(out["event_time"], out["country"], out["title"])] = out
     calendar_rows = sorted(cal.values(), key=lambda r: (r["event_time"], r["country"], r["title"]))
 
     return {
@@ -2464,10 +2532,18 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         "auto_pillars": auto, "details": details, "partial_scores": partial, "coverage_weight_pct": coverage,
         "fonda_technical": {"scores": technical_scores, "details": technical_details,
                             "engine": "BOT FONDA H4 / EMA20-EMA50 / ATR14", "quality": "FULL" if dxy_score is not None else ("PARTIAL" if eur_h4_score is not None else "NONE")},
-        "sources": {"ecb_yields": ecb_ok, "eu_calendar": eu_cal_ok, "us_calendar_consensus": us_cal_ok,
-                    "eurusd_quote": bool(fx_quote.get("available")),
-                    "eu_calendar_rows": len(eu_rows), "ecb_rows": len(ecb_rows)},
+        "sources": {
+            "ecb_yields": ecb_ok, "eu_calendar": eu_cal_ok, "us_calendar_consensus": us_cal_ok,
+            "gb_calendar": gb_cal_ok, "jp_calendar": jp_cal_ok,
+            "eurusd_quote": bool(fx_quote.get("available")),
+            "gbpusd_quote": bool(gbp_quote.get("available")),
+            "usdjpy_quote": bool(jpy_quote.get("available")),
+            "eu_calendar_rows": len(eu_rows), "gb_calendar_rows": len(gb_rows),
+            "jp_calendar_rows": len(jp_rows), "ecb_rows": len(ecb_rows),
+        },
         "eurusd_quote": {k: fx_quote.get(k) for k in ("price", "change_1d_pct", "change_5d_pct", "as_of", "market_state", "available")},
+        "gbpusd_quote": {k: gbp_quote.get(k) for k in ("price", "change_1d_pct", "change_5d_pct", "as_of", "market_state", "available")},
+        "usdjpy_quote": {k: jpy_quote.get(k) for k in ("price", "change_1d_pct", "change_5d_pct", "as_of", "market_state", "available")},
         "calendar_rows": calendar_rows, "errors": errors,
     }
 
@@ -2532,6 +2608,8 @@ MANUAL_PILLAR_WEIGHTS = {
     "usd": {"fed": 30, "risk": 10},
     "eur": {"ecb": 30, "risk": 10},
     "gold": {"haven": 20, "flows": 10, "cb": 10},
+    "gbp": {"policy": 25, "spread": 15, "risk": 10},
+    "jpy": {"policy": 25, "spread": 15, "risk": 10},
 }
 AUTO_COVERAGE_MIN_PCT = 50.0
 FUSION_MACRO_WEIGHT = 0.60
@@ -2645,12 +2723,20 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
         "usd": raw_scores["usd"] if valid["usd"] else None,
         "eur": raw_scores["eur"] if valid["eur"] else None,
         "gold": raw_scores["gold"] if valid["gold"] else None,
+        "gbp": raw_scores["gbp"] if valid["gbp"] else None,
+        "jpy": raw_scores["jpy"] if valid["jpy"] else None,
         "xauusd": raw_scores["gold"] if valid["gold"] else None,
         "eurusd": round((raw_scores["eur"] - raw_scores["usd"]) / 2.0, 2)
                   if valid["eur"] and valid["usd"] else None,
+        "gbpusd": round((raw_scores["gbp"] - raw_scores["usd"]) / 2.0, 2)
+                  if valid["gbp"] and valid["usd"] else None,
+        "usdjpy": round((raw_scores["usd"] - raw_scores["jpy"]) / 2.0, 2)
+                  if valid["usd"] and valid["jpy"] else None,
     }
     coverage["xauusd"] = coverage["gold"]
     coverage["eurusd"] = min(coverage["eur"], coverage["usd"])
+    coverage["gbpusd"] = min(coverage["gbp"], coverage["usd"])
+    coverage["usdjpy"] = min(coverage["usd"], coverage["jpy"])
     threshold = float(context.get("gate_threshold", 30.0))
 
     def bias(value: float | None) -> str:
@@ -2801,6 +2887,20 @@ def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool 
                     technical_scores.get("eurusd"),
                     macro_quality_for(final_macro["coverage_pct"].get("eurusd", 0.0)),
                     context["gate_threshold"], technical_details.get("eurusd"), now,
+                ),
+                build_fusion_record(
+                    uid, "GBPUSD", final_macro["scores"].get("gbpusd"),
+                    final_macro["coverage_pct"].get("gbpusd", 0.0),
+                    technical_scores.get("gbpusd"),
+                    macro_quality_for(final_macro["coverage_pct"].get("gbpusd", 0.0)),
+                    context["gate_threshold"], technical_details.get("gbpusd"), now,
+                ),
+                build_fusion_record(
+                    uid, "USDJPY", final_macro["scores"].get("usdjpy"),
+                    final_macro["coverage_pct"].get("usdjpy", 0.0),
+                    technical_scores.get("usdjpy"),
+                    macro_quality_for(final_macro["coverage_pct"].get("usdjpy", 0.0)),
+                    context["gate_threshold"], technical_details.get("usdjpy"), now,
                 ),
             ]
             try:
