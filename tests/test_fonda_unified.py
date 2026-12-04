@@ -14,7 +14,7 @@ class UnifiedFondaTests(unittest.TestCase):
         return {
             "quality": "FULL",
             "auto_pillars": {
-                "usd": {"inflation": 1, "labor": 1, "yields": 1},
+                "usd": {"inflation": 0, "labor": 0, "yields": 0},
                 "eur": {"hicp": 1, "growth": 1, "spread": 1},
                 "gold": {"real": 1, "usd": 1},
             },
