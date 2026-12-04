@@ -208,4 +208,40 @@ check("filtrage par account_id et user_id", FGR.calls[1][1]["params"].get("accou
 check("risque par compte applique depuis mt5_account_policies", b.risk.remote.get("risk_per_trade_pct") == 0.25 and b.risk.remote.get("kill_switch") is True, b.risk.remote)
 check("strategie par compte prioritaire", b.C.strat_wick_on is False)
 
+
+print("11) stratégie et risque spécifiques à la paire")
+reset_env(); b, clk, msgs = new_bot(rg_account_id="acc-pair")
+b.C.set("accARisk", 0.50)
+b.C.set("strat_wick_on", True)
+b.risk.apply_remote({"execution_policy_by_account": {"acc-pair": {
+    "risk_per_trade_pct": 0.50,
+    "max_daily_loss_pct": 2.0,
+    "max_drawdown_pct": 4.0,
+    "max_simultaneous_positions": 5,
+    "max_open_risk_pct": 2.0,
+    "allowed_symbols": ["EURJPY"],
+    "execution_enabled": True,
+    "kill_switch": False,
+    "symbol_strategies": {"EURJPY": "wick"},
+    "risk_by_symbol_strategy_pct": {"EURJPY": {"wick": 0.25}},
+}}})
+check("EURJPY accepté dans l'allowlist", "EURJPY" in b.risk.pol()["symbols"])
+check("mode Wick lu pour EURJPY.a", b.risk.symbol_strategy("EURJPY.a") == "wick")
+check("risque EURJPY/Wick = 0.25%", abs(b.risk.effective_risk_pct("EURJPY.a", 4) - 0.25) < 1e-9)
+lots, why = b.risk.check("EURJPY", 1, 160.0, 159.9, 0.10, 4)
+check("lots plafonnés au risque pair/stratégie (0.02)", why is None and lots == 0.02, (lots, why))
+
+print("12) routage des stratégies par symbole")
+b.C.set("strat_ema_on", True)
+b.C.set("strat_asian_reint_on", True)
+b.C.set("strat_asian_brk_on", True)
+b.C.set("strat_wick_on", True)
+b.risk.remote["symbol_strategies"] = {"EURJPY": "asian_reint"}
+E = bot.Engine(b, "EURJPY"); E.route()
+check("Asian réintégration seule sur EURJPY", not E.emaOn and not E.wickOn and E.asianExtra and E.arFakeOn and not E.arBrkOn)
+b.risk.remote["symbol_strategies"] = {"EURJPY": "ema"}; E.route()
+check("EMA seule sur EURJPY", E.emaOn and not E.wickOn and not E.asianExtra and not E.arActive)
+b.risk.remote["symbol_strategies"] = {"EURJPY": "off"}; E.route()
+check("OFF désactive les nouvelles stratégies", not E.emaOn and not E.wickOn and not E.asianExtra and not E.arActive)
+
 print("\n%d OK, %d ECHEC(S)" % (ok, fail)); sys.exit(1 if fail else 0)
