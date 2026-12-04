@@ -178,7 +178,11 @@ class _FondaTabState extends State<FondaTab> {
     if (touchedRaw is List) {
       return touchedRaw
           .whereType<String>()
-          .where((key) => key.contains('.'))
+          .where((key) {
+            final parts = key.split('.');
+            return parts.length == 2 &&
+                !_isAutoPillar(parts[0], parts[1]);
+          })
           .toSet();
     }
     // Legacy fallback: before manual_touched existed, zero was the untouched default.
