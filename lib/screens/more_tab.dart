@@ -426,7 +426,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('TradeSync Execution')),
     body: _loading ? const LoadingBox() : ListView(padding: const EdgeInsets.all(16), children: [
-      const Panel(child: Text('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.')),
+      const Panel(child: Text('Ces paramètres sont enregistrés sur le compte IMARA et synchronisés avec les bots Python MT5 et l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.')),
       const SectionTitle('Compte MT5 concerné'),
       if (_accounts.isEmpty) const Panel(child: Text('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.'))
       else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: const InputDecoration(labelText: 'Compte'), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
