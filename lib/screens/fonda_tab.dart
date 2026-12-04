@@ -25,6 +25,7 @@ class _FondaTabState extends State<FondaTab> {
   DateTime day = DateTime.now();
   String asset = 'usd';
   Map<String, Map<String, int>> vals = emptyPillars();
+  final Set<String> touchedManual = {};
   bool carried = false;
   final notes = TextEditingController();
 
@@ -90,6 +91,9 @@ class _FondaTabState extends State<FondaTab> {
 
     if (found != null) {
       vals = decodePillars(found['pillars']);
+      touchedManual
+        ..clear()
+        ..addAll(_manualTouchedFrom(found['pillars']));
       final automatic = autoFor(d, slot);
       if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '${found['notes'] ?? ''}';
@@ -99,12 +103,16 @@ class _FondaTabState extends State<FondaTab> {
       final reportDate = '${latest['report_date'] ?? ''}';
       final reportSlot = '${latest['slot'] ?? ''}';
       vals = decodePillars(latest['pillars']);
+      touchedManual
+        ..clear()
+        ..addAll(_manualTouchedFrom(latest['pillars']));
       final automatic = autoFor(reportDate, reportSlot);
       if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '';
       carried = true;
     } else {
       vals = emptyPillars();
+      touchedManual.clear();
       final automatic = autoFor(d, slot);
       if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '';
@@ -124,7 +132,9 @@ class _FondaTabState extends State<FondaTab> {
         for (final entry in vals.entries)
           entry.key: {
             for (final pillar in entry.value.entries)
-              if (!_isAutoPillar(entry.key, pillar.key)) pillar.key: pillar.value,
+              if (!_isAutoPillar(entry.key, pillar.key) &&
+                  touchedManual.contains('${entry.key}.${pillar.key}'))
+                pillar.key: pillar.value,
           },
       };
       await Repo.saveFonda(
@@ -155,6 +165,21 @@ class _FondaTabState extends State<FondaTab> {
   Map<String, dynamic> _asMap(dynamic value) {
     if (value is Map) return Map<String, dynamic>.from(value);
     return <String, dynamic>{};
+  }
+
+  Set<String> _manualTouchedFrom(dynamic raw) {
+    final touched = <String>{};
+    final pillars = _asMap(raw);
+    for (final assetEntry in pillars.entries) {
+      final assetKey = assetEntry.key;
+      final fields = _asMap(assetEntry.value);
+      for (final field in fields.entries) {
+        if (!_isAutoPillar(assetKey, field.key) && field.value is num) {
+          touched.add('$assetKey.${field.key}');
+        }
+      }
+    }
+    return touched;
   }
 
   String _signed(dynamic value) {
@@ -589,7 +614,10 @@ class _FondaTabState extends State<FondaTab> {
                     vals[asset]![p.key] ?? 0,
                     _isAutoPillar(asset, p.key)
                         ? null
-                        : (v) => setState(() => vals[asset]![p.key] = v),
+                        : (v) => setState(() {
+                              vals[asset]![p.key] = v;
+                              touchedManual.add('$asset.${p.key}');
+                            }),
                   ),
                 ],
               ),
