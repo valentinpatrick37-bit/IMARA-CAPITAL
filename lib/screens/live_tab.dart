@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -122,7 +123,7 @@ class _LiveTabState extends State<LiveTab> with WidgetsBindingObserver {
       ...row,
       'ticket': row['ticket'] ?? row['position_id'],
       'price_open': row['price_open'] ?? row['entry_price'],
-      'price_current': row['price_current'] ?? row['entry_price'],
+      'price_current': row['price_current'] ?? row['current_price'],
       'sl': row['sl'] ?? row['initial_sl'],
       'side': rawSide == 'LONG' ? 'BUY' : rawSide == 'SHORT' ? 'SELL' : rawSide,
       'strategy': row['strategy'] ?? 'MT5',
