@@ -24,6 +24,28 @@ alter table public.fonda_reports
   alter column manual_confirmed set default true,
   alter column manual_confirmed set not null;
 
+-- Distinguish an explicitly selected neutral (0) from an untouched form default.
+-- Legacy reports are backfilled with non-zero directional judgements only; the app
+-- writes the exact touched-key list for all new or edited recaps.
+alter table public.fonda_reports
+  add column if not exists manual_touched jsonb;
+
+update public.fonda_reports r
+set manual_touched = coalesce((
+  select jsonb_agg(to_jsonb(a.key || '.' || p.key))
+  from jsonb_each(coalesce(r.pillars, '{}'::jsonb)) as a(key, value)
+  cross join lateral jsonb_each(
+    case when jsonb_typeof(a.value) = 'object' then a.value else '{}'::jsonb end
+  ) as p(key, value)
+  where jsonb_typeof(p.value) = 'number'
+    and (p.value #>> '{}')::numeric <> 0
+), '[]'::jsonb)
+where r.manual_touched is null;
+
+alter table public.fonda_reports
+  alter column manual_touched set default '[]'::jsonb,
+  alter column manual_touched set not null;
+
 create table if not exists public.fonda_scores (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
