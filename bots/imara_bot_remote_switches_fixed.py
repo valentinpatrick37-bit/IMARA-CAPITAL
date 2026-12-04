@@ -1727,8 +1727,14 @@ class Bot:
     def resolve_symbol(s, base):
         """Resolve an app pair (EURJPY) to the exact broker symbol, including a suffix."""
         name = str(base).upper().strip()
+        cache = getattr(s, "remote_symbol_cache", {})
+        cached = cache.get(name)
+        if cached and mt5.symbol_info(cached) is not None:
+            return cached
         info = mt5.symbol_info(name)
         if info is not None:
+            cache[name] = name
+            s.remote_symbol_cache = cache
             return name
         try:
             candidates = mt5.symbols_get(group=name + "*") or []
@@ -1739,7 +1745,11 @@ class Bot:
             candidate = str(getattr(item, "name", "") or "").strip()
             if candidate.upper().startswith(name):
                 matches.append(candidate)
-        return sorted(matches, key=lambda x: (len(x) - len(name), x))[0] if matches else None
+        resolved = sorted(matches, key=lambda x: (len(x) - len(name), x))[0] if matches else None
+        if resolved:
+            cache[name] = resolved
+            s.remote_symbol_cache = cache
+        return resolved
 
     def ensure_remote_engines(s):
         """Add engines for symbols authorized by the selected account's remote policy."""
@@ -2073,7 +2083,7 @@ class Bot:
         C = s.C
         try:
             s.connect()
-            s.engines = {}; s.cur_open = {}; s.remote_engine_errors = set()
+            s.engines = {}; s.cur_open = {}; s.remote_engine_errors = set(); s.remote_symbol_cache = {}
             # Charge la politique par compte avant de créer les moteurs de paire.
             if (C.rg_account_id or "").strip():
                 s._remote_fetch()
