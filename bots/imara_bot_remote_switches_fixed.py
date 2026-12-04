@@ -281,15 +281,15 @@ P(G, "fonda_on", True, "Fonda actif")
 P(G, "fonda_refresh_min", 15, "Relecture du fonda toutes les N minutes")
 P(G, "fonda_gate_on", True, "GATE : pas de trade contre la direction fonda")
 P(G, "fonda_block_neutral", False, "Bloquer aussi quand le fonda est NEUTRE")
-P(G, "fonda_thr", 0.25, "Seuil de score pour BULL / BEAR (-1..+1)")
-P(G, "fonda_dxy_symbol", "USDX", "Symbole indice dollar chez ton broker (vide = off)")
-P(G, "fonda_us10y_symbol", "", "Symbole US 10 ans chez ton broker (vide = off)")
-P(G, "fonda_eur_symbol", "EURUSD", "Symbole EURUSD chez ton broker")
+P(G, "fonda_thr", 0.30, "Ancien seuil local — le seuil actif est lu dans FONDA app (gate_threshold / 100)")
+P(G, "fonda_dxy_symbol", "USDX", "Legacy ignoré : le FONDA central n’utilise plus les symboles du broker")
+P(G, "fonda_us10y_symbol", "", "Legacy ignoré : les taux viennent des sources centrales FONDA")
+P(G, "fonda_eur_symbol", "EURUSD", "Legacy ignoré : EURUSD vient de la cotation commune FONDA")
 P(G, "fonda_w_dxy", 0.6, "Poids dollar (inverse pour l'or)")
 P(G, "fonda_w_y10", 0.4, "Poids rendements US 10 ans (inverse pour l'or)")
-P(G, "fonda_manual_gold", "Auto", "Direction OR forcee", ["Auto", "BULL", "BEAR", "NEUTRE"])
-P(G, "fonda_manual_eur", "Auto", "Direction EURUSD forcee", ["Auto", "BULL", "BEAR", "NEUTRE"])
-P(G, "fonda_external_json", "", "Fichier JSON fonda externe (ex: {\"gold\":\"BULL\",\"eur\":\"BEAR\"}) relu toutes les N min")
+P(G, "fonda_manual_gold", "Auto", "Legacy ignoré : les jugements manuels se saisissent dans FONDA app", ["Auto", "BULL", "BEAR", "NEUTRE"])
+P(G, "fonda_manual_eur", "Auto", "Legacy ignoré : les jugements manuels se saisissent dans FONDA app", ["Auto", "BULL", "BEAR", "NEUTRE"])
+P(G, "fonda_external_json", "", "Legacy ignoré : la source FONDA unique est Supabase")
 P(G, "news_blackout_on", True, "Blackout news (pas de nouveau trade autour des grosses news)")
 P(G, "news_before_min", 60, "Blackout : minutes AVANT")
 P(G, "news_after_min", 60, "Blackout : minutes APRES")
@@ -1062,125 +1062,253 @@ class Engine:
 #  FONDA (relu toutes les N minutes) + NEWS
 # =====================================================================================
 class Fonda:
+    """Consommateur du FONDA central. Aucun score n'est calculé depuis les symboles MT5 du broker."""
     def __init__(s, bot):
         s.bot = bot; s.C = bot.C
-        s.st = {"gold": "NEUTRE", "eur": "NEUTRE", "usd": "NEUTRE"}; s.sc = {}; s.upd = 0.0; s.src = "-"
+        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "usd": "INDISPONIBLE"}
+        s.sc = {"gold": None, "eur": None, "usd": None, "xauusd": None, "eurusd": None}
+        s.upd = 0.0; s.src = "Supabase FONDA indisponible"
         s.events = []; s.ev_upd = 0.0; s.recap_done = set()
+        s.available = False; s.quality = "NONE"; s.error = "FONDA central non chargé"
+        s.gate_enabled = True; s.gate_threshold = 0.35; s.age_min = None
+        s.rows = {}
 
     def asset(s, sym):
         up = sym.upper()
-        if any(k in up for k in ("XAU", "GOLD", "XAG", "SILVER")): return "gold"
+        if any(k in up for k in ("XAU", "GOLD")): return "gold"
         if "EURUSD" in up: return "eur"
         return None
 
     def direction(s, sym):
         a = s.asset(sym)
-        return s.st.get(a, "NEUTRE") if a else "NEUTRE"
+        return s.st.get(a, "INDISPONIBLE") if a else "INDISPONIBLE"
 
-    def _z(s, sym, tf="H4"):
-        if not sym or mt5 is None: return None
+    def _cfg(s):
+        C = s.C
+        url = (C.supabase_url or os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
+        key = (C.supabase_service_key or os.environ.get("SUPABASE_SERVICE_KEY", "")).strip()
+        uid = (C.supabase_user_id or os.environ.get("SUPABASE_USER_ID", "")).strip()
+        if not (url and key and uid):
+            raise RuntimeError("supabase_url / service_role / supabase_user_id manquants")
+        return url, key, uid, {"apikey": key, "Authorization": "Bearer " + key}
+
+    def _get(s, table, params):
+        url, key, uid, headers = s._cfg()
+        response = requests.get(url + "/rest/v1/" + table, params=params, headers=headers, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, list):
+            raise RuntimeError("%s : réponse Supabase inattendue" % table)
+        return data
+
+    @staticmethod
+    def _score(value):
         try:
-            mt5.symbol_select(sym, True)
-            r = mt5.copy_rates_from_pos(sym, tf_const(tf), 0, 300)
-            if r is None or len(r) < 80: return None
-            df = pd.DataFrame(r)[:-1]
-            cl = df["close"].values; a = atr_(df["high"].values, df["low"].values, cl, 14)[-1]
-            e20 = ema(cl, 20)[-1]; e50 = ema(cl, 50)[-1]
-            if not a or np.isnan(a): return None
-            return float(0.5 * np.clip((cl[-1] - e50) / (2 * a), -1, 1) + 0.5 * np.clip((e20 - e50) / a, -1, 1))
-        except Exception:
+            x = float(value)
+            return x if math.isfinite(x) and -1.0001 <= x <= 1.0001 else None
+        except (TypeError, ValueError):
             return None
 
-    def _lab(s, x):
-        thr = s.C.fonda_thr
-        return None if x is None else "BULL" if x >= thr else "BEAR" if x <= -thr else "NEUTRE"
+    @staticmethod
+    def _timestamp(value):
+        try:
+            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if dt.tzinfo is None: dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except (TypeError, ValueError):
+            return None
+
+    def _label(s, score):
+        if score is None: return "INDISPONIBLE"
+        if score >= s.gate_threshold: return "BULL"
+        if score <= -s.gate_threshold: return "BEAR"
+        return "NEUTRE"
 
     def refresh(s):
-        C = s.C; old = dict(s.st); sc = {}; src = []
-        dxy = s._z(C.fonda_dxy_symbol); y10 = s._z(C.fonda_us10y_symbol); eur = s._z(C.fonda_eur_symbol)
-        usd = dxy if dxy is not None else (-eur if eur is not None else None)
-        parts = [(-v, wgt) for v, wgt in ((dxy, C.fonda_w_dxy), (y10, C.fonda_w_y10)) if v is not None]
-        gold = (sum(v * wgt for v, wgt in parts) / sum(wgt for _, wgt in parts)) if parts and sum(wgt for _, wgt in parts) > 0 else None
-        eur_dir = -usd if usd is not None else None
-        sc = dict(gold=gold, eur=eur_dir, usd=usd, dxy=dxy, y10=y10)
-        new = {"gold": s._lab(gold) or "NEUTRE", "eur": s._lab(eur_dir) or "NEUTRE", "usd": s._lab(usd) or "NEUTRE"}
-        src.append("marche")
-        if C.fonda_external_json and os.path.exists(C.fonda_external_json):
+        old = dict(s.st); s.upd = time.time()
+        s.available = False; s.quality = "NONE"; s.error = None
+        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "usd": "INDISPONIBLE"}
+        s.sc = {"gold": None, "eur": None, "usd": None, "xauusd": None, "eurusd": None}
+        s.rows = {}; s.age_min = None
+        try:
+            url, key, uid, headers = s._cfg()
+            settings_rows = s._get("app_settings", {
+                "select": "data", "user_id": "eq." + uid, "limit": "1"
+            })
+            settings = settings_rows[0].get("data") if settings_rows else {}
+            if not isinstance(settings, dict): settings = {}
+            s.gate_enabled = settings.get("gate_enabled", True) is not False
             try:
-                ext = json.load(open(C.fonda_external_json, encoding="utf-8"))
-                for k in ("gold", "eur", "usd"):
-                    if str(ext.get(k, "")).upper() in ("BULL", "BEAR", "NEUTRE"): new[k] = str(ext[k]).upper()
-                src.append("json")
-            except Exception as e:
-                s.bot.log("Fonda JSON illisible: %s" % e)
-        if C.fonda_manual_gold != "Auto": new["gold"] = C.fonda_manual_gold; src.append("manuel or")
-        if C.fonda_manual_eur != "Auto": new["eur"] = C.fonda_manual_eur; src.append("manuel eur")
-        s.st = new; s.sc = sc; s.upd = time.time(); s.src = "+".join(src)
-        if new != old and C.tg_ev_fonda and s.bot.started:
-            s.bot.tg("📊 FONDA mis a jour\nOR : %s | EURUSD : %s | USD : %s\nSources : %s" % (new["gold"], new["eur"], new["usd"], s.src))
+                threshold = float(settings.get("gate_threshold", 30.0))
+            except (TypeError, ValueError):
+                threshold = 30.0
+            s.gate_threshold = max(0.10, min(0.60, threshold / 100.0))
+            s.C.fonda_thr = s.gate_threshold
+
+            rows = s._get("fonda_scores", {
+                "select": "symbol,macro_score,technical_score,final_score,bias,macro_quality,fusion_quality,macro_coverage_pct,components,engine_version,created_at",
+                "user_id": "eq." + uid,
+                "source_bot": "eq.FONDA-IMARA-UNIFIED",
+                "order": "created_at.desc",
+                "limit": "10",
+            })
+            latest = {}
+            for row in rows:
+                symbol = str(row.get("symbol") or "").upper()
+                if symbol in ("XAUUSD", "EURUSD") and symbol not in latest:
+                    latest[symbol] = row
+
+            now = time.time()
+            max_age_min = max(45.0, float(max(1, s.C.fonda_refresh_min)) * 3.0)
+            for symbol, row in latest.items():
+                timestamp = s._timestamp(row.get("created_at"))
+                age = ((now - timestamp) / 60.0) if timestamp is not None else None
+                if age is None or age < -2 or age > max_age_min: continue
+                final_score = s._score(row.get("final_score"))
+                fusion_quality = str(row.get("fusion_quality") or "NONE").upper()
+                bias = str(row.get("bias") or "UNAVAILABLE").upper()
+                if final_score is None or fusion_quality == "NONE" or bias == "UNAVAILABLE": continue
+                if bias not in ("BULL", "BEAR", "NEUTRAL"): continue
+                asset = "gold" if symbol == "XAUUSD" else "eur"
+                s.rows[symbol] = row
+                s.sc[asset] = final_score
+                s.sc["xauusd" if symbol == "XAUUSD" else "eurusd"] = final_score
+                s.st[asset] = "NEUTRE" if bias == "NEUTRAL" else bias
+                s.age_min = age if s.age_min is None else min(s.age_min, age)
+
+            auto_rows = s._get("fonda_auto", {
+                "select": "final_scores,final_quality,generated_at,engine_version",
+                "user_id": "eq." + uid,
+                "order": "generated_at.desc",
+                "limit": "1",
+            })
+            if auto_rows:
+                data = auto_rows[0]
+                scores = data.get("final_scores") if isinstance(data.get("final_scores"), dict) else {}
+                usd_raw = scores.get("usd")
+                usd_value = s._score(float(usd_raw) / 100.0) if usd_raw is not None else None
+                s.sc["usd"] = usd_value
+                s.st["usd"] = s._label(usd_value)
+                s.quality = str(data.get("final_quality") or "NONE").upper()
+                auto_time = s._timestamp(data.get("generated_at"))
+                if auto_time is not None:
+                    auto_age = (now - auto_time) / 60.0
+                    s.age_min = auto_age if s.age_min is None else max(s.age_min, auto_age)
+
+            s.available = bool(s.rows) and s.quality not in ("NONE", "UNAVAILABLE")
+            if s.available:
+                s.src = "Supabase FONDA central / " + str(
+                    next(iter(s.rows.values())).get("engine_version") or "version inconnue"
+                )
+                s.error = None
+            else:
+                s.src = "Supabase FONDA central : score absent, qualité insuffisante ou données périmées"
+                s.error = s.src
+        except Exception as exc:
+            s.available = False; s.quality = "NONE"
+            s.error = "%s: %s" % (exc.__class__.__name__, str(exc)[:180])
+            s.src = "Supabase FONDA indisponible"
+            s.bot.log("FONDA central : %s" % s.error)
+
+        if s.st != old and s.C.tg_ev_fonda and s.bot.started:
+            s.bot.tg("📊 FONDA CENTRAL mis à jour\nOR : %s | EURUSD : %s | USD : %s\nQualité : %s | Source : %s" %
+                     (s.st["gold"], s.st["eur"], s.st["usd"], s.quality, s.src))
 
     def load_news(s):
-        C = s.C; ev = []; s.ev_upd = time.time()
-        kws = [k.strip().lower() for k in C.news_keywords.split(",") if k.strip()]
-        if requests is not None and C.news_calendar_url:
-            try:
-                data = requests.get(C.news_calendar_url, timeout=10).json()
-                for e in data:
-                    if str(e.get("impact", "")).lower() != "high" or e.get("country") not in ("USD", "EUR"): continue
-                    title = str(e.get("title", ""))
-                    if kws and not any(k in title.lower() for k in kws): continue
-                    ts = datetime.fromisoformat(e["date"]).astimezone(timezone.utc).timestamp()
-                    ev.append(dict(t=ts, title=title, ccy=e["country"]))
-            except Exception as e:
-                s.bot.log("Calendrier eco: %s" % e)
+        C = s.C; ev = []; now = datetime.now(timezone.utc)
+        try:
+            url, key, uid, headers = s._cfg()
+            start = (now - timedelta(hours=12)).isoformat()
+            end = (now + timedelta(days=14)).isoformat()
+            params = {
+                "select": "event_time,country,title,impact",
+                "event_time": "gte." + start,
+                "or": "(user_id.is.null,user_id.eq." + uid + ")",
+                "order": "event_time.asc",
+                "limit": "200",
+                "and": "(event_time.lte." + end + ")",
+            }
+            rows = s._get("calendar_events", params)
+            for e in rows:
+                if str(e.get("impact") or "").lower() != "high": continue
+                country = str(e.get("country") or "").upper()
+                if country not in ("US", "EU"): continue
+                ts = s._timestamp(e.get("event_time"))
+                if ts is None: continue
+                ev.append(dict(t=ts, title=str(e.get("title") or "News économique")[:180],
+                               ccy="USD" if country == "US" else "EUR"))
+        except Exception as exc:
+            s.bot.log("Calendrier FONDA central : %s: %s" % (exc.__class__.__name__, str(exc)[:140]))
         for part in C.news_manual_events.split(";"):
             part = part.strip()
             if part:
                 try:
-                    ev.append(dict(t=datetime.strptime(part, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp(), title="News manuelle", ccy="ALL"))
+                    ts = datetime.strptime(part, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp()
+                    ev.append(dict(t=ts, title="News manuelle", ccy="ALL"))
                 except Exception:
                     pass
         s.events = sorted(ev, key=lambda x: x["t"])
+        s.ev_upd = time.time()
 
     def blackout(s, sym, now=None):
         C = s.C
         if not C.news_blackout_on: return None
-        now = now or time.time(); a = s.asset(sym)
-        for e in s.events:
-            if e["ccy"] == "EUR" and a == "gold": continue
-            if e["t"] - C.news_before_min * 60 <= now <= e["t"] + C.news_after_min * 60:
-                return e
+        now = now or time.time(); asset = s.asset(sym)
+        for event in s.events:
+            if event["ccy"] == "EUR" and asset == "gold": continue
+            if event["t"] - C.news_before_min * 60 <= now <= event["t"] + C.news_after_min * 60:
+                return event
         return None
 
     def allows(s, sym, side):
         C = s.C
-        if not C.fonda_on or not C.fonda_gate_on: return True, ""
-        d = s.direction(sym)
-        if d == "BULL" and side == -1: return False, "fonda BULL (short bloque)"
-        if d == "BEAR" and side == 1: return False, "fonda BEAR (long bloque)"
-        if d == "NEUTRE" and C.fonda_block_neutral and s.asset(sym): return False, "fonda NEUTRE (bloque)"
+        if not C.fonda_on or not C.fonda_gate_on or not s.gate_enabled: return True, ""
+        asset = s.asset(sym)
+        if asset is None: return True, ""
+        if not s.available:
+            return False, "FONDA central indisponible/périmé : nouvelle entrée bloquée"
+        direction = s.direction(sym)
+        if direction == "INDISPONIBLE":
+            return False, "FONDA central sans score exploitable : nouvelle entrée bloquée"
+        if direction == "BULL" and side == -1: return False, "FONDA BULL (short bloqué)"
+        if direction == "BEAR" and side == 1: return False, "FONDA BEAR (long bloqué)"
+        if direction == "NEUTRE" and C.fonda_block_neutral: return False, "FONDA NEUTRE (bloqué)"
         return True, ""
 
     def recap_text(s):
-        C = s.C; sc = s.sc
-        z = lambda k: ("%+.2f" % sc[k]) if sc.get(k) is not None else "n/a"
-        nxt = [e for e in s.events if e["t"] >= time.time() - 3600][:5]
-        txt = "📊 RECAP FONDA (maj toutes les %d min)\nOR : %s (score %s) | EURUSD : %s (%s) | USD : %s (%s)\nSources : %s\n" % (
-            C.fonda_refresh_min, s.st["gold"], z("gold"), s.st["eur"], z("eur"), s.st["usd"], z("usd"), s.src)
-        if nxt:
-            txt += "Prochaines news :\n" + "\n".join("- %s %s (%s)" % (datetime.fromtimestamp(e["t"], Z(C.dispTz)).strftime("%a %H:%M"), e["title"], e["ccy"]) for e in nxt)
-        return txt
+        z = lambda key: ("%+.2f" % s.sc[key]) if s.sc.get(key) is not None else "n/a"
+        next_events = [e for e in s.events if e["t"] >= time.time()][:5]
+        gate = "ON" if s.C.fonda_gate_on and s.gate_enabled else "OFF"
+        text = (
+            "📊 RECAP FONDA CENTRAL (source commune app + tous les comptes)\n"
+            "OR : %s (score %s) | EURUSD : %s (%s) | USD macro : %s (%s)\n"
+            "Qualité : %s | Fraîcheur : %s | Gate : %s | Source : %s\n"
+        ) % (
+            s.st["gold"], z("gold"), s.st["eur"], z("eur"),
+            s.st["usd"], z("usd"), s.quality,
+            ("%.0f min" % s.age_min) if s.age_min is not None else "inconnue",
+            gate, s.src,
+        )
+        if s.error: text += "État : " + s.error + "\n"
+        if next_events:
+            text += "Prochaines news :\n" + "\n".join(
+                "- %s %s (%s)" % (
+                    datetime.fromtimestamp(e["t"], Z(s.C.dispTz)).strftime("%a %H:%M"),
+                    e["title"], e["ccy"],
+                ) for e in next_events
+            )
+        return text
 
     def tick(s):
-        C = s.C
+        C = s.C; now = time.time()
         if not C.fonda_on: return
-        now = time.time()
         if now - s.upd >= max(1, C.fonda_refresh_min) * 60: s.refresh()
-        if now - s.ev_upd >= 3600: s.load_news()
+        if now - s.ev_upd >= 900: s.load_news()
         d = datetime.now(Z(C.dispTz)); key = d.strftime("%Y%m%d %H:%M")
         if d.strftime("%H:%M") in [x.strip() for x in C.fonda_recap_times.split(",")] and key not in s.recap_done:
             s.recap_done.add(key)
             if C.tg_ev_fonda: s.bot.tg(s.recap_text())
+
 
 # =====================================================================================
 #  LIVESYNC - positions ouvertes + evenements de trade -> Supabase (lus en temps reel par l'app IMARA)
