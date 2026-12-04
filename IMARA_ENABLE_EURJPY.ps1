@@ -131,7 +131,9 @@ $t5Target = Join-Path $desktop 'imara_the5ers\imara_bot_the5ers_account_guard.py
 $bbConfig = Join-Path $desktop 'IMARA\imara_params.json'
 $t5Config = Join-Path $desktop 'imara_the5ers\imara_params.json'
 
-# Validate both files exist before asking for the key or editing anything.
+# Validate both bot scripts and parameter files before asking for the key or editing anything.
+if (-not (Test-Path -LiteralPath $bbSource -PathType Leaf)) { throw "Script BlackBull introuvable : telecharge le fichier depuis le lien README et place-le a cote de cet installateur." }
+if (-not (Test-Path -LiteralPath $t5Source -PathType Leaf)) { throw "Script The5ers introuvable : place imara_bot_the5ers_account_guard.py a cote de cet installateur." }
 if (-not (Test-Path -LiteralPath $bbConfig -PathType Leaf)) { throw "Config BlackBull introuvable : $bbConfig" }
 if (-not (Test-Path -LiteralPath $t5Config -PathType Leaf)) { throw "Config The5ers introuvable : $t5Config" }
 $serviceKey = Read-SupabaseServiceKey
