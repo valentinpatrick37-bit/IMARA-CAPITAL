@@ -118,7 +118,7 @@ double PairStrategyRisk(string base_symbol,string strategy_key)
    double inherited=StrategyDefaultRisk(strategy_key);
    double pair=JsonNumber(gExecutionConfigJson,"risk_"+key+"_"+strategy_key+"_pct");
    double requested=(pair>0 ? pair : inherited);
-   return MathMin(MathMin(requested,inherited),gRiskPerTradePct);
+   return MathMin(requested,gRiskPerTradePct);
 }
 bool HttpRequest(string method,string path,string body,string &response,int &http_code)
 {
