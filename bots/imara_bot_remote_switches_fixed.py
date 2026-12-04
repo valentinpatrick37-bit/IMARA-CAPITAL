@@ -13,7 +13,7 @@ Backtest :       python imara_bot.py --backtest XAUUSD      (rejoue le moteur su
   Ils sont tous modifiables dans l'app (un onglet par groupe, comme les groupes du Pine) et sauvegardes dans imara_params.json.
 - Le moteur est evalue UNIQUEMENT a la cloture de bougie (comme onlyOnClose=true dans le Pine).
 - Le meme moteur sert au live, a l'historique (tableau + stats) et au backtest.
-- FONDA : relu toutes les N minutes (fonda_refresh_min=15) ; sert de gate de direction + blackout news.
+- FONDA central : scores et réglages du gate relus toutes les 30 secondes ; blackout news relu toutes les 15 minutes.
 - Teste d'abord sur un compte DEMO.
 """
 import os, sys, json, math, time, re, threading, queue, argparse, traceback
@@ -278,7 +278,7 @@ P(G, "wk_iMgmt", "Close", "Prix utilise pour la gestion", ["Close", "High-Low"])
 
 G = "13 Fonda / News"
 P(G, "fonda_on", True, "Legacy ignoré : le moteur FONDA central se rafraîchit toujours")
-P(G, "fonda_refresh_min", 15, "Rythme local de relecture du FONDA central (plafonné à 15 min)")
+P(G, "fonda_refresh_min", 15, "Legacy ignoré : FONDA central et réglages de gate relus toutes les 30 s")
 P(G, "fonda_gate_on", True, "Legacy ignoré : activation du gate contrôlée par FONDA app")
 P(G, "fonda_block_neutral", False, "Legacy ignoré : le neutre reste autorisé; seul le biais opposé est bloqué")
 P(G, "fonda_thr", 0.30, "Ancien seuil local — le seuil actif est lu dans FONDA app (gate_threshold / 100)")
@@ -1303,8 +1303,9 @@ class Fonda:
 
     def tick(s):
         C = s.C; now = time.time()
-        refresh_min = min(15.0, max(1.0, float(C.fonda_refresh_min)))
-        if now - s.upd >= refresh_min * 60: s.refresh()
+        # Re-read both the shared score and the app-owned gate every 30 seconds.
+        # The former local fonda_refresh_min parameter is intentionally ignored.
+        if now - s.upd >= 30.0: s.refresh()
         if now - s.ev_upd >= 900: s.load_news()
         d = datetime.now(Z(C.dispTz)); key = d.strftime("%Y%m%d %H:%M")
         if d.strftime("%H:%M") in [x.strip() for x in C.fonda_recap_times.split(",")] and key not in s.recap_done:
@@ -2118,9 +2119,9 @@ def run_gui(C):
             except Exception: pass
         f = bot.fonda
         L.append("")
-        L.append("FONDA (maj %s, toutes les %d min) : OR %s | EURUSD %s | USD %s | gate %s | sources %s" % (
-            datetime.fromtimestamp(f.upd, Z(C.dispTz)).strftime("%H:%M:%S") if f.upd else "-", C.fonda_refresh_min, f.st["gold"], f.st["eur"], f.st["usd"],
-            "ON" if C.fonda_gate_on else "OFF", f.src))
+        L.append("FONDA central (maj %s, lecture 30 s) : OR %s | EURUSD %s | USD %s | gate %s | sources %s" % (
+            datetime.fromtimestamp(f.upd, Z(C.dispTz)).strftime("%H:%M:%S") if f.upd else "-", f.st["gold"], f.st["eur"], f.st["usd"],
+            "ON" if f.gate_enabled else "OFF", f.src))
         nx = [e for e in f.events if e["t"] >= time.time() - C.news_after_min * 60][:3]
         L.append("News a venir : " + (" | ".join("%s %s" % (datetime.fromtimestamp(e["t"], Z(C.dispTz)).strftime("%a %H:%M"), e["title"]) for e in nx) if nx else "-"))
         for sym, E in bot.engines.items():
