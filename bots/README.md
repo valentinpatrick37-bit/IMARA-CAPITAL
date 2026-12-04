@@ -15,11 +15,17 @@ Copy the appropriate example to `imara_params.json` in each bot's local folder, 
 
 ## Shared FONDA
 
-Both account processes must use the same `supabase_url`, `supabase_user_id`, and locally stored `supabase_service_key`. The two `rg_account_id` values remain different. FONDA reads `fonda_scores`, `fonda_auto` and `calendar_events`; it no longer calculates direction from broker-specific `USDX`, `EURUSD` or US10Y symbols. The central 40% technical component preserves the original bot H4 formula (EMA20/EMA50 + ATR14), calculated once from shared BiQuote DXY/EURUSD H4 candles and reused by both accounts.
+Both account processes must use the same `supabase_url`, `supabase_user_id`, and locally stored `supabase_service_key`. The two `rg_account_id` values remain different. FONDA reads `fonda_scores`, `fonda_auto` and `calendar_events`; it no longer calculates direction from broker-specific `USDX`, `EURUSD` or US10Y symbols. The central 40% technical component preserves the original bot H4 formula (EMA20/EMA50 + ATR14), calculated once from shared BiQuote DXY/EURUSD H4 candles and reused by both accounts. Current directional assets remain GOLD, EUR and USD only; FONDA does not yet score JPY or GBP, so Yen/GBP pairs are not macro-filtered until those pillars and sources are implemented.
 
 The central workflow `.github/workflows/fonda.yml` publishes every 30 minutes. Automated snapshots go to `fonda_auto` and final 60/40 records to `fonda_scores`; `fonda_reports` is reserved for manual app recaps and is never overwritten by the scheduled engine. Each manual recap includes `manual_touched`, so an explicitly selected zero counts as a neutral manual judgement while an untouched zero default contributes no macro coverage. Confirm that GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_USER_ID` and `FRED_API_KEY` are configured. If the central score is missing or older than 45 minutes, the FONDA gate blocks new entries when enabled. Existing open positions continue to be managed by the bot.
 
 The service-role key is a server secret. Never place it in Flutter, Android resources, source control, or a public release build.
+
+## Per-pair strategy and risk rules
+
+The app stores `pair_rules` inside each account's `mt5_account_policies.policy`. Each configured pair can enable/disable EMA Pullback, Asian Reintegration, Asian Breakout and Wick independently, and set a risk percentage for each strategy. The bot selects the most-specific matching pair prefix, so a broker symbol such as `EURJPYm` matches the `EURJPY` rule. Pair/strategy risk is always capped by the account-level `risk_per_trade_pct`; pair switches cannot re-enable a strategy disabled for the account. A configured pair is loaded automatically only when it is also in `allowed_symbols` and the broker symbol resolves unambiguously. Add the exact broker symbol to the local `symbols` setting if the broker exposes multiple suffix variants.
+
+EURJPY is included in the supported universe. FONDA coverage for JPY/GBP is a separate follow-on; the existing central scores still cover Gold, EUR and USD only.
 
 Run the simulation tests from the repository root with:
 
