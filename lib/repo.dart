@@ -68,8 +68,9 @@ class Repo {
         ? Map<String, dynamic>.from(raw)
         : <String, dynamic>{};
     policy['max_open_risk_pct'] ??= row?['max_open_risk_pct'] ?? 2.0;
-    policy['allowed_symbols'] ??= row?['allowed_symbols'] is List
-        ? List<String>.from(row!['allowed_symbols'])
+    final rawSymbols = row?['allowed_symbols'];
+    policy['allowed_symbols'] ??= rawSymbols is List
+        ? List<String>.from(rawSymbols)
         : ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
     return policy;
   }
