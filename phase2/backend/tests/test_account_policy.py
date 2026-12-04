@@ -90,3 +90,30 @@ def test_execution_config_rejects_invalid_strategy_risk():
             "demo",
             {"policy": {"risk_wick_impulse_pct": 3}},
         )
+
+
+
+def test_execution_config_preserves_strategy_risks_trade_quota_and_fonda():
+    from app.execution_policy import build_execution_config
+
+    config = build_execution_config(
+        "account-demo",
+        "demo",
+        {
+            "policy": {
+                "risk_per_trade_pct": 0.50,
+                "risk_ema_pullback_pct": 0.25,
+                "risk_asian_range_breakout_pct": 0.30,
+                "risk_asian_range_reintegration_pct": 0.35,
+                "risk_wick_impulse_pct": 0.20,
+                "max_trades_per_day": 3,
+                "fonda_enabled": False,
+            }
+        },
+    )
+    assert config["risk_ema_pullback_pct"] == 0.25
+    assert config["risk_asian_range_breakout_pct"] == 0.30
+    assert config["risk_asian_range_reintegration_pct"] == 0.35
+    assert config["risk_wick_impulse_pct"] == 0.20
+    assert config["max_trades_per_day"] == 3
+    assert config["fonda_enabled"] is False

@@ -221,10 +221,16 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   final _drawdown = TextEditingController();
   final _positions = TextEditingController();
   final _openRisk = TextEditingController();
+  final _riskEma = TextEditingController();
+  final _riskBreakout = TextEditingController();
+  final _riskReintegration = TextEditingController();
+  final _riskWick = TextEditingController();
+  final _tradesPerDay = TextEditingController();
   final Set<String> _symbols = {'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'};
   List<Map<String, dynamic>> _accounts = [];
   String? _selectedAccountId;
   bool _executionEnabled = false;
+  bool _fondaEnabled = true;
   bool _killSwitch = true;
   static const Map<String, String> _stratLabels = {'ema': 'EMA Pullback', 'asian_reint': 'Asian Range · réintégration', 'asian_brk': 'Asian Range · breakout', 'wick': 'Wick Scalp'};
   final Map<String, bool> _strats = {'ema': false, 'asian_reint': false, 'asian_brk': false, 'wick': false};
@@ -236,7 +242,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose(); super.dispose(); }
+  void dispose() { _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose(); _riskEma.dispose(); _riskBreakout.dispose(); _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose(); super.dispose(); }
 
   Future<void> _load() async {
     try {
@@ -260,8 +266,14 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _drawdown.text = '${p['max_drawdown_pct'] ?? 4.00}';
     _positions.text = '${p['max_simultaneous_positions'] ?? 5}';
     _openRisk.text = '${p['max_open_risk_pct'] ?? 2.00}';
+    _riskEma.text = '${p['risk_ema_pullback_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
+    _riskBreakout.text = '${p['risk_asian_range_breakout_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
+    _riskReintegration.text = '${p['risk_asian_range_reintegration_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
+    _riskWick.text = '${p['risk_wick_impulse_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
+    _tradesPerDay.text = '${p['max_trades_per_day'] ?? 5}';
     _symbols..clear()..addAll((p['allowed_symbols'] is List) ? List<String>.from(p['allowed_symbols']) : ['XAUUSD','EURUSD','GBPUSD','USDJPY']);
     _executionEnabled = p['execution_enabled'] == true;
+    _fondaEnabled = p['fonda_enabled'] != false;
     _killSwitch = p['kill_switch'] != false;
     final st = p['strategies'];
     _stratsDefined = st is Map;
@@ -276,10 +288,18 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     final dd = double.tryParse(_drawdown.text.replaceAll(',', '.'));
     final positions = int.tryParse(_positions.text);
     final openRisk = double.tryParse(_openRisk.text.replaceAll(',', '.'));
+    final riskEma = double.tryParse(_riskEma.text.replaceAll(',', '.'));
+    final riskBreakout = double.tryParse(_riskBreakout.text.replaceAll(',', '.'));
+    final riskReintegration = double.tryParse(_riskReintegration.text.replaceAll(',', '.'));
+    final riskWick = double.tryParse(_riskWick.text.replaceAll(',', '.'));
+    final tradesPerDay = int.tryParse(_tradesPerDay.text);
     if (_selectedAccountId == null) { toast(context, 'Ajoute d’abord un compte MT5.'); return; }
     if (risk == null || daily == null || dd == null || positions == null || openRisk == null ||
+        riskEma == null || riskBreakout == null || riskReintegration == null || riskWick == null || tradesPerDay == null ||
         risk <= 0 || risk > 2 || daily <= 0 || daily > 10 || dd <= 0 || dd > 20 ||
-        positions < 1 || positions > 20 || openRisk <= 0 || openRisk > 10 || _symbols.isEmpty) {
+        positions < 1 || positions > 20 || openRisk <= 0 || openRisk > 10 ||
+        [riskEma, riskBreakout, riskReintegration, riskWick].any((v) => v <= 0 || v > 2) ||
+        tradesPerDay < 1 || tradesPerDay > 50 || _symbols.isEmpty) {
       toast(context, 'Valeurs invalides. Vérifie les limites et sélectionne au moins un instrument.'); return;
     }
     setState(() => _saving = true);
@@ -288,6 +308,12 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         'risk_per_trade_pct': risk, 'max_daily_loss_pct': daily,
         'max_drawdown_pct': dd, 'max_simultaneous_positions': positions,
         'max_open_risk_pct': openRisk, 'allowed_symbols': _symbols.toList()..sort(),
+        'risk_ema_pullback_pct': riskEma,
+        'risk_asian_range_breakout_pct': riskBreakout,
+        'risk_asian_range_reintegration_pct': riskReintegration,
+        'risk_wick_impulse_pct': riskWick,
+        'max_trades_per_day': tradesPerDay,
+        'fonda_enabled': _fondaEnabled,
         'execution_enabled': _executionEnabled, 'kill_switch': _killSwitch,
         if (_stratsDefined || _stratsTouched) 'strategies': Map<String, bool>.from(_strats),
       });
@@ -317,6 +343,13 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       _number('Drawdown maximal', _drawdown, '%'),
       _number('Positions simultanées maximum', _positions, 'positions'),
       _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
+      const SectionTitle('Risque par stratégie'),
+      const Text('Ces quatre risques sont transmis à l’EA MQL5. Le bot Python conserve le plafond général par trade et ses réglages de stratégie locaux.' , style: TextStyle(color: Palette.muted, fontSize: 12)),
+      _number('EMA Pullback', _riskEma, '%'),
+      _number('Asian Range · breakout', _riskBreakout, '%'),
+      _number('Asian Range · réintégration', _riskReintegration, '%'),
+      _number('Wick Impulse', _riskWick, '%'),
+      _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
       const SectionTitle('Instruments autorisés'),
       Panel(child: Column(children: [for (final symbol in ['XAUUSD','EURUSD','GBPUSD','USDJPY']) CheckboxListTile(
         contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
@@ -328,6 +361,10 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(e.value), value: _strats[e.key] ?? false, onChanged: (v) => setState(() { _strats[e.key] = v; _stratsTouched = true; })),
         if (!_stratsDefined && !_stratsTouched)
           const Text('Non défini dans l’app : le bot garde son réglage local tant que tu ne modifies pas ces interrupteurs. Dès que tu en modifies un, les quatre sont enregistrés tels qu’affichés.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+      ])),
+      const SectionTitle('FONDA par compte'),
+      Panel(child: Column(children: [
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Le réglage est stocké par compte. Le filtrage macro du moteur Python reste indépendant tant que son raccord dédié n’est pas activé.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
       ])),
       const SectionTitle('Contrôles d’exécution'),
       Panel(child: Column(children: [
