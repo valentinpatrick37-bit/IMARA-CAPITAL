@@ -19,7 +19,12 @@ function Test-SupabaseServiceKey([string]$Key) {
 function Read-SupabaseServiceKey {
     $existing = [Environment]::GetEnvironmentVariable('SUPABASE_SERVICE_KEY', 'User')
     if (-not (Test-SupabaseServiceKey $existing)) { $existing = $env:SUPABASE_SERVICE_KEY }
-    if (Test-SupabaseServiceKey $existing) { return $existing.Trim() }
+    if (Test-SupabaseServiceKey $existing) {
+        $key = $existing.Trim()
+        [Environment]::SetEnvironmentVariable('SUPABASE_SERVICE_KEY', $key, 'User')
+        $env:SUPABASE_SERVICE_KEY = $key
+        return $key
+    }
 
     Write-Host 'La cle service_role Supabase n''a pas ete trouvee dans les parametres sauvegardes.' -ForegroundColor Yellow
     Write-Host 'Colle la cle service_role depuis Supabase. Elle ne sera pas affichee dans la console.' -ForegroundColor Yellow
@@ -33,7 +38,11 @@ function Read-SupabaseServiceKey {
     if (-not (Test-SupabaseServiceKey $key)) {
         throw 'Cle Supabase invalide ou trop courte. Aucun fichier de configuration n''a ete modifie.'
     }
-    return $key.Trim()
+    $key = $key.Trim()
+    # Persist in the current process and the Windows user environment; do not write it into JSON config files.
+    [Environment]::SetEnvironmentVariable('SUPABASE_SERVICE_KEY', $key, 'User')
+    $env:SUPABASE_SERVICE_KEY = $key
+    return $key
 }
 
 function Install-BotFile([string]$Source, [string]$Target, [string]$Label) {
@@ -75,7 +84,7 @@ function Install-BotFile([string]$Source, [string]$Target, [string]$Label) {
     }
 }
 
-function Update-BotConfig([string]$Path, [string]$AccountId, [string]$Label, [string]$ServiceKey) {
+function Update-BotConfig([string]$Path, [string]$AccountId, [string]$Label) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         Write-Warning "Configuration introuvable, ignoree : $Path"
         return $false
@@ -93,7 +102,7 @@ function Update-BotConfig([string]$Path, [string]$AccountId, [string]$Label, [st
     $cfg.symbols = (@($symbols | Select-Object -Unique) -join ',')
     $cfg.supabase_url = $SupabaseUrl
     $cfg.supabase_user_id = $SupabaseUserId
-    $cfg.supabase_service_key = $ServiceKey
+    $cfg.supabase_service_key = '' # Loaded from SUPABASE_SERVICE_KEY environment variable at bot start
     $cfg.rg_account_id = $AccountId
     $cfg.remote_on = $true
     $cfg.remote_refresh_s = 30
@@ -133,8 +142,8 @@ $t5Installed = Install-BotFile -Source $t5Source -Target $t5Target -Label 'The5e
 
 Write-Host ''
 Write-Host '=== Configuration account-scoped Supabase + EURJPY ===' -ForegroundColor Cyan
-$bbConfigChanged = Update-BotConfig -Path $bbConfig -AccountId $BlackBullAccountId -Label 'BlackBull DEMO' -ServiceKey $serviceKey
-$t5ConfigChanged = Update-BotConfig -Path $t5Config -AccountId $The5ersAccountId -Label 'The5ers 25K' -ServiceKey $serviceKey
+$bbConfigChanged = Update-BotConfig -Path $bbConfig -AccountId $BlackBullAccountId -Label 'BlackBull DEMO'
+$t5ConfigChanged = Update-BotConfig -Path $t5Config -AccountId $The5ersAccountId -Label 'The5ers 25K'
 
 # Do not leave an unnecessary copy of the key in this PowerShell process.
 $serviceKey = $null
@@ -145,6 +154,7 @@ Write-Host "Bot BlackBull installe : $bbInstalled"
 Write-Host "Bot The5ers installe : $t5Installed"
 Write-Host "Config BlackBull modifiee : $bbConfigChanged"
 Write-Host "Config The5ers modifiee : $t5ConfigChanged"
-Write-Host 'remote_on et RiskGuard sont ON sur les deux comptes ; les strategies/risques existants sont conserves.' -ForegroundColor Yellow
+Write-Host 'remote_on et RiskGuard sont ON ; les strategies/risques existants sont conserves.' -ForegroundColor Yellow
+Write-Host 'La cle est stockee dans l''environnement utilisateur Windows, pas dans les JSON de configuration.' -ForegroundColor Yellow
 Write-Host 'Execution reste bloquee par les politiques Supabase actuelles (execution_enabled=false).' -ForegroundColor Yellow
 Write-Host 'Redemarre les deux bots pour charger les nouveaux fichiers et politiques.' -ForegroundColor Green
