@@ -40,11 +40,29 @@ class FondaConsumerTests(unittest.TestCase):
 
     def test_same_shared_bias_is_applied_to_long_and_short(self):
         self.fonda.available = True
-        self.fonda.st["eur"] = "BEAR"
+        self.fonda.st["eurusd"] = "BEAR"
         allowed_long, _ = self.fonda.allows("EURUSD", 1)
         allowed_short, _ = self.fonda.allows("EURUSD", -1)
         self.assertFalse(allowed_long)
         self.assertTrue(allowed_short)
+
+    def test_gbpusd_and_usdjpy_use_pair_specific_shared_bias(self):
+        self.fonda.available = True
+        self.fonda.st["gbpusd"] = "BEAR"
+        self.fonda.st["usdjpy"] = "BULL"
+        gbp_long, _ = self.fonda.allows("GBPUSD", 1)
+        gbp_short, _ = self.fonda.allows("GBPUSD", -1)
+        jpy_long, _ = self.fonda.allows("USDJPY", 1)
+        jpy_short, _ = self.fonda.allows("USDJPY", -1)
+        self.assertFalse(gbp_long)
+        self.assertTrue(gbp_short)
+        self.assertTrue(jpy_long)
+        self.assertFalse(jpy_short)
+
+    def test_pair_mapping_does_not_activate_eurjpy(self):
+        self.assertEqual(self.fonda.asset("GBPUSD.a"), "gbpusd")
+        self.assertEqual(self.fonda.asset("USDJPY.pro"), "usdjpy")
+        self.assertIsNone(self.fonda.asset("EURJPY"))
 
     def test_app_gate_switch_can_disable_the_filter(self):
         self.fonda.gate_enabled = False
@@ -65,7 +83,7 @@ class FondaConsumerTests(unittest.TestCase):
 
     def test_neutral_is_handled_identically_even_if_legacy_local_switch_differs(self):
         self.fonda.available = True
-        self.fonda.st["eur"] = "NEUTRE"
+        self.fonda.st["eurusd"] = "NEUTRE"
         self.bot.C.fonda_block_neutral = True
         allowed_long, _ = self.fonda.allows("EURUSD", 1)
         allowed_short, _ = self.fonda.allows("EURUSD", -1)

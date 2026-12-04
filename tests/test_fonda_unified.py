@@ -161,6 +161,48 @@ class UnifiedFondaTests(unittest.TestCase):
         self.assertIsNone(result["scores"]["usd"])
         self.assertEqual(result["biases"]["usd"], "UNAVAILABLE")
 
+    def test_gbp_and_jpy_require_currency_coverage_before_pair_scores(self):
+        v13 = {
+            "auto_pillars": {
+                "usd": {"inflation": 0, "labor": 0, "yields": 0},
+                "eur": {"hicp": 1, "growth": 1, "spread": 1},
+                "gold": {"real": 1, "usd": 1},
+                "gbp": {"inflation": 2, "labor": 2, "growth": 2},
+                "jpy": {"inflation": -2, "labor": -2, "growth": -2},
+            },
+        }
+        manual = {
+            "manual_confirmed": True,
+            "manual_pillars": {
+                "gbp": {"policy": 2, "spread": 2, "risk": 2},
+                "jpy": {"policy": -2, "spread": -2, "risk": -2},
+            },
+            "manual_touched": [
+                "gbp.policy", "gbp.spread", "gbp.risk",
+                "jpy.policy", "jpy.spread", "jpy.risk",
+            ],
+        }
+        result = build_final_macro(v13, manual)
+        self.assertEqual(result["coverage_pct"]["gbp"], 100.0)
+        self.assertEqual(result["coverage_pct"]["jpy"], 100.0)
+        self.assertGreater(result["scores"]["gbpusd"], 0)
+        self.assertGreater(result["scores"]["usdjpy"], 0)
+        self.assertEqual(result["biases"]["gbpusd"], "BULL")
+        self.assertEqual(result["biases"]["usdjpy"], "BULL")
+
+    def test_gbp_jpy_untouched_defaults_are_not_neutral_or_gateable(self):
+        result = build_final_macro(
+            self._v13(),
+            {"manual_confirmed": True, "manual_pillars": {"gbp": {"policy": 0}, "jpy": {"policy": 0}},
+             "manual_touched": []},
+        )
+        self.assertIsNone(result["scores"]["gbp"])
+        self.assertIsNone(result["scores"]["jpy"])
+        self.assertIsNone(result["scores"]["gbpusd"])
+        self.assertIsNone(result["scores"]["usdjpy"])
+        self.assertEqual(result["biases"]["gbpusd"], "UNAVAILABLE")
+        self.assertEqual(result["biases"]["usdjpy"], "UNAVAILABLE")
+
     def test_fusion_is_60_40_and_marks_missing_component_partial(self):
         now = datetime(2026, 12, 4, tzinfo=timezone.utc)
         full = build_fusion_record(

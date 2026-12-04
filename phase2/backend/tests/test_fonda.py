@@ -5,15 +5,24 @@ def test_neutral_scores_are_zero():
       "usd":{"fed":0,"inflation":0,"labor":0,"yields":0,"risk":0},
       "eur":{"ecb":0,"hicp":0,"growth":0,"spread":0,"risk":0},
       "gold":{"real":0,"usd":0,"haven":0,"flows":0,"cb":0},
+      "gbp":{"policy":0,"inflation":0,"labor":0,"growth":0,"spread":0,"risk":0},
+      "jpy":{"policy":0,"inflation":0,"labor":0,"growth":0,"spread":0,"risk":0},
     }
     s = calculate_scores(p)
     assert s["usd"] == s["eur"] == s["gold"] == 0
     assert s["xauusd"] == 0 and s["eurusd"] == 0
+    assert s["gbp"] == s["jpy"] == 0
+    assert s["gbpusd"] == s["usdjpy"] == 0
 
 def test_full_bullish_gold_is_100():
     p = {
       "usd":{"fed":0,"inflation":0,"labor":0,"yields":0,"risk":0},
       "eur":{"ecb":0,"hicp":0,"growth":0,"spread":0,"risk":0},
       "gold":{"real":2,"usd":2,"haven":2,"flows":2,"cb":2},
+      "gbp":{"policy":2,"inflation":2,"labor":2,"growth":2,"spread":2,"risk":2},
+      "jpy":{"policy":-2,"inflation":-2,"labor":-2,"growth":-2,"spread":-2,"risk":-2},
     }
-    assert calculate_scores(p)["xauusd"] == 100
+    scores = calculate_scores(p)
+    assert scores["xauusd"] == 100
+    assert scores["gbp"] == 100 and scores["jpy"] == -100
+    assert scores["gbpusd"] == 50 and scores["usdjpy"] == 50
