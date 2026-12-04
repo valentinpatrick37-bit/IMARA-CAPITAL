@@ -1516,7 +1516,8 @@ class RiskGuard:
                 clean_modes = {}
                 for symbol, mode in modes.items():
                     symbol = str(symbol).upper().strip(); mode = str(mode).lower().strip()
-                    if symbol not in RG_UNIVERSE: raise ValueError("symbole strategy non autorise : %s" % symbol)
+                    if symbol not in RG_UNIVERSE:
+                        continue  # unsupported/deferred symbols are ignored, never activated
                     if mode not in ("auto", "off", "ema", "asian_reint", "asian_brk", "wick"):
                         raise ValueError("strategie invalide pour %s : %s" % (symbol, mode))
                     clean_modes[symbol] = mode
@@ -1527,7 +1528,9 @@ class RiskGuard:
                 clean_pairs = {}
                 for symbol, values in pair_risks.items():
                     symbol = str(symbol).upper().strip()
-                    if symbol not in RG_UNIVERSE or not isinstance(values, dict):
+                    if symbol not in RG_UNIVERSE:
+                        continue  # drop deferred/unsupported pair-risk overrides
+                    if not isinstance(values, dict):
                         raise ValueError("configuration risque invalide pour %s" % symbol)
                     clean = {}
                     for strategy, value in values.items():
@@ -1545,9 +1548,11 @@ class RiskGuard:
                 if not 1 <= v <= 20: raise ValueError("max_simultaneous_positions=%r hors limites [1,20]" % p["max_simultaneous_positions"])
                 new["max_simultaneous_positions"] = v
             if "allowed_symbols" in p:
-                lst = [str(x).upper().strip() for x in p["allowed_symbols"]]; lst = [x for x in lst if x in RG_UNIVERSE]
-                if not lst: raise ValueError("allowed_symbols vide ou invalide")
-                new["allowed_symbols"] = lst
+                raw_symbols = p["allowed_symbols"]
+                if not isinstance(raw_symbols, list):
+                    raise ValueError("allowed_symbols doit etre une liste")
+                lst = [str(x).upper().strip() for x in raw_symbols]
+                new["allowed_symbols"] = [x for x in lst if x in RG_UNIVERSE]
             for k in ("execution_enabled", "kill_switch"):
                 if k in p: new[k] = _cast(True, p[k])
         except Exception as e:

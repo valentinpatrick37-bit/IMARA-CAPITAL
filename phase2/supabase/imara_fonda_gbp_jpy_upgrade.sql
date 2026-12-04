@@ -113,4 +113,79 @@ begin
   end if;
 end $$;
 
+-- Also clean the active per-account policy JSONB used by the MT5 bot.
+-- Stale EURJPY-only allowlists become [] and the bot treats [] as no trading.
+do $$
+begin
+  if to_regclass('public.app_settings') is not null then
+    execute $q$
+      update public.app_settings s
+      set data = jsonb_set(
+        coalesce(s.data, '{}'::jsonb),
+        '{execution_policy_by_account}',
+        coalesce((
+          select jsonb_object_agg(ap.account_id, c3.policy)
+          from jsonb_each(s.data->'execution_policy_by_account') as ap(account_id, policy)
+          cross join lateral (
+            select case
+              when ap.policy ? 'allowed_symbols'
+                   and jsonb_typeof(ap.policy->'allowed_symbols') = 'array'
+              then jsonb_set(
+                ap.policy,
+                '{allowed_symbols}',
+                coalesce((
+                  select jsonb_agg(to_jsonb(x.symbol) order by x.symbol)
+                  from (
+                    select distinct symbol
+                    from jsonb_array_elements_text(ap.policy->'allowed_symbols') as e(symbol)
+                    where symbol in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
+                  ) x
+                ), '[]'::jsonb),
+                true
+              )
+              else ap.policy
+            end as policy
+          ) c1
+          cross join lateral (
+            select case
+              when ap.policy ? 'symbol_strategies'
+                   and jsonb_typeof(ap.policy->'symbol_strategies') = 'object'
+              then jsonb_set(
+                c1.policy,
+                '{symbol_strategies}',
+                coalesce((
+                  select jsonb_object_agg(k, v)
+                  from jsonb_each(ap.policy->'symbol_strategies') as e(k, v)
+                  where k in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
+                ), '{}'::jsonb),
+                true
+              )
+              else c1.policy
+            end as policy
+          ) c2
+          cross join lateral (
+            select case
+              when ap.policy ? 'risk_by_symbol_strategy_pct'
+                   and jsonb_typeof(ap.policy->'risk_by_symbol_strategy_pct') = 'object'
+              then jsonb_set(
+                c2.policy,
+                '{risk_by_symbol_strategy_pct}',
+                coalesce((
+                  select jsonb_object_agg(k, v)
+                  from jsonb_each(ap.policy->'risk_by_symbol_strategy_pct') as e(k, v)
+                  where k in ('XAUUSD','EURUSD','GBPUSD','USDJPY')
+                ), '{}'::jsonb),
+                true
+              )
+              else c2.policy
+            end as policy
+          ) c3
+        ), '{}'::jsonb),
+        true
+      )
+      where jsonb_typeof(s.data->'execution_policy_by_account') = 'object';
+    $q$;
+  end if;
+end $$;
+
 commit;
