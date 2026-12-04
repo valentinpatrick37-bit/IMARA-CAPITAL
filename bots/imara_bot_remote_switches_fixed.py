@@ -1440,7 +1440,7 @@ class LiveSync:
 #  Un RiskGuard par instance du bot = un jeu de regles par compte (1 dossier + 1 params + 1 terminal MT5 par compte).
 #  Fail-closed : si l'etat du compte est illisible ou si le controle plante, l'ordre est refuse.
 # =====================================================================================
-RG_UNIVERSE = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"}
+RG_UNIVERSE = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}  # EURJPY deliberately deferred
 RG_RESET_FLAG = "imara_reset_risk.flag"      # creer ce fichier (vide) dans le dossier du bot pour lever un blocage
 
 class RiskGuard:
