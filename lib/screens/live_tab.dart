@@ -167,7 +167,7 @@ class _LiveTabState extends State<LiveTab> {
           .from('live_positions')
           .select()
           .eq('user_id', Repo.uid)
-          .order('open_time', ascending: false);
+          .order('updated_at', ascending: false);
       if (mounted) setState(() {
         _positions = List<Map<String, dynamic>>.from(rows);
         _loading = false;
