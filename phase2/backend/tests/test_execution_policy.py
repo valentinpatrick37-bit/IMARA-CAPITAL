@@ -118,3 +118,26 @@ def test_invalid_pair_risk_is_rejected():
             "allowed_symbols": ["EURJPY"],
             "risk_by_symbol_strategy_pct": {"EURJPY": {"wick": 0}},
         })
+
+
+
+def test_mql5_contract_flattens_pair_routes_risks_and_global_switches():
+    policy = {
+        "risk_per_trade_pct": 0.50,
+        "risk_ema_pullback_pct": 0.75,
+        "allowed_symbols": ["EURJPY", "XAUUSD"],
+        "symbol_strategies": {"EURJPY": "wick", "XAUUSD": "asian_reint"},
+        "risk_by_symbol_strategy_pct": {
+            "EURJPY": {"wick": 0.25},
+            "XAUUSD": {"asian_reint": 0.80},
+        },
+        "strategies": {"ema": False, "wick": True},
+    }
+    config = build_execution_config("account-prop", "prop", {"policy": policy})
+    assert config["symbol_strategy_eurjpy"] == "wick"
+    assert config["symbol_strategy_xauusd"] == "asian_reint"
+    assert config["risk_eurjpy_wick_pct"] == 0.25
+    assert config["risk_xauusd_asian_reint_pct"] == 0.50
+    assert config["risk_ema_pullback_pct"] == 0.50
+    assert config["strategy_enabled_ema"] is False
+    assert config["strategy_enabled_wick"] is True
