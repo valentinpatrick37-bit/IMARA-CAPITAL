@@ -822,8 +822,10 @@ class _FondaTabState extends State<FondaTab> {
                       final savedScores = _asMap(r['scores']);
                       final xau = toD(savedScores['xauusd']);
                       final eur = toD(savedScores['eurusd']);
+                      final gbp = toD(savedScores['gbpusd']);
+                      final jpy = toD(savedScores['usdjpy']);
                       return Text(
-                        'Macro XAU ${xau?.toStringAsFixed(0) ?? '—'}  EURUSD ${eur?.toStringAsFixed(0) ?? '—'}',
+                        'XAU ${xau?.toStringAsFixed(0) ?? '—'} · EURUSD ${eur?.toStringAsFixed(0) ?? '—'} · GBPUSD ${gbp?.toStringAsFixed(0) ?? '—'} · USDJPY ${jpy?.toStringAsFixed(0) ?? '—'}',
                         style: const TextStyle(
                           color: Palette.muted,
                           fontSize: 12,
@@ -860,8 +862,8 @@ class _FondaTabState extends State<FondaTab> {
           ],
         );
 
-  Widget _bias(String label, double? v) => Expanded(
-        child: Column(
+  Widget _bias(String label, double? v) => Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(label, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
             const SizedBox(height: 4),
@@ -876,8 +878,7 @@ class _FondaTabState extends State<FondaTab> {
             Text(v == null ? '—' : '${v.toStringAsFixed(0)}/100',
                 style: const TextStyle(color: Palette.muted, fontSize: 12)),
           ],
-        ),
-      );
+        );
 
   Widget _steps(
     int value,
