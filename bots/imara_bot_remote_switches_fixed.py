@@ -1861,9 +1861,12 @@ class Bot:
         key = strategy_keys.get(strat)
         if key is None:
             return False, 0.0
+        symbol = sym.upper()
+        allowed = s.risk.pol()["symbols"]
+        if not any(symbol.startswith(base) for base in allowed):
+            return False, 0.0
         matrix = s.risk.remote.get("pair_strategies")
         if isinstance(matrix, dict):
-            symbol = sym.upper()
             matched = next((name for name in sorted(matrix, key=len, reverse=True) if symbol.startswith(name)), None)
             if matched is None:
                 return False, 0.0
