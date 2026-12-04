@@ -35,3 +35,27 @@ EA MT5 `TradeSync` (lecture seule) → Supabase, moteur fonda v1.3 (EUR + calend
 
 ## Phase 2 (development)
 See `phase2/README_PHASE2.md`. Run `supabase/phase2_migration.sql` after the Phase 1 schema; Phase 1 functionality remains intact. Phase 2 currently includes API/scoring foundations and open-position TradeSync telemetry. Remote order execution and closed-history reconciliation are explicitly not yet enabled.
+
+
+## TradeSync — stratégie et risque par paire
+
+La politique de chaque compte MT5 peut contenir une matrice `pair_strategies`, indépendante pour BlackBull et The5ers :
+
+```json
+{
+  "pair_strategies": {
+    "EURJPY": {
+      "ema": {"enabled": true, "risk_pct": 0.25},
+      "asian_reint": {"enabled": false, "risk_pct": 0.25},
+      "asian_brk": {"enabled": true, "risk_pct": 0.35},
+      "wick": {"enabled": false, "risk_pct": 0.25}
+    }
+  }
+}
+```
+
+Les clés de stratégie sont `ema`, `asian_reint`, `asian_brk` et `wick`. L'ordre est autorisé seulement si l'instrument est dans `allowed_symbols` et si la stratégie est active pour cet instrument. Le risque effectif est `min(pair_strategies[symbol][strategy].risk_pct, risk_per_trade_pct)`. La limite quotidienne, le drawdown, le nombre de positions, le risque ouvert cumulé et le kill switch du compte restent prioritaires.
+
+Univers supporté : XAUUSD, EURUSD, EURJPY, GBPUSD et USDJPY. EURJPY est ajouté au code mais reste décoché/non autorisé par défaut dans les politiques existantes. Les symboles MT5 avec suffixes de broker sont résolus par préfixe.
+
+Le FONDA GBP/JPY n'est pas activé dans cette livraison. Les biais XAUUSD/EURUSD restent le périmètre macro actuel jusqu'à validation d'un modèle dédié aux devises GBP et JPY.
