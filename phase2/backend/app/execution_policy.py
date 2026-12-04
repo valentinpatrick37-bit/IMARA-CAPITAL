@@ -111,3 +111,66 @@ def size_volume_by_risk(balance: float, risk_percent: float, loss_per_lot: float
     if volume < volume_min:
         return 0.0
     return min(volume, volume_max)
+
+
+def build_execution_config(account_id: str, account_kind: str, policy_row: dict | None) -> dict:
+    """Build the legacy MQL5 EA response from the current per-account JSON policy.
+
+    The production table stores settings in mt5_account_policies.policy (JSONB),
+    with max_open_risk_pct also mirrored in a relational column. Never fall back
+    to app_settings' legacy global execution policy.
+    """
+    row = policy_row if isinstance(policy_row, dict) else {}
+    raw = row.get("policy")
+    raw = dict(raw) if isinstance(raw, dict) else {}
+    if "max_open_risk_pct" not in raw and row.get("max_open_risk_pct") is not None:
+        raw["max_open_risk_pct"] = row["max_open_risk_pct"]
+
+    normalized = normalize_account_policy(raw)
+    risk = normalized["risk_per_trade_pct"]
+
+    def strategy_risk(key: str) -> float:
+        try:
+            value = float(raw.get(key, risk))
+        except (TypeError, ValueError):
+            raise ValueError(f"{key} must be numeric")
+        if not isfinite(value) or not 0 < value <= 2:
+            raise ValueError(f"{key} out of range")
+        return value
+
+    strategy_risks = {
+        "ema_pullback": strategy_risk("risk_ema_pullback_pct"),
+        "asian_range_breakout": strategy_risk("risk_asian_range_breakout_pct"),
+        "asian_range_reintegration": strategy_risk("risk_asian_range_reintegration_pct"),
+        "wick_impulse": strategy_risk("risk_wick_impulse_pct"),
+    }
+    try:
+        max_trades_per_day = int(raw.get("max_trades_per_day", 5))
+    except (TypeError, ValueError):
+        raise ValueError("max_trades_per_day must be an integer")
+    if not 1 <= max_trades_per_day <= 50:
+        raise ValueError("max_trades_per_day out of range")
+
+    # The current MQL5 execution bridge is demo-only. Never enable live/prop accounts here.
+    execution_enabled = normalized["execution_enabled"] and str(account_kind).lower() == "demo"
+    fonda_enabled = raw.get("fonda_enabled") is not False
+    return {
+        "account_id": account_id,
+        "account_kind": account_kind,
+        "risk_per_trade_pct": risk,
+        "strategy_risk_pct": strategy_risks,
+        "risk_ema_pullback_pct": strategy_risks["ema_pullback"],
+        "risk_asian_range_breakout_pct": strategy_risks["asian_range_breakout"],
+        "risk_asian_range_reintegration_pct": strategy_risks["asian_range_reintegration"],
+        "risk_wick_impulse_pct": strategy_risks["wick_impulse"],
+        "max_daily_loss_pct": normalized["max_daily_loss_pct"],
+        "max_open_risk_pct": normalized["max_open_risk_pct"],
+        "max_drawdown_pct": normalized["max_drawdown_pct"],
+        "max_simultaneous_positions": normalized["max_simultaneous_positions"],
+        "max_trades_per_day": max_trades_per_day,
+        "allowed_symbols_csv": ",".join(normalized["allowed_symbols"]),
+        "execution_enabled": execution_enabled,
+        "kill_switch": normalized["kill_switch"],
+        "fonda_enabled": fonda_enabled,
+        "policy_configured": bool(policy_row),
+    }
