@@ -39,6 +39,11 @@ set manual_touched = coalesce((
   ) as p(key, value)
   where jsonb_typeof(p.value) = 'number'
     and (p.value #>> '{}')::numeric <> 0
+    and (
+      (a.key = 'usd' and p.key in ('fed', 'risk')) or
+      (a.key = 'eur' and p.key in ('ecb', 'risk')) or
+      (a.key = 'gold' and p.key in ('haven', 'flows', 'cb'))
+    )
 ), '[]'::jsonb)
 where r.manual_touched is null;
 
