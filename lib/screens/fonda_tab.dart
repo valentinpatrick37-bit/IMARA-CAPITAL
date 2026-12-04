@@ -120,11 +120,18 @@ class _FondaTabState extends State<FondaTab> {
     try {
       final sc = allScores(vals);
       final s = slots.firstWhere((x) => x.id == slot);
+      final manualPillars = <String, Map<String, int>>{
+        for (final entry in vals.entries)
+          entry.key: {
+            for (final pillar in entry.value.entries)
+              if (!_isAutoPillar(entry.key, pillar.key)) pillar.key: pillar.value,
+          },
+      };
       await Repo.saveFonda(
         day: isoDay(day),
         slot: slot,
         slotIdx: s.idx,
-        pillars: vals,
+        pillars: manualPillars,
         scores: sc,
         notes: notes.text.trim(),
       );
@@ -275,6 +282,15 @@ class _FondaTabState extends State<FondaTab> {
   double? _scoreForGate(String symbol, double? xau, double? eur) =>
       symbol == 'xauusd' ? xau : eur;
 
+  bool _isAutoPillar(String assetKey, String pillarKey) {
+    const automatic = {
+      'usd': {'inflation', 'labor', 'yields'},
+      'eur': {'hicp', 'growth', 'spread'},
+      'gold': {'real', 'usd'},
+    };
+    return automatic[assetKey]?.contains(pillarKey) ?? false;
+  }
+
   Widget _fusionSection() {
     final latest = <String, Map<String, dynamic>>{};
     for (final symbol in ['XAUUSD', 'EURUSD']) {
@@ -282,7 +298,7 @@ class _FondaTabState extends State<FondaTab> {
       if (row != null) latest[symbol] = row;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const SectionTitle('FONDA FINAL · 60% macro / 40% momentum commun'),
+      const SectionTitle('FONDA FINAL · 60% macro / 40% technique H4 commun'),
       if (latest.isEmpty)
         const Panel(child: Text('FONDA final indisponible. Le moteur central doit publier les scores dans fonda_scores.', style: TextStyle(color: Palette.muted)))
       else Panel(padding: const EdgeInsets.all(14), child: Column(children: [
@@ -301,7 +317,7 @@ class _FondaTabState extends State<FondaTab> {
             ]),
             const SizedBox(height: 5),
             Text(
-              'Macro ${toD(latest[symbol]!['macro_score'])?.toStringAsFixed(2) ?? '—'} · Momentum ${toD(latest[symbol]!['technical_score'])?.toStringAsFixed(2) ?? '—'} · Couverture macro ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
+              'Macro ${toD(latest[symbol]!['macro_score'])?.toStringAsFixed(2) ?? '—'} · Technique H4 ${toD(latest[symbol]!['technical_score'])?.toStringAsFixed(2) ?? '—'} · Couverture macro ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
               style: const TextStyle(color: Palette.muted, fontSize: 12),
             ),
             Text(
@@ -501,6 +517,11 @@ class _FondaTabState extends State<FondaTab> {
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
+                      if (_isAutoPillar(asset, p.key))
+                        const Padding(
+                          padding: EdgeInsets.only(right: 8),
+                          child: Pill('AUTO', Palette.gold),
+                        ),
                       Text(
                         '${p.weight}%',
                         style: const TextStyle(
@@ -521,7 +542,9 @@ class _FondaTabState extends State<FondaTab> {
                   const SizedBox(height: 10),
                   _steps(
                     vals[asset]![p.key] ?? 0,
-                    (v) => setState(() => vals[asset]![p.key] = v),
+                    _isAutoPillar(asset, p.key)
+                        ? null
+                        : (v) => setState(() => vals[asset]![p.key] = v),
                   ),
                 ],
               ),
@@ -726,30 +749,33 @@ class _FondaTabState extends State<FondaTab> {
         ),
       );
 
-  Widget _steps(int value, ValueChanged<int> onChanged) {
+  Widget _steps(int value, ValueChanged<int>? onChanged) {
     return Row(
       children: [
         for (final v in const [-2, -1, 0, 1, 2])
           Expanded(
             child: GestureDetector(
-              onTap: () => onChanged(v),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: value == v
-                      ? (v > 0
-                          ? Palette.green
-                          : (v < 0 ? Palette.red : Palette.amber))
-                      : Palette.surface2,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  v > 0 ? '+$v' : '$v',
-                  style: TextStyle(
-                    color: value == v ? Colors.black : Palette.muted,
-                    fontWeight: FontWeight.w800,
+              onTap: onChanged == null ? null : () => onChanged(v),
+              child: Opacity(
+                opacity: onChanged == null ? 0.62 : 1.0,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: value == v
+                        ? (v > 0
+                            ? Palette.green
+                            : (v < 0 ? Palette.red : Palette.amber))
+                        : Palette.surface2,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    v > 0 ? '+$v' : '$v',
+                    style: TextStyle(
+                      color: value == v ? Colors.black : Palette.muted,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ),
