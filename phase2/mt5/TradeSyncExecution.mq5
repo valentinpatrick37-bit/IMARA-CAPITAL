@@ -222,7 +222,8 @@ bool ExecuteOpenMarket(string command_id,string payload,string &reason)
    else { reason="Missing or unknown strategy ID; order rejected"; return false; }
    double pairRisk=0.0;
    if(!ResolvePairStrategyRisk(symbol,strategy,strategyRisk,pairRisk,reason)) return false;
-   strategyRisk=pairRisk;
+   // The global per-trade ceiling always remains the final hard cap.
+   strategyRisk=MathMin(pairRisk,gRiskPerTradePct);
    double sl=JsonNumber(payload,"stop_loss"), tp=JsonNumber(payload,"take_profit");
    if(!IsAllowedSymbol(symbol)) { reason="Symbol outside IMARA allowlist"; return false; }
    if(side!="BUY" && side!="SELL") { reason="Invalid side"; return false; }
