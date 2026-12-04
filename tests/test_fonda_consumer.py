@@ -51,12 +51,14 @@ class FondaConsumerTests(unittest.TestCase):
         allowed, _ = self.fonda.allows("EURUSD", 1)
         self.assertTrue(allowed)
 
-    def test_neutral_policy_is_respected(self):
+    def test_neutral_is_handled_identically_even_if_legacy_local_switch_differs(self):
         self.fonda.available = True
         self.fonda.st["eur"] = "NEUTRE"
         self.bot.C.fonda_block_neutral = True
-        allowed, _ = self.fonda.allows("EURUSD", 1)
-        self.assertFalse(allowed)
+        allowed_long, _ = self.fonda.allows("EURUSD", 1)
+        allowed_short, _ = self.fonda.allows("EURUSD", -1)
+        self.assertTrue(allowed_long)
+        self.assertTrue(allowed_short)
 
 
 if __name__ == "__main__":
