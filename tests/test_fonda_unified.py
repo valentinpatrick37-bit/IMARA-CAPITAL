@@ -123,6 +123,43 @@ class UnifiedFondaTests(unittest.TestCase):
         self.assertEqual(result["biases"]["usd"], "UNAVAILABLE")
         self.assertEqual(result["quality"], "MINIMAL")
 
+    def test_explicit_manual_neutral_is_covered_but_untouched_zero_is_not(self):
+        v13 = {
+            "auto_pillars": {
+                "usd": {"inflation": None, "labor": None, "yields": None},
+                "eur": {"hicp": 1, "growth": 1, "spread": 1},
+                "gold": {"real": 1, "usd": 1},
+            },
+            "coverage_weight_pct": {"usd": 0, "eur": 60, "gold": 60},
+        }
+        manual = {
+            "manual_confirmed": True,
+            "manual_pillars": {"usd": {"fed": 0, "risk": 0}},
+            "manual_touched": ["usd.fed"],
+        }
+        result = build_final_macro(v13, manual)
+        self.assertEqual(result["coverage_pct"]["usd"], 30.0)
+        self.assertIsNone(result["scores"]["usd"])
+        self.assertEqual(result["pillars"]["usd"]["fed"], 0)
+
+    def test_legacy_zero_defaults_are_not_assumed_to_be_manual_neutral(self):
+        v13 = {
+            "auto_pillars": {
+                "usd": {"inflation": None, "labor": None, "yields": None},
+                "eur": {"hicp": 1, "growth": 1, "spread": 1},
+                "gold": {"real": 1, "usd": 1},
+            },
+            "coverage_weight_pct": {"usd": 0, "eur": 60, "gold": 60},
+        }
+        manual = {
+            "manual_confirmed": True,
+            "manual_pillars": {"usd": {"fed": 0, "risk": 0}},
+        }
+        result = build_final_macro(v13, manual)
+        self.assertEqual(result["coverage_pct"]["usd"], 0.0)
+        self.assertIsNone(result["scores"]["usd"])
+        self.assertEqual(result["biases"]["usd"], "UNAVAILABLE")
+
     def test_fusion_is_60_40_and_marks_missing_component_partial(self):
         now = datetime(2026, 12, 4, tzinfo=timezone.utc)
         full = build_fusion_record(
