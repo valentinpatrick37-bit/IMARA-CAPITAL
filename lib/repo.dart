@@ -60,7 +60,7 @@ class Repo {
   static Future<Map<String, dynamic>> accountPolicy(String accountId) async {
     final row = await sb
         .from('mt5_account_policies')
-        .select('policy,max_open_risk_pct')
+        .select('policy,max_open_risk_pct,allowed_symbols')
         .eq('account_id', accountId)
         .maybeSingle();
     final raw = row?['policy'];
@@ -68,6 +68,9 @@ class Repo {
         ? Map<String, dynamic>.from(raw)
         : <String, dynamic>{};
     policy['max_open_risk_pct'] ??= row?['max_open_risk_pct'] ?? 2.0;
+    policy['allowed_symbols'] ??= row?['allowed_symbols'] is List
+        ? List<String>.from(row!['allowed_symbols'])
+        : ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
     return policy;
   }
 
@@ -83,6 +86,8 @@ class Repo {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
       if (policy['max_open_risk_pct'] is num)
         'max_open_risk_pct': policy['max_open_risk_pct'],
+      if (policy['allowed_symbols'] is List)
+        'allowed_symbols': List<String>.from(policy['allowed_symbols']),
     };
     await sb
         .from('mt5_account_policies')
