@@ -1724,6 +1724,51 @@ class Bot:
             E = Engine(s, sym); E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
         return s.engines[sym]
 
+    def resolve_symbol(s, base):
+        """Resolve an app pair (EURJPY) to the exact broker symbol, including a suffix."""
+        name = str(base).upper().strip()
+        info = mt5.symbol_info(name)
+        if info is not None:
+            return name
+        try:
+            candidates = mt5.symbols_get(group=name + "*") or []
+        except Exception:
+            candidates = []
+        matches = []
+        for item in candidates:
+            candidate = str(getattr(item, "name", "") or "").strip()
+            if candidate.upper().startswith(name):
+                matches.append(candidate)
+        return sorted(matches, key=lambda x: (len(x) - len(name), x))[0] if matches else None
+
+    def ensure_remote_engines(s):
+        """Add engines for symbols authorized by the selected account's remote policy."""
+        C = s.C
+        desired = [x.strip() for x in C.symbols.split(",") if x.strip()]
+        remote_symbols = s.risk.remote.get("allowed_symbols")
+        if isinstance(remote_symbols, list):
+            desired.extend(str(x).strip() for x in remote_symbols if str(x).strip())
+        desired = list(dict.fromkeys(x.upper() for x in desired))
+        for base in desired:
+            actual = s.resolve_symbol(base)
+            if actual is None or actual in s.engines:
+                continue
+            try:
+                E = s.get_engine(actual)
+                if not s.load_engine_data(E):
+                    raise RuntimeError("historique indisponible")
+                sigs = E.process_new()
+                rates = mt5.copy_rates_from_pos(actual, tf_const(C.chart_tf), 0, 1)
+                s.cur_open[actual] = int(rates[0]["time"]) if rates is not None and len(rates) else None
+                s.handle(E, sigs, time.time())
+                s.log("Symbole autorisé chargé depuis TradeSync : %s (base %s)" % (actual, base))
+            except Exception as exc:
+                errors = getattr(s, "remote_engine_errors", set())
+                if base not in errors:
+                    s.log("Symbole TradeSync %s non chargé : %s" % (base, str(exc)[:140]))
+                    errors.add(base)
+                    s.remote_engine_errors = errors
+
     def load_engine_data(s, E):
         C = s.C; n = int(C.history_bars)
         dc = s.fetch(E.sym, C.chart_tf, n)
@@ -2028,7 +2073,13 @@ class Bot:
         C = s.C
         try:
             s.connect()
-            for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: s.get_engine(sym)
+            s.engines = {}; s.cur_open = {}; s.remote_engine_errors = set()
+            # Charge la politique par compte avant de créer les moteurs de paire.
+            if (C.rg_account_id or "").strip():
+                s._remote_fetch()
+            s.ensure_remote_engines()
+            if not s.engines:
+                raise RuntimeError("Aucun symbole MT5 configuré/disponible pour ce compte.")
             s.fonda.refresh(); s.fonda.load_news()
             s.running = True
             s.log("Chargement de l'historique et warm-up du moteur...")
@@ -2063,7 +2114,7 @@ class Bot:
                                         s.manage_wick_bar(E, len(E.T) - 1)
                                 else:
                                     s.handle(E, sigs, now)
-                    s.remote_tick(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
+                    s.remote_tick(); s.ensure_remote_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
                 except Exception as ex:
                     s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
                 time.sleep(max(0.2, C.poll_seconds))
