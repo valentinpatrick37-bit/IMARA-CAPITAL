@@ -51,6 +51,18 @@ class FondaConsumerTests(unittest.TestCase):
         allowed, _ = self.fonda.allows("EURUSD", 1)
         self.assertTrue(allowed)
 
+    def test_gate_settings_are_reloaded_within_30_seconds(self):
+        self.bot.C.fonda_refresh_min = 15  # legacy local value must not slow down central gate sync
+        self.bot.C.fonda_recap_times = ""
+        self.bot.C.dispTz = "UTC"
+        self.bot.C.tg_ev_fonda = False
+        self.fonda.upd = 0.0
+        self.fonda.ev_upd = __import__("time").time()
+        calls = []
+        self.fonda.refresh = lambda: calls.append("refresh")
+        self.fonda.tick()
+        self.assertEqual(calls, ["refresh"])
+
     def test_neutral_is_handled_identically_even_if_legacy_local_switch_differs(self):
         self.fonda.available = True
         self.fonda.st["eur"] = "NEUTRE"
