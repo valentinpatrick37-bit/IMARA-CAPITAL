@@ -2135,16 +2135,20 @@ def _v13_has(text: str, words: tuple[str, ...]) -> bool:
 def _surprise_family(name: str) -> tuple[str, int, float] | None:
     """(famille, polarité pour la devise, échelle relative) ; None si polarité inconnue (on ne devine pas)."""
     t = _plain_text(name)
-    if _v13_has(t, ("unemployment rate", "jobless claims", "initial claims", "continuing claims", "claimant count")):
+    if _v13_has(t, ("unemployment rate", "jobless claims", "initial claims", "continuing claims",
+                    "claimant count", "jobless", "unemployment")):
         return ("labor", -1, 0.10)
     if _v13_has(t, ("cpi", "ppi", "pce", "hicp", "inflation", "consumer prices", "producer prices", "price index")):
         return ("inflation", +1, 0.25)
-    if _v13_has(t, ("nonfarm", "payroll", "payrolls", "employment change", "adp", "average hourly earnings",
-                    "average earnings", "wage", "wages", "jolts", "job openings")):
+    if _v13_has(t, ("nonfarm", "payroll", "payrolls", "employment change", "employment rate", "employment",
+                    "adp", "average hourly earnings", "average earnings", "cash earnings",
+                    "labor earnings", "labour earnings", "wage", "wages", "jolts", "job openings",
+                    "job vacancies", "labor force", "labour force")):
         return ("labor", +1, 0.20)
     if _v13_has(t, ("gdp", "gross domestic product", "retail sales", "pmi", "ism", "industrial production",
                     "durable goods", "consumer confidence", "consumer sentiment", "zew", "ifo", "business climate",
-                    "sentix", "factory orders")):
+                    "sentix", "factory orders", "household spending", "household expenditure",
+                    "machinery orders", "tankan")):
         return ("growth", +1, 0.20)
     return None
 

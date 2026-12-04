@@ -12,7 +12,11 @@
   "supabase_user_id": "UUID de ton utilisateur (Supabase > Authentication > Users)",
 
   "eu_calendar_countries": "EU,DE,FR,IT,ES",
+  "gb_calendar_countries": "GB",
+  "jp_calendar_countries": "JP",
   "eurusd_symbols": ["EURUSD"],
+  "gbpusd_symbols": ["GBPUSD"],
+  "usdjpy_symbols": ["USDJPY"],
   "surprise_scoring_enabled": true,
   "surprise_half_life_hours": 48,
   "surprise_lookback_days": 7

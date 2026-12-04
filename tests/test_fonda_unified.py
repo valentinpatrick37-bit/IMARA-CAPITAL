@@ -4,12 +4,22 @@ from datetime import datetime, timedelta, timezone
 from fonda_engine_v1_3_0 import (
     _fonda_h4_z_from_bars,
     _grouped_surprise_sum,
+    _surprise_family,
     build_final_macro,
     build_fusion_record,
 )
 
 
 class UnifiedFondaTests(unittest.TestCase):
+    def test_gb_jp_calendar_publication_names_map_to_expected_macro_families(self):
+        self.assertEqual(_surprise_family("UK CPI y/y"), ("inflation", 1, 0.25))
+        self.assertEqual(_surprise_family("UK Claimant Count Change"), ("labor", -1, 0.10))
+        self.assertEqual(_surprise_family("UK Average Weekly Earnings 3m/y"), ("labor", 1, 0.20))
+        self.assertEqual(_surprise_family("Japan Labour Cash Earnings y/y"), ("labor", 1, 0.20))
+        self.assertEqual(_surprise_family("Japan Household Spending y/y"), ("growth", 1, 0.20))
+        self.assertEqual(_surprise_family("Japan GDP q/q"), ("growth", 1, 0.20))
+        self.assertIsNone(_surprise_family("BoJ monetary policy statement"))
+
     def _v13(self):
         return {
             "quality": "FULL",
