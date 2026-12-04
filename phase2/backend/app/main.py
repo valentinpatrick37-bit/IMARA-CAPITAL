@@ -125,7 +125,8 @@ def publish_fonda(body: dict, terminal=Depends(resolve_terminal)):
     db().table("fonda_reports").upsert({
         "user_id":terminal["user_id"], "report_date":report["report_date"],
         "slot":body.get("slot","morning"), "slot_idx":int(body.get("slot_idx",0)),
-        "pillars":report["pillars"], "scores":report["scores"], "notes":report["notes"]
+        "pillars":report["pillars"], "scores":report["scores"], "notes":report["notes"],
+        "manual_confirmed":True
     }, on_conflict="user_id,report_date,slot").execute()
     return report
 
