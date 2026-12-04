@@ -456,7 +456,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
           },
         ),
         const SizedBox(height: 8),
-        const Text('Les interrupteurs et les risques ci-dessous ne s’appliquent qu’à cette paire. Ils ne peuvent pas réactiver une stratégie désactivée au niveau du compte. Le risque choisi est toujours plafonné par le risque maximum par trade du compte. Enregistrer cette paire l’ajoute au démarrage des bots si elle est autorisée et reconnue chez le broker.',
+        const Text('Ces interrupteurs et risques par paire s’appliquent au bot Python multi-stratégie. L’EA TradeSync Execution MQL5 conserve les limites de compte et les risques de base par stratégie, mais n’utilise pas encore les surcharges pair/stratégie. Les règles Python ne peuvent pas réactiver une stratégie désactivée au niveau du compte. Le risque choisi reste plafonné par le risque maximum par trade du compte. Enregistrer cette paire l’ajoute au démarrage du bot si elle est autorisée et reconnue chez le broker.',
           style: TextStyle(color: Palette.muted, fontSize: 12)),
         const SizedBox(height: 8),
         for (final entry in _stratLabels.entries)
