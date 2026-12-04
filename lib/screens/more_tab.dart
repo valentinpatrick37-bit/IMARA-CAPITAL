@@ -209,6 +209,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 }
 
 
+
 class ExecutionSettingsScreen extends StatefulWidget {
   const ExecutionSettingsScreen({super.key});
   @override
@@ -216,70 +217,160 @@ class ExecutionSettingsScreen extends StatefulWidget {
 }
 
 class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
+  static const List<String> _pairs = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
+  static const Map<String, String> _strategyLabels = {
+    'ema': 'EMA Pullback',
+    'asian_reint': 'Asian Range · réintégration',
+    'asian_brk': 'Asian Range · breakout',
+    'wick': 'Wick Impulse',
+  };
+  static const Map<String, String> _legacyRiskKeys = {
+    'ema': 'risk_ema_pullback_pct',
+    'asian_reint': 'risk_asian_range_reintegration_pct',
+    'asian_brk': 'risk_asian_range_breakout_pct',
+    'wick': 'risk_wick_impulse_pct',
+  };
+
   final _risk = TextEditingController();
   final _daily = TextEditingController();
   final _drawdown = TextEditingController();
   final _positions = TextEditingController();
   final _openRisk = TextEditingController();
-  final _riskEma = TextEditingController();
-  final _riskBreakout = TextEditingController();
-  final _riskReintegration = TextEditingController();
-  final _riskWick = TextEditingController();
   final _tradesPerDay = TextEditingController();
+
   final Set<String> _symbols = {'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'};
+  final Map<String, Map<String, bool>> _enabled = {};
+  final Map<String, Map<String, TextEditingController>> _risks = {};
   List<Map<String, dynamic>> _accounts = [];
   String? _selectedAccountId;
   bool _executionEnabled = false;
   bool _fondaEnabled = true;
   bool _killSwitch = true;
-  static const Map<String, String> _stratLabels = {'ema': 'EMA Pullback', 'asian_reint': 'Asian Range · réintégration', 'asian_brk': 'Asian Range · breakout', 'wick': 'Wick Scalp'};
-  final Map<String, bool> _strats = {'ema': false, 'asian_reint': false, 'asian_brk': false, 'wick': false};
-  bool _stratsDefined = false;
-  bool _stratsTouched = false;
   bool _loading = true;
   bool _saving = false;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+  }
+
   @override
-  void dispose() { _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose(); _riskEma.dispose(); _riskBreakout.dispose(); _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose(); super.dispose(); }
+  void dispose() {
+    _risk.dispose();
+    _daily.dispose();
+    _drawdown.dispose();
+    _positions.dispose();
+    _openRisk.dispose();
+    _tradesPerDay.dispose();
+    _disposePairControllers();
+    super.dispose();
+  }
+
+  void _disposePairControllers() {
+    for (final fields in _risks.values) {
+      for (final controller in fields.values) {
+        controller.dispose();
+      }
+    }
+    _risks.clear();
+    _enabled.clear();
+  }
+
+  double _legacyRisk(Map<String, dynamic> policy, String strategy) {
+    final rawValue = policy[_legacyRiskKeys[strategy]!] ??
+        policy['risk_per_trade_pct'] ?? 0.50;
+    final value = double.tryParse(rawValue.toString().replaceAll(',', '.'));
+    return value != null && value > 0 && value <= 2 ? value : 0.25;
+  }
 
   Future<void> _load() async {
     try {
-      _accounts = await Repo.accounts();
-      final mt5Accounts = _accounts.where((a) => a['mt5_login'] != null && a['mt5_server'] != null).toList();
-      _accounts = mt5Accounts;
+      final all = await Repo.accounts();
+      _accounts = all
+          .where((account) => account['mt5_login'] != null && account['mt5_server'] != null)
+          .toList();
       if (_accounts.isNotEmpty) {
         _selectedAccountId = _accounts.first['id']?.toString();
         await _loadSelectedPolicy();
       }
-    } catch (e) { if (mounted) toast(context, 'Chargement impossible : $e'); }
+    } catch (e) {
+      if (mounted) toast(context, 'Chargement impossible : $e');
+    }
     if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _loadSelectedPolicy() async {
     final id = _selectedAccountId;
     if (id == null) return;
-    final p = await Repo.accountPolicy(id);
-    _risk.text = '${p['risk_per_trade_pct'] ?? 0.50}';
-    _daily.text = '${p['max_daily_loss_pct'] ?? 2.00}';
-    _drawdown.text = '${p['max_drawdown_pct'] ?? 4.00}';
-    _positions.text = '${p['max_simultaneous_positions'] ?? 5}';
-    _openRisk.text = '${p['max_open_risk_pct'] ?? 2.00}';
-    _riskEma.text = '${p['risk_ema_pullback_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
-    _riskBreakout.text = '${p['risk_asian_range_breakout_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
-    _riskReintegration.text = '${p['risk_asian_range_reintegration_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
-    _riskWick.text = '${p['risk_wick_impulse_pct'] ?? p['risk_per_trade_pct'] ?? 0.50}';
-    _tradesPerDay.text = '${p['max_trades_per_day'] ?? 5}';
-    _symbols..clear()..addAll((p['allowed_symbols'] is List) ? List<String>.from(p['allowed_symbols']) : ['XAUUSD','EURUSD','GBPUSD','USDJPY']);
-    _executionEnabled = p['execution_enabled'] == true;
-    _fondaEnabled = p['fonda_enabled'] != false;
-    _killSwitch = p['kill_switch'] != false;
-    final st = p['strategies'];
-    _stratsDefined = st is Map;
-    _stratsTouched = false;
-    for (final k in _strats.keys.toList()) { _strats[k] = (st is Map && st[k] == true); }
+    final policy = await Repo.accountPolicy(id);
+
+    _risk.text = (policy['risk_per_trade_pct'] ?? 0.50).toString();
+    _daily.text = (policy['max_daily_loss_pct'] ?? 2.00).toString();
+    _drawdown.text = (policy['max_drawdown_pct'] ?? 4.00).toString();
+    _positions.text = (policy['max_simultaneous_positions'] ?? 5).toString();
+    _openRisk.text = (policy['max_open_risk_pct'] ?? 2.00).toString();
+    _tradesPerDay.text = (policy['max_trades_per_day'] ?? 5).toString();
+
+    _symbols
+      ..clear()
+      ..addAll(policy['allowed_symbols'] is List
+          ? List<String>.from(policy['allowed_symbols'])
+          : ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY']);
+
+    _executionEnabled = policy['execution_enabled'] == true;
+    _fondaEnabled = policy['fonda_enabled'] != false;
+    _killSwitch = policy['kill_switch'] != false;
+
+    _disposePairControllers();
+    final rawPairPolicy = policy['pair_strategy_policy'];
+    final pairPolicy = rawPairPolicy is Map
+        ? Map<String, dynamic>.from(rawPairPolicy)
+        : null;
+    final legacyStrategies = policy['strategies'] is Map
+        ? Map<String, dynamic>.from(policy['strategies'])
+        : <String, dynamic>{};
+
+    for (final symbol in _pairs) {
+      final rawSymbol = pairPolicy != null && pairPolicy[symbol] is Map
+          ? Map<String, dynamic>.from(pairPolicy[symbol])
+          : <String, dynamic>{};
+      _enabled[symbol] = {};
+      _risks[symbol] = {};
+
+      for (final strategy in _strategyLabels.keys) {
+        final saved = rawSymbol[strategy] is Map
+            ? Map<String, dynamic>.from(rawSymbol[strategy])
+            : null;
+        final legacyOn = pairPolicy == null &&
+            _symbols.contains(symbol) &&
+            legacyStrategies[strategy] == true;
+        _enabled[symbol]![strategy] =
+            saved != null ? saved['enabled'] == true : legacyOn;
+
+        final riskValue = saved?['risk_pct'] ?? _legacyRisk(policy, strategy);
+        _risks[symbol]![strategy] =
+            TextEditingController(text: riskValue.toString());
+      }
+    }
     if (mounted) setState(() {});
+  }
+
+  Map<String, dynamic> _buildPairPolicy() {
+    final result = <String, dynamic>{};
+    for (final symbol in _pairs) {
+      final strategies = <String, dynamic>{};
+      for (final strategy in _strategyLabels.keys) {
+        strategies[strategy] = {
+          'enabled': _enabled[symbol]?[strategy] == true,
+          'risk_pct': double.parse(
+            _risks[symbol]![strategy]!.text.replaceAll(',', '.'),
+          ),
+        };
+      }
+      result[symbol] = strategies;
+    }
+    return result;
   }
 
   Future<void> _save() async {
@@ -288,94 +379,249 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     final dd = double.tryParse(_drawdown.text.replaceAll(',', '.'));
     final positions = int.tryParse(_positions.text);
     final openRisk = double.tryParse(_openRisk.text.replaceAll(',', '.'));
-    final riskEma = double.tryParse(_riskEma.text.replaceAll(',', '.'));
-    final riskBreakout = double.tryParse(_riskBreakout.text.replaceAll(',', '.'));
-    final riskReintegration = double.tryParse(_riskReintegration.text.replaceAll(',', '.'));
-    final riskWick = double.tryParse(_riskWick.text.replaceAll(',', '.'));
     final tradesPerDay = int.tryParse(_tradesPerDay.text);
-    if (_selectedAccountId == null) { toast(context, 'Ajoute d’abord un compte MT5.'); return; }
-    if (risk == null || daily == null || dd == null || positions == null || openRisk == null ||
-        riskEma == null || riskBreakout == null || riskReintegration == null || riskWick == null || tradesPerDay == null ||
-        risk <= 0 || risk > 2 || daily <= 0 || daily > 10 || dd <= 0 || dd > 20 ||
-        positions < 1 || positions > 20 || openRisk <= 0 || openRisk > 10 ||
-        [riskEma, riskBreakout, riskReintegration, riskWick].any((v) => v <= 0 || v > 2) ||
-        tradesPerDay < 1 || tradesPerDay > 50 || _symbols.isEmpty) {
-      toast(context, 'Valeurs invalides. Vérifie les limites et sélectionne au moins un instrument.'); return;
+
+    if (_selectedAccountId == null) {
+      toast(context, 'Ajoute d’abord un compte MT5.');
+      return;
     }
+
+    String? invalidPair;
+    for (final symbol in _pairs) {
+      for (final strategy in _strategyLabels.keys) {
+        final value = double.tryParse(
+          _risks[symbol]![strategy]!.text.replaceAll(',', '.'),
+        );
+        if (value == null || value <= 0 || value > 2) {
+          invalidPair = '$symbol / ${_strategyLabels[strategy]}';
+          break;
+        }
+      }
+      if (invalidPair != null) break;
+    }
+
+    if (risk == null || daily == null || dd == null || positions == null ||
+        openRisk == null || tradesPerDay == null ||
+        risk <= 0 || risk > 2 || daily <= 0 || daily > 10 ||
+        dd <= 0 || dd > 20 || positions < 1 || positions > 20 ||
+        openRisk <= 0 || openRisk > 10 || tradesPerDay < 1 ||
+        tradesPerDay > 50 || _symbols.isEmpty || invalidPair != null) {
+      toast(
+        context,
+        invalidPair != null
+            ? 'Risque invalide pour $invalidPair. Maximum : 2 %.'
+            : 'Valeurs invalides. Vérifie les limites et sélectionne au moins un instrument.',
+      );
+      return;
+    }
+
     setState(() => _saving = true);
     try {
       await Repo.saveAccountPolicy(_selectedAccountId!, {
-        'risk_per_trade_pct': risk, 'max_daily_loss_pct': daily,
-        'max_drawdown_pct': dd, 'max_simultaneous_positions': positions,
-        'max_open_risk_pct': openRisk, 'allowed_symbols': _symbols.toList()..sort(),
-        'risk_ema_pullback_pct': riskEma,
-        'risk_asian_range_breakout_pct': riskBreakout,
-        'risk_asian_range_reintegration_pct': riskReintegration,
-        'risk_wick_impulse_pct': riskWick,
+        'risk_per_trade_pct': risk,
+        'max_daily_loss_pct': daily,
+        'max_drawdown_pct': dd,
+        'max_simultaneous_positions': positions,
+        'max_open_risk_pct': openRisk,
+        'allowed_symbols': _symbols.toList()..sort(),
+        'pair_strategy_policy': _buildPairPolicy(),
         'max_trades_per_day': tradesPerDay,
         'fonda_enabled': _fondaEnabled,
-        'execution_enabled': _executionEnabled, 'kill_switch': _killSwitch,
-        if (_stratsDefined || _stratsTouched) 'strategies': Map<String, bool>.from(_strats),
+        'execution_enabled': _executionEnabled,
+        'kill_switch': _killSwitch,
       });
-      if (_stratsTouched) { _stratsDefined = true; _stratsTouched = false; }
-      if (mounted) toast(context, 'Paramètres enregistrés. Ils seront récupérés par TradeSync au prochain contrôle.');
-    } catch (e) { if (mounted) toast(context, 'Erreur d’enregistrement : $e'); }
+      if (mounted) {
+        toast(context, 'Paramètres enregistrés. TradeSync récupérera les règles par paire au prochain contrôle.');
+      }
+    } catch (e) {
+      if (mounted) toast(context, 'Erreur d’enregistrement : $e');
+    }
     if (mounted) setState(() => _saving = false);
   }
 
-  Widget _number(String label, TextEditingController c, String suffix) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(labelText: label, suffixText: suffix)),
-  );
+  Widget _number(String label, TextEditingController controller, String suffix) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: label, suffixText: suffix),
+        ),
+      );
+
+  Widget _pairPolicyPanel(String symbol) {
+    final activeCount = _strategyLabels.keys
+        .where((key) => _enabled[symbol]?[key] == true)
+        .length;
+    final allowed = _symbols.contains(symbol);
+
+    return Panel(
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(top: 8),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+            Pill(
+              allowed ? 'AUTORISÉ' : 'NON AUTORISÉ',
+              allowed ? Palette.green : Palette.muted,
+            ),
+          ],
+        ),
+        subtitle: Text(
+          '$activeCount stratégie(s) active(s) · paramètres propres à cette paire',
+          style: const TextStyle(color: Palette.muted, fontSize: 11),
+        ),
+        children: [
+          for (final entry in _strategyLabels.entries)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(entry.value),
+                  value: _enabled[symbol]?[entry.key] == true,
+                  onChanged: (value) => setState(() {
+                    _enabled[symbol]![entry.key] = value;
+                  }),
+                ),
+                if (_enabled[symbol]?[entry.key] == true)
+                  _number(
+                    'Risque ${entry.value} sur $symbol',
+                    _risks[symbol]![entry.key]!,
+                    '%',
+                  ),
+                const Divider(height: 8),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('TradeSync Execution')),
-    body: _loading ? const LoadingBox() : ListView(padding: const EdgeInsets.all(16), children: [
-      const Panel(child: Text('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.')),
-      const SectionTitle('Compte MT5 concerné'),
-      if (_accounts.isEmpty) const Panel(child: Text('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.'))
-      else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: const InputDecoration(labelText: 'Compte'), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
-      const SectionTitle('Gestion du risque'),
-      _number('Risque maximum par trade', _risk, '%'),
-      _number('Perte quotidienne maximale', _daily, '%'),
-      _number('Drawdown maximal', _drawdown, '%'),
-      _number('Positions simultanées maximum', _positions, 'positions'),
-      _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
-      const SectionTitle('Risque par stratégie'),
-      const Text('Ces quatre risques sont transmis à l’EA MQL5. Le bot Python conserve le plafond général par trade et ses réglages de stratégie locaux.' , style: TextStyle(color: Palette.muted, fontSize: 12)),
-      _number('EMA Pullback', _riskEma, '%'),
-      _number('Asian Range · breakout', _riskBreakout, '%'),
-      _number('Asian Range · réintégration', _riskReintegration, '%'),
-      _number('Wick Impulse', _riskWick, '%'),
-      _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
-      const SectionTitle('Instruments autorisés'),
-      Panel(child: Column(children: [for (final symbol in ['XAUUSD','EURUSD','GBPUSD','USDJPY']) CheckboxListTile(
-        contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
-        onChanged: (v) => setState(() { if (v == true) { _symbols.add(symbol); } else { _symbols.remove(symbol); } }),
-      )])),
-      const SectionTitle('Stratégies actives (ce compte)'),
-      Panel(child: Column(children: [
-        for (final e in _stratLabels.entries)
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(e.value), value: _strats[e.key] ?? false, onChanged: (v) => setState(() { _strats[e.key] = v; _stratsTouched = true; })),
-        if (!_stratsDefined && !_stratsTouched)
-          const Text('Non défini dans l’app : le bot garde son réglage local tant que tu ne modifies pas ces interrupteurs. Dès que tu en modifies un, les quatre sont enregistrés tels qu’affichés.', style: TextStyle(color: Palette.muted, fontSize: 12)),
-      ])),
-      const SectionTitle('FONDA par compte'),
-      Panel(child: Column(children: [
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Le réglage est enregistré par compte, mais il n’est pas encore branché au filtre macro qui autorise les entrées. Il ne bloque donc pas encore les trades. Les protections de risque restent actives.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
-      ])),
-      const SectionTitle('Contrôles d’exécution'),
-      Panel(child: Column(children: [
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Autoriser les nouvelles exécutions démo'), subtitle: const Text('Ne désactive pas le verrou local de l’EA ni l’approbation serveur.'), value: _executionEnabled, onChanged: (v) => setState(() => _executionEnabled = v)),
-        const Divider(),
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Kill switch d’urgence'), subtitle: const Text('Activé = aucune nouvelle position ne peut être ouverte.'), value: _killSwitch, onChanged: (v) => setState(() => _killSwitch = v)),
-      ])),
-      const SizedBox(height: 16),
-      FilledButton.icon(onPressed: _saving || _accounts.isEmpty ? null : _save, icon: const Icon(Icons.save), label: Text(_saving ? 'Enregistrement…' : 'Enregistrer les paramètres')),
-      const SizedBox(height: 10),
-      const Text('Sécurité : les modifications depuis l’application ne permettent pas de passer un compte live en mode exécution. Les tests démo et l’approbation serveur restent obligatoires.', style: TextStyle(color: Palette.muted, fontSize: 12)),
-    ]),
+    body: _loading
+        ? const LoadingBox()
+        : ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Panel(
+                child: Text(
+                  'Paramètres séparés par compte MT5. Les stratégies et risques ci-dessous sont définis par paire ; le plafond global, les limites de perte et le kill switch restent communs au compte.',
+                ),
+              ),
+              const SectionTitle('Compte MT5 concerné'),
+              if (_accounts.isEmpty)
+                const Panel(
+                  child: Text('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.'),
+                )
+              else
+                DropdownButtonFormField<String>(
+                  value: _selectedAccountId,
+                  decoration: const InputDecoration(labelText: 'Compte'),
+                  items: [
+                    for (final account in _accounts)
+                      DropdownMenuItem(
+                        value: account['id'].toString(),
+                        child: Text(
+                          '${account['name']} · ${account['kind']} · ${account['mt5_login']}',
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) async {
+                    setState(() => _selectedAccountId = value);
+                    await _loadSelectedPolicy();
+                  },
+                ),
+              const SectionTitle('Gestion du risque global'),
+              _number('Risque maximum par trade', _risk, '%'),
+              _number('Perte quotidienne maximale', _daily, '%'),
+              _number('Drawdown maximal', _drawdown, '%'),
+              _number('Positions simultanées maximum', _positions, 'positions'),
+              _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
+              _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
+              const SectionTitle('Instruments autorisés'),
+              Panel(
+                child: Column(
+                  children: [
+                    for (final symbol in _pairs)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(symbol),
+                        subtitle: symbol == 'EURJPY'
+                            ? const Text('Nouveau · FONDA JPY prévu dans une prochaine étape')
+                            : null,
+                        value: _symbols.contains(symbol),
+                        onChanged: (value) => setState(() {
+                          if (value == true) {
+                            _symbols.add(symbol);
+                          } else {
+                            _symbols.remove(symbol);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+              const SectionTitle('Stratégies et risque par paire'),
+              const Text(
+                'Chaque paire possède ses propres interrupteurs et ses propres risques par stratégie. Une stratégie désactivée sur EURUSD peut rester active sur XAUUSD. Une paire doit aussi être cochée dans Instruments autorisés pour être exécutée.',
+                style: TextStyle(color: Palette.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              for (final symbol in _pairs) _pairPolicyPanel(symbol),
+              const SectionTitle('FONDA par compte'),
+              Panel(
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('FONDA activé'),
+                  subtitle: const Text(
+                    'Le FONDA unifié est en cours de validation sur XAUUSD et EURUSD. Les paires GBP et JPY seront ajoutées ensuite.',
+                  ),
+                  value: _fondaEnabled,
+                  onChanged: (value) => setState(() => _fondaEnabled = value),
+                ),
+              ),
+              const SectionTitle('Contrôles d’exécution'),
+              Panel(
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Autoriser les nouvelles exécutions démo'),
+                      subtitle: const Text(
+                        'Le serveur et l’EA exigent toujours un compte démo et une approbation explicite. Les comptes prop/live restent bloqués.',
+                      ),
+                      value: _executionEnabled,
+                      onChanged: (value) => setState(() => _executionEnabled = value),
+                    ),
+                    const Divider(),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Kill switch d’urgence'),
+                      subtitle: const Text('Activé = aucune nouvelle position ne peut être ouverte.'),
+                      value: _killSwitch,
+                      onChanged: (value) => setState(() => _killSwitch = value),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _saving || _accounts.isEmpty ? null : _save,
+                icon: const Icon(Icons.save),
+                label: Text(_saving ? 'Enregistrement…' : 'Enregistrer les paramètres'),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'La matrice par paire sera appliquée par TradeSync Execution après compilation et installation de la version MQL5 mise à jour. Le bot Python recevra également les mêmes réglages via RiskGuard.',
+                style: TextStyle(color: Palette.muted, fontSize: 11),
+              ),
+            ],
+          ),
   );
 }

@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Iterable
 
-ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"}
+PAIR_STRATEGIES = {"ema", "asian_reint", "asian_brk", "wick"}
 RISK_PER_TRADE_PCT = 0.50
 MAX_DAILY_LOSS_PCT = 2.00
 MAX_DRAWDOWN_PCT = 4.00
@@ -36,13 +37,47 @@ def normalize_account_policy(policy: dict) -> dict:
     if not 1 <= positions <= 20: raise ValueError("max_simultaneous_positions out of range")
     if not (isfinite(open_risk) and 0 < open_risk <= 10): raise ValueError("max_open_risk_pct out of range")
     if not allowed: raise ValueError("allowed_symbols is empty or unsupported")
+
+    pair_policy_raw = policy.get("pair_strategy_policy")
+    pair_policy = None
+    if pair_policy_raw is not None:
+        if not isinstance(pair_policy_raw, dict):
+            raise ValueError("pair_strategy_policy must be an object")
+        pair_policy = {}
+        for raw_symbol, raw_strategies in pair_policy_raw.items():
+            symbol = str(raw_symbol).strip().upper()
+            if symbol not in ALLOWED_SYMBOLS:
+                raise ValueError(f"pair_strategy_policy contains unsupported symbol: {raw_symbol}")
+            if not isinstance(raw_strategies, dict):
+                raise ValueError(f"pair_strategy_policy[{symbol}] must be an object")
+            pair_policy[symbol] = {}
+            for strategy, rule in raw_strategies.items():
+                if strategy not in PAIR_STRATEGIES:
+                    raise ValueError(f"unknown strategy for {symbol}: {strategy}")
+                if not isinstance(rule, dict):
+                    raise ValueError(f"pair_strategy_policy[{symbol}][{strategy}] must be an object")
+                enabled = rule.get("enabled")
+                if not isinstance(enabled, bool):
+                    raise ValueError(f"pair_strategy_policy[{symbol}][{strategy}].enabled must be boolean")
+                try:
+                    pair_risk = float(rule.get("risk_pct"))
+                except (TypeError, ValueError):
+                    raise ValueError(f"pair strategy risk missing or invalid: {symbol}/{strategy}")
+                if not isfinite(pair_risk) or not 0 < pair_risk <= 2:
+                    raise ValueError(f"pair strategy risk out of range: {symbol}/{strategy}")
+                pair_policy[symbol][strategy] = {
+                    "enabled": enabled,
+                    "risk_pct": pair_risk,
+                }
+
     return {
         "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
         "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
         "max_open_risk_pct": open_risk, "allowed_symbols": allowed,
         "execution_enabled": policy.get("execution_enabled") is True,
         "kill_switch": policy.get("kill_switch") is not False,
-        **({"strategies": {k: policy["strategies"][k] is True for k in ("ema", "asian_reint", "asian_brk", "wick") if k in policy["strategies"]}} if isinstance(policy.get("strategies"), dict) else {}),
+        **({"strategies": {k: policy["strategies"][k] is True for k in PAIR_STRATEGIES if k in policy["strategies"]}} if isinstance(policy.get("strategies"), dict) else {}),
+        **({"pair_strategy_policy": pair_policy} if pair_policy is not None else {}),
     }
 
 @dataclass(frozen=True)
@@ -172,5 +207,6 @@ def build_execution_config(account_id: str, account_kind: str, policy_row: dict 
         "execution_enabled": execution_enabled,
         "kill_switch": normalized["kill_switch"],
         "fonda_enabled": fonda_enabled,
+        **({"pair_strategy_policy": normalized["pair_strategy_policy"]} if "pair_strategy_policy" in normalized else {}),
         "policy_configured": bool(policy_row),
     }

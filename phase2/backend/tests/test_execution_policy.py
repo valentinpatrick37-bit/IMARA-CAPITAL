@@ -16,7 +16,7 @@ def test_configured_limits_are_exact():
     assert MAX_DAILY_LOSS_PCT == 2.00
     assert MAX_DRAWDOWN_PCT == 4.00
     assert MAX_SIMULTANEOUS_POSITIONS == 5
-    assert ALLOWED_SYMBOLS == {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+    assert ALLOWED_SYMBOLS == {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"}
 
 def test_valid_demo_order_passes_policy():
     assert check() == []

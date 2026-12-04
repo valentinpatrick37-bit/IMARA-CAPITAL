@@ -2,15 +2,15 @@ import pytest
 from app.execution_policy import normalize_account_policy
 
 
-def test_normalizes_four_symbol_account_policy():
+def test_normalizes_five_symbol_account_policy_including_eurjpy():
     p = normalize_account_policy({
         "risk_per_trade_pct": 0.5, "max_daily_loss_pct": 2,
         "max_drawdown_pct": 4, "max_simultaneous_positions": 5,
         "max_open_risk_pct": 2,
-        "allowed_symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"],
+        "allowed_symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"],
         "execution_enabled": True, "kill_switch": False,
     })
-    assert p["allowed_symbols"] == ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"]
+    assert p["allowed_symbols"] == ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"]
     assert p["max_open_risk_pct"] == 2
     assert p["execution_enabled"] is True and p["kill_switch"] is False
 
@@ -117,3 +117,47 @@ def test_execution_config_preserves_strategy_risks_trade_quota_and_fonda():
     assert config["risk_wick_impulse_pct"] == 0.20
     assert config["max_trades_per_day"] == 3
     assert config["fonda_enabled"] is False
+
+
+def test_pair_strategy_policy_is_validated_and_preserved():
+    from app.execution_policy import build_execution_config
+
+    config = build_execution_config(
+        "account-demo",
+        "demo",
+        {
+            "policy": {
+                "allowed_symbols": ["XAUUSD", "EURJPY"],
+                "pair_strategy_policy": {
+                    "XAUUSD": {
+                        "ema": {"enabled": True, "risk_pct": 0.25},
+                        "wick": {"enabled": False, "risk_pct": 0.20},
+                    },
+                    "EURJPY": {
+                        "ema": {"enabled": False, "risk_pct": 0.30},
+                        "wick": {"enabled": True, "risk_pct": 0.15},
+                    },
+                },
+            }
+        },
+    )
+    pair = config["pair_strategy_policy"]
+    assert pair["XAUUSD"]["ema"] == {"enabled": True, "risk_pct": 0.25}
+    assert pair["EURJPY"]["wick"] == {"enabled": True, "risk_pct": 0.15}
+
+
+def test_pair_strategy_policy_rejects_unsupported_symbol_and_invalid_risk():
+    from app.execution_policy import normalize_account_policy
+
+    with pytest.raises(ValueError):
+        normalize_account_policy({
+            "pair_strategy_policy": {
+                "USDCHF": {"ema": {"enabled": True, "risk_pct": 0.2}}
+            }
+        })
+    with pytest.raises(ValueError):
+        normalize_account_policy({
+            "pair_strategy_policy": {
+                "EURJPY": {"wick": {"enabled": True, "risk_pct": 3.0}}
+            }
+        })
