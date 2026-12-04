@@ -1,10 +1,11 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fonda_engine_v1_3_0 import (
+    _fonda_h4_z_from_bars,
+    _grouped_surprise_sum,
     build_final_macro,
     build_fusion_record,
-    shared_market_momentum_score,
 )
 
 
@@ -62,13 +63,33 @@ class UnifiedFondaTests(unittest.TestCase):
         self.assertEqual(result["pillars"]["usd"]["inflation"], 1)
         self.assertEqual(result["pillars"]["gold"]["real"], 1)
 
-    def test_market_momentum_requires_fresh_shared_candles(self):
-        stale = {"trend_available": True, "history_age_calendar_days": 8, "change_5d_pct": 1.0, "change_1d_pct": 0.2}
-        missing = {"trend_available": False, "history_age_calendar_days": 1, "change_5d_pct": 1.0}
-        fresh = {"trend_available": True, "history_age_calendar_days": 1, "change_5d_pct": 1.0, "change_1d_pct": 0.2}
-        self.assertIsNone(shared_market_momentum_score(stale))
-        self.assertIsNone(shared_market_momentum_score(missing))
-        self.assertGreater(shared_market_momentum_score(fresh), 0)
+    def test_original_h4_fonda_formula_uses_only_closed_bars(self):
+        start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        bars = []
+        for i in range(100):
+            close = 2000.0 + i * 0.35
+            bars.append({
+                "openTime": (start + timedelta(hours=4 * i)).isoformat(),
+                "high": close + 0.8,
+                "low": close - 0.8,
+                "close": close,
+            })
+        # A provider's still-open H4 candle must not alter the published score.
+        bars.append({
+            "openTime": (start + timedelta(hours=4 * 100)).isoformat(),
+            "high": 3000.0, "low": 1000.0, "close": 2900.0, "isOpen": True,
+        })
+        score = _fonda_h4_z_from_bars(bars)
+        self.assertIsNotNone(score)
+        self.assertGreater(score, 0.0)
+        self.assertLessEqual(score, 1.0)
+        self.assertIsNone(_fonda_h4_z_from_bars(bars[:79]))
+
+    def test_absence_of_published_surprises_is_not_scored_as_neutral(self):
+        no_events = {"labor": []}
+        in_line_event = {"labor": [{"name": "Nonfarm Payrolls", "surprise_z": 0.0}]}
+        self.assertIsNone(_grouped_surprise_sum({"labor": 0.0}, no_events, ("labor",)))
+        self.assertEqual(_grouped_surprise_sum({"labor": 0.0}, in_line_event, ("labor",)), 0.0)
 
     def test_manual_confirmed_value_fills_a_missing_automatic_pillar(self):
         v13 = {
