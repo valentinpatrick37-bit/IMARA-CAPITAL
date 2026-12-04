@@ -613,6 +613,11 @@ class _FondaTabState extends State<FondaTab> {
                         const Padding(
                           padding: EdgeInsets.only(right: 8),
                           child: Pill('AUTO', Palette.gold),
+                        )
+                      else if (!touchedManual.contains('$asset.${p.key}'))
+                        const Padding(
+                          padding: EdgeInsets.only(right: 8),
+                          child: Pill('NON RENSEIGNÉ', Palette.muted),
                         ),
                       Text(
                         '${p.weight}%',
@@ -640,6 +645,8 @@ class _FondaTabState extends State<FondaTab> {
                               vals[asset]![p.key] = v;
                               touchedManual.add('$asset.${p.key}');
                             }),
+                    showSelected: _isAutoPillar(asset, p.key) ||
+                        touchedManual.contains('$asset.${p.key}'),
                   ),
                 ],
               ),
@@ -849,7 +856,11 @@ class _FondaTabState extends State<FondaTab> {
         ),
       );
 
-  Widget _steps(int value, ValueChanged<int>? onChanged) {
+  Widget _steps(
+    int value,
+    ValueChanged<int>? onChanged, {
+    bool showSelected = true,
+  }) {
     return Row(
       children: [
         for (final v in const [-2, -1, 0, 1, 2])
@@ -863,7 +874,7 @@ class _FondaTabState extends State<FondaTab> {
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: value == v
+                    color: showSelected && value == v
                         ? (v > 0
                             ? Palette.green
                             : (v < 0 ? Palette.red : Palette.amber))
@@ -873,7 +884,7 @@ class _FondaTabState extends State<FondaTab> {
                   child: Text(
                     v > 0 ? '+$v' : '$v',
                     style: TextStyle(
-                      color: value == v ? Colors.black : Palette.muted,
+                      color: showSelected && value == v ? Colors.black : Palette.muted,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
