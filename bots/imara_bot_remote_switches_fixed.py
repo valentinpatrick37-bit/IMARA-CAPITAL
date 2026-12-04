@@ -1741,11 +1741,51 @@ class Bot:
             if tk and tk.bid > 0: return (1.0 / tk.bid) if inv else tk.bid
         return 1.0
 
+    def resolve_broker_symbol(s, requested):
+        requested = str(requested).strip()
+        if mt5.symbol_info(requested) is not None:
+            return requested
+        matches = []
+        for info in (mt5.symbols_get() or []):
+            name = str(getattr(info, "name", "") or "")
+            if name.upper().startswith(requested.upper()):
+                matches.append(name)
+        if not matches:
+            raise RuntimeError("Symbole introuvable chez le broker : %s" % requested)
+        matches.sort(key=lambda name: (len(name) - len(requested), name))
+        chosen = matches[0]
+        s.log("TradeSync : symbole demandé %s résolu vers %s" % (requested, chosen))
+        return chosen
+
     def get_engine(s, sym):
+        sym = s.resolve_broker_symbol(sym)
         if sym not in s.engines:
             if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable chez le broker : %s" % sym)
             E = Engine(s, sym); E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
         return s.engines[sym]
+
+    def ensure_remote_engines(s):
+        allowed = s.risk.remote.get("allowed_symbols")
+        if not isinstance(allowed, list):
+            return
+        for requested in allowed:
+            try:
+                E = s.get_engine(requested)
+            except Exception as exc:
+                msg = "TradeSync : impossible d'activer %s (%s)" % (requested, str(exc)[:120])
+                if msg != s.remote_err:
+                    s.remote_err = msg
+                    s.log(msg)
+                continue
+            if s.cur_open.get(E.sym) is not None:
+                continue
+            if s.load_engine_data(E):
+                sigs = E.process_new()
+                s.cur_open[E.sym] = int(E.T[-1]["time"]) if len(E.T) else 0
+                # Warm-up only: no historical signal is submitted as a new order.
+                s.log("TradeSync : %s ajouté à la surveillance depuis la politique distante" % E.sym)
+            else:
+                s.log("TradeSync : données insuffisantes pour démarrer %s" % E.sym)
 
     def load_engine_data(s, E):
         C = s.C; n = int(C.history_bars)
@@ -2013,7 +2053,19 @@ class Bot:
         C = s.C
         try:
             s.connect()
-            for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: s.get_engine(sym)
+            if C.remote_on:
+                s._remote_fetch()  # Charger la politique compte avant le choix des moteurs/paires.
+            remote_allowed = s.risk.remote.get("allowed_symbols")
+            start_symbols = remote_allowed if isinstance(remote_allowed, list) and remote_allowed else [
+                x.strip() for x in C.symbols.split(",") if x.strip()
+            ]
+            for sym in start_symbols:
+                try:
+                    s.get_engine(sym)
+                except Exception as exc:
+                    s.log("Symbole ignoré au démarrage (%s) : %s" % (sym, str(exc)[:120]))
+            if not s.engines:
+                raise RuntimeError("Aucun moteur actif : aucun symbole local ou autorisé par le compte n'est disponible.")
             s.fonda.refresh(); s.fonda.load_news()
             s.running = True
             s.log("Chargement de l'historique et warm-up du moteur...")
@@ -2048,7 +2100,7 @@ class Bot:
                                         s.manage_wick_bar(E, len(E.T) - 1)
                                 else:
                                     s.handle(E, sigs, now)
-                    s.remote_tick(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
+                    s.remote_tick(); s.ensure_remote_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
                 except Exception as ex:
                     s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
                 time.sleep(max(0.2, C.poll_seconds))
