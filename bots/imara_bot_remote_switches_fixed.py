@@ -277,10 +277,10 @@ P(G, "wk_iMaxBars", 0, "Sortie temps : max barres (0 = off)")
 P(G, "wk_iMgmt", "Close", "Prix utilise pour la gestion", ["Close", "High-Low"])
 
 G = "13 Fonda / News"
-P(G, "fonda_on", True, "Fonda actif")
+P(G, "fonda_on", True, "Legacy ignoré : le moteur FONDA central se rafraîchit toujours")
 P(G, "fonda_refresh_min", 15, "Relecture du fonda toutes les N minutes")
-P(G, "fonda_gate_on", True, "GATE : pas de trade contre la direction fonda")
-P(G, "fonda_block_neutral", False, "Bloquer aussi quand le fonda est NEUTRE")
+P(G, "fonda_gate_on", True, "Legacy ignoré : activation du gate contrôlée par FONDA app")
+P(G, "fonda_block_neutral", False, "Legacy ignoré : le neutre reste autorisé; seul le biais opposé est bloqué")
 P(G, "fonda_thr", 0.30, "Ancien seuil local — le seuil actif est lu dans FONDA app (gate_threshold / 100)")
 P(G, "fonda_dxy_symbol", "USDX", "Legacy ignoré : le FONDA central n’utilise plus les symboles du broker")
 P(G, "fonda_us10y_symbol", "", "Legacy ignoré : les taux viennent des sources centrales FONDA")
@@ -1264,8 +1264,7 @@ class Fonda:
         return None
 
     def allows(s, sym, side):
-        C = s.C
-        if not C.fonda_on or not C.fonda_gate_on or not s.gate_enabled: return True, ""
+        if not s.gate_enabled: return True, ""
         asset = s.asset(sym)
         if asset is None: return True, ""
         if not s.available:
@@ -1275,13 +1274,13 @@ class Fonda:
             return False, "FONDA central sans score exploitable : nouvelle entrée bloquée"
         if direction == "BULL" and side == -1: return False, "FONDA BULL (short bloqué)"
         if direction == "BEAR" and side == 1: return False, "FONDA BEAR (long bloqué)"
-        if direction == "NEUTRE" and C.fonda_block_neutral: return False, "FONDA NEUTRE (bloqué)"
+        # Le neutre est traité de la même façon sur tous les comptes : il n'interdit ni LONG ni SHORT.
         return True, ""
 
     def recap_text(s):
         z = lambda key: ("%+.2f" % s.sc[key]) if s.sc.get(key) is not None else "n/a"
         next_events = [e for e in s.events if e["t"] >= time.time()][:5]
-        gate = "ON" if s.C.fonda_gate_on and s.gate_enabled else "OFF"
+        gate = "ON" if s.gate_enabled else "OFF"
         text = (
             "📊 RECAP FONDA CENTRAL (source commune app + tous les comptes)\n"
             "OR : %s (score %s) | EURUSD : %s (%s) | USD macro : %s (%s)\n"
@@ -1304,7 +1303,6 @@ class Fonda:
 
     def tick(s):
         C = s.C; now = time.time()
-        if not C.fonda_on: return
         if now - s.upd >= max(1, C.fonda_refresh_min) * 60: s.refresh()
         if now - s.ev_upd >= 900: s.load_news()
         d = datetime.now(Z(C.dispTz)); key = d.strftime("%Y%m%d %H:%M")
