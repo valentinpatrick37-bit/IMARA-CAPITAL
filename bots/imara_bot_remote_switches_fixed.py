@@ -1194,8 +1194,12 @@ class Fonda:
                     auto_age = (now - auto_time) / 60.0
                     s.age_min = auto_age if s.age_min is None else max(s.age_min, auto_age)
 
-            s.available = bool(s.rows) and s.quality not in ("NONE", "UNAVAILABLE")
-            if s.available:
+            # La disponibilité se décide par instrument; une macro partielle peut encore
+            # fournir un score final valide grâce à la composante momentum commune.
+            s.available = bool(s.rows)
+            if s.rows:
+                fusion_qualities = [str(row.get("fusion_quality") or "NONE").upper() for row in s.rows.values()]
+                s.quality = "FULL" if fusion_qualities and all(q == "FULL" for q in fusion_qualities) else "PARTIAL"
                 s.src = "Supabase FONDA central / " + str(
                     next(iter(s.rows.values())).get("engine_version") or "version inconnue"
                 )
