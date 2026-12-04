@@ -66,7 +66,7 @@ class BackfillBatch(BaseModel):
     trades: list[BackfillTrade] = Field(default_factory=list, max_length=5000)
 
 class MacroObservation(BaseModel):
-    asset: Literal["usd", "eur", "gold"]
+    asset: Literal["usd", "eur", "gold", "gbp", "jpy"]
     pillar: str
     value: int = Field(ge=-2, le=2)
     source: str
