@@ -47,7 +47,7 @@ class FondaConsumerTests(unittest.TestCase):
         self.assertTrue(allowed_short)
 
     def test_app_gate_switch_can_disable_the_filter(self):
-        self.bot.C.fonda_gate_on = False
+        self.fonda.gate_enabled = False
         allowed, _ = self.fonda.allows("EURUSD", 1)
         self.assertTrue(allowed)
 
