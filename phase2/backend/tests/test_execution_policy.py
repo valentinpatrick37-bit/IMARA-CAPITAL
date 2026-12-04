@@ -3,6 +3,7 @@ from app.execution_policy import (
     AccountState, OrderIntent, validate_order, size_volume_by_risk,
     RISK_PER_TRADE_PCT, MAX_DAILY_LOSS_PCT, MAX_DRAWDOWN_PCT,
     MAX_SIMULTANEOUS_POSITIONS, ALLOWED_SYMBOLS,
+    normalize_account_policy, build_execution_config,
 )
 
 GOOD_STATE = AccountState(10000, 10000, 10000, 10000, 0)
@@ -16,7 +17,7 @@ def test_configured_limits_are_exact():
     assert MAX_DAILY_LOSS_PCT == 2.00
     assert MAX_DRAWDOWN_PCT == 4.00
     assert MAX_SIMULTANEOUS_POSITIONS == 5
-    assert ALLOWED_SYMBOLS == {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+    assert ALLOWED_SYMBOLS == {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"}
 
 def test_valid_demo_order_passes_policy():
     assert check() == []
@@ -59,3 +60,61 @@ def test_volume_rounds_down_and_never_exceeds_risk():
 
 def test_volume_below_minimum_returns_zero():
     assert size_volume_by_risk(100, .5, 10000, .01, 10, .01) == 0
+
+
+def test_eurjpy_is_a_supported_order_symbol():
+    order = OrderIntent("EURJPY", "BUY", 160.0, 159.8, 160.4, .1, 20)
+    assert check(order) == []
+
+
+def test_per_symbol_strategy_and_risk_are_normalized():
+    policy = {
+        "risk_per_trade_pct": 0.50,
+        "allowed_symbols": ["EURJPY", "XAUUSD"],
+        "symbol_strategies": {"EURJPY": "wick", "XAUUSD": "asian_reint"},
+        "risk_by_symbol_strategy_pct": {
+            "EURJPY": {"wick": 0.25},
+            "XAUUSD": {"asian_reint": 0.40},
+        },
+    }
+    normalized = normalize_account_policy(policy)
+    assert normalized["symbol_strategies"] == {
+        "EURJPY": "wick", "XAUUSD": "asian_reint"
+    }
+    assert normalized["risk_by_symbol_strategy_pct"] == {
+        "EURJPY": {"wick": 0.25},
+        "XAUUSD": {"asian_reint": 0.40},
+    }
+
+
+def test_execution_config_exposes_pair_strategy_and_risk():
+    policy = {
+        "risk_per_trade_pct": 0.50,
+        "allowed_symbols": ["EURJPY", "XAUUSD"],
+        "symbol_strategies": {"EURJPY": "wick"},
+        "risk_by_symbol_strategy_pct": {"EURJPY": {"wick": 0.25}},
+    }
+    config = build_execution_config("acct-1", "prop", {"policy": policy})
+    assert config["allowed_symbols_csv"] == "EURJPY,XAUUSD"
+    assert config["symbol_strategies"]["EURJPY"] == "wick"
+    assert config["risk_by_symbol_strategy_pct"]["EURJPY"]["wick"] == 0.25
+
+
+@pytest.mark.parametrize("modes", [
+    {"EURJPY": "martingale"},
+    {"US30": "wick"},
+])
+def test_invalid_pair_strategy_is_rejected(modes):
+    with pytest.raises(ValueError):
+        normalize_account_policy({
+            "allowed_symbols": ["EURJPY"],
+            "symbol_strategies": modes,
+        })
+
+
+def test_invalid_pair_risk_is_rejected():
+    with pytest.raises(ValueError):
+        normalize_account_policy({
+            "allowed_symbols": ["EURJPY"],
+            "risk_by_symbol_strategy_pct": {"EURJPY": {"wick": 0}},
+        })
