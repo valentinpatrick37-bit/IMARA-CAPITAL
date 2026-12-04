@@ -2,17 +2,39 @@ import pytest
 from app.execution_policy import normalize_account_policy
 
 
-def test_normalizes_four_symbol_account_policy():
+def test_normalizes_five_symbol_account_policy():
     p = normalize_account_policy({
         "risk_per_trade_pct": 0.5, "max_daily_loss_pct": 2,
         "max_drawdown_pct": 4, "max_simultaneous_positions": 5,
         "max_open_risk_pct": 2,
-        "allowed_symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"],
+        "allowed_symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"],
         "execution_enabled": True, "kill_switch": False,
     })
-    assert p["allowed_symbols"] == ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"]
+    assert p["allowed_symbols"] == ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"]
     assert p["max_open_risk_pct"] == 2
     assert p["execution_enabled"] is True and p["kill_switch"] is False
+
+
+def test_pair_rules_are_validated_and_preserved():
+    p = normalize_account_policy({
+        "allowed_symbols": ["EURJPY"],
+        "risk_per_trade_pct": 0.50,
+        "pair_rules": {
+            "EURJPY": {
+                "strategies": {"ema": True, "asian_brk": False},
+                "strategy_risk_pct": {"ema": 0.25, "wick": 0.15},
+            }
+        },
+    })
+    assert p["pair_rules"]["EURJPY"]["strategies"] == {"ema": True, "asian_brk": False}
+    assert p["pair_rules"]["EURJPY"]["strategy_risk_pct"] == {"ema": 0.25, "wick": 0.15}
+
+
+def test_pair_rules_reject_unsupported_symbols_and_risk():
+    with pytest.raises(ValueError):
+        normalize_account_policy({"pair_rules": {"US30": {"strategies": {"ema": True}}}})
+    with pytest.raises(ValueError):
+        normalize_account_policy({"pair_rules": {"EURJPY": {"strategy_risk_pct": {"ema": 0}}}})
 
 
 def test_rejects_symbols_outside_riskguard_universe():
