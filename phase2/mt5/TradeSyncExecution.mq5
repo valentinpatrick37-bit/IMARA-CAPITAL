@@ -60,7 +60,7 @@ string JsonString(string json,string key)
    string needle="\""+key+"\""; int p=StringFind(json,needle); if(p<0) return "";
    p=StringFind(json,":",p+StringLen(needle)); if(p<0) return ""; p++;
    while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
-   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
+   if(p>=StringLen(json) || StringGetCharacter(json,p)!=34) return "";
    int e=StringFind(json,"\"",p+1); if(e<0) return ""; return StringSubstr(json,p+1,e-p-1);
 }
 double JsonNumber(string json,string key)
@@ -96,7 +96,7 @@ string JsonObject(string json,string key)
    if(p<0) return "";
    p++;
    while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
-   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
+   if(p>=StringLen(json) || StringGetCharacter(json,p)!='{') return "";
    int depth=0,end=-1;
    bool quoted=false,escaped=false;
    for(int i=p;i<StringLen(json);i++)
