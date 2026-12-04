@@ -51,7 +51,7 @@ class _LiveTabState extends State<LiveTab> {
           } catch (e) {
             if (mounted) setState(() {
               _realtimeConnected = false;
-              _error = 'Renouvellement Realtime en cours : §e';
+              _error = 'Renouvellement Realtime en cours : $e';
             });
           }
           if (state.event == AuthChangeEvent.tokenRefreshed ||
@@ -63,7 +63,7 @@ class _LiveTabState extends State<LiveTab> {
       onError: (Object error, StackTrace stackTrace) {
         if (mounted) setState(() {
           _realtimeConnected = false;
-          _error = 'Événement d’authentification : §error';
+          _error = 'Événement d’authentification : $error';
         });
       },
     );
