@@ -226,7 +226,18 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   final _riskReintegration = TextEditingController();
   final _riskWick = TextEditingController();
   final _tradesPerDay = TextEditingController();
+  static const List<String> _supportedSymbols = ['XAUUSD', 'EURUSD', 'EURJPY', 'GBPUSD', 'USDJPY'];
+  static const Map<String, String> _legacyPairRiskKeys = {
+    'ema': 'risk_ema_pullback_pct',
+    'asian_reint': 'risk_asian_range_reintegration_pct',
+    'asian_brk': 'risk_asian_range_breakout_pct',
+    'wick': 'risk_wick_impulse_pct',
+  };
   final Set<String> _symbols = {'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'};
+  final Map<String, Map<String, bool>> _pairEnabled = {};
+  final Map<String, Map<String, TextEditingController>> _pairRisk = {};
+  bool _pairMatrixDefined = false;
+  bool _pairMatrixTouched = false;
   List<Map<String, dynamic>> _accounts = [];
   String? _selectedAccountId;
   bool _executionEnabled = false;
@@ -242,7 +253,45 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose(); _riskEma.dispose(); _riskBreakout.dispose(); _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose(); super.dispose(); }
+  void dispose() {
+    _risk.dispose(); _daily.dispose(); _drawdown.dispose(); _positions.dispose(); _openRisk.dispose();
+    _riskEma.dispose(); _riskBreakout.dispose(); _riskReintegration.dispose(); _riskWick.dispose(); _tradesPerDay.dispose();
+    for (final pair in _pairRisk.values) {
+      for (final controller in pair.values) { controller.dispose(); }
+    }
+    super.dispose();
+  }
+
+  void _loadPairMatrix(Map<String, dynamic> policy) {
+    for (final pair in _pairRisk.values) {
+      for (final controller in pair.values) { controller.dispose(); }
+    }
+    _pairRisk.clear();
+    _pairEnabled.clear();
+    final rawMatrix = policy['pair_strategies'];
+    _pairMatrixDefined = rawMatrix is Map;
+    _pairMatrixTouched = false;
+    final legacyStrategies = policy['strategies'];
+    for (final symbol in _supportedSymbols) {
+      final rawPair = _pairMatrixDefined ? rawMatrix[symbol] : null;
+      final pairRules = rawPair is Map ? rawPair : const <String, dynamic>{};
+      _pairEnabled[symbol] = {};
+      _pairRisk[symbol] = {};
+      for (final key in _stratLabels.keys) {
+        final rawRule = pairRules[key];
+        final rule = rawRule is Map ? rawRule : const <String, dynamic>{};
+        final legacyEnabled = legacyStrategies is Map && legacyStrategies[key] == true;
+        final defaultEnabled = !_pairMatrixDefined && _symbols.contains(symbol) && legacyEnabled;
+        _pairEnabled[symbol]![key] = rawRule is Map
+            ? rule['enabled'] == true
+            : defaultEnabled;
+        final fallbackRisk = policy[_legacyPairRiskKeys[key]] ?? policy['risk_per_trade_pct'] ?? 0.25;
+        _pairRisk[symbol]![key] = TextEditingController(
+          text: '${rule['risk_pct'] ?? fallbackRisk}',
+        );
+      }
+    }
+  }
 
   Future<void> _load() async {
     try {
@@ -279,6 +328,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _stratsDefined = st is Map;
     _stratsTouched = false;
     for (final k in _strats.keys.toList()) { _strats[k] = (st is Map && st[k] == true); }
+    _loadPairMatrix(p);
     if (mounted) setState(() {});
   }
 
@@ -302,6 +352,26 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         tradesPerDay < 1 || tradesPerDay > 50 || _symbols.isEmpty) {
       toast(context, 'Valeurs invalides. Vérifie les limites et sélectionne au moins un instrument.'); return;
     }
+
+    Map<String, Map<String, Map<String, dynamic>>>? pairMatrix;
+    if (_pairMatrixDefined || _pairMatrixTouched) {
+      pairMatrix = {};
+      for (final symbol in _supportedSymbols) {
+        pairMatrix[symbol] = {};
+        for (final key in _stratLabels.keys) {
+          final pairRisk = double.tryParse(_pairRisk[symbol]![key]!.text.replaceAll(',', '.'));
+          if (pairRisk == null || !pairRisk.isFinite || pairRisk <= 0 || pairRisk > 2) {
+            toast(context, 'Risque invalide pour $symbol · ${_stratLabels[key]}. Valeur attendue : 0–2 %.');
+            return;
+          }
+          pairMatrix[symbol]![key] = {
+            'enabled': _symbols.contains(symbol) && (_pairEnabled[symbol]?[key] ?? false),
+            'risk_pct': pairRisk,
+          };
+        }
+      }
+    }
+
     setState(() => _saving = true);
     try {
       await Repo.saveAccountPolicy(_selectedAccountId!, {
@@ -316,8 +386,10 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         'fonda_enabled': _fondaEnabled,
         'execution_enabled': _executionEnabled, 'kill_switch': _killSwitch,
         if (_stratsDefined || _stratsTouched) 'strategies': Map<String, bool>.from(_strats),
+        if (pairMatrix != null) 'pair_strategies': pairMatrix,
       });
       if (_stratsTouched) { _stratsDefined = true; _stratsTouched = false; }
+      if (_pairMatrixTouched) { _pairMatrixDefined = true; _pairMatrixTouched = false; }
       if (mounted) toast(context, 'Paramètres enregistrés. Ils seront récupérés par TradeSync au prochain contrôle.');
     } catch (e) { if (mounted) toast(context, 'Erreur d’enregistrement : $e'); }
     if (mounted) setState(() => _saving = false);
@@ -327,6 +399,82 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     padding: const EdgeInsets.only(bottom: 12),
     child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(labelText: label, suffixText: suffix)),
+  );
+
+  Widget _pairMatrixSection() => Panel(
+    child: Column(
+      children: [
+        if (!_pairMatrixDefined && !_pairMatrixTouched)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Matrice non encore enregistrée. Les anciens interrupteurs globaux restent appliqués jusqu’à la première modification de cette matrice. À partir du premier enregistrement, chaque paire aura ses propres interrupteurs et ses propres risques.',
+              style: TextStyle(color: Palette.muted, fontSize: 12),
+            ),
+          ),
+        for (final symbol in _supportedSymbols)
+          ExpansionTile(
+            key: PageStorageKey('pair-strategy-$symbol'),
+            tilePadding: EdgeInsets.zero,
+            title: Row(
+              children: [
+                Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
+                if (!_symbols.contains(symbol))
+                  const Pill('NON AUTORISÉ', Palette.muted),
+              ],
+            ),
+            subtitle: Text(
+              _symbols.contains(symbol)
+                  ? 'Choisis les stratégies et leur risque'
+                  : 'Coche cet instrument dans « Instruments autorisés » pour activer des stratégies',
+              style: const TextStyle(color: Palette.muted, fontSize: 11),
+            ),
+            children: [
+              for (final strategy in _stratLabels.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(strategy.value, style: const TextStyle(fontSize: 13)),
+                          value: _pairEnabled[symbol]?[strategy.key] ?? false,
+                          onChanged: _symbols.contains(symbol)
+                              ? (v) => setState(() {
+                                  _pairEnabled[symbol]![strategy.key] = v;
+                                  _pairMatrixTouched = true;
+                                })
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 92,
+                        child: TextField(
+                          controller: _pairRisk[symbol]![strategy.key],
+                          enabled: _symbols.contains(symbol),
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          onChanged: (_) => _pairMatrixTouched = true,
+                          decoration: const InputDecoration(
+                            labelText: 'Risque %',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        const SizedBox(height: 4),
+        const Text(
+          'Le risque appliqué est le minimum entre le risque de cette paire/stratégie et le plafond « Risque maximum par trade » du compte. L’instrument doit aussi être autorisé.',
+          style: TextStyle(color: Palette.muted, fontSize: 12),
+        ),
+      ],
+    ),
   );
 
   @override
@@ -343,15 +491,11 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       _number('Drawdown maximal', _drawdown, '%'),
       _number('Positions simultanées maximum', _positions, 'positions'),
       _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
-      const SectionTitle('Risque par stratégie'),
-      const Text('Ces quatre risques sont transmis à l’EA MQL5. Le bot Python conserve le plafond général par trade et ses réglages de stratégie locaux.' , style: TextStyle(color: Palette.muted, fontSize: 12)),
-      _number('EMA Pullback', _riskEma, '%'),
-      _number('Asian Range · breakout', _riskBreakout, '%'),
-      _number('Asian Range · réintégration', _riskReintegration, '%'),
-      _number('Wick Impulse', _riskWick, '%'),
+      const SectionTitle('Stratégies et risque par paire'),
+      _pairMatrixSection(),
       _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
       const SectionTitle('Instruments autorisés'),
-      Panel(child: Column(children: [for (final symbol in ['XAUUSD','EURUSD','GBPUSD','USDJPY']) CheckboxListTile(
+      Panel(child: Column(children: [for (final symbol in _supportedSymbols) CheckboxListTile(
         contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
         onChanged: (v) => setState(() { if (v == true) { _symbols.add(symbol); } else { _symbols.remove(symbol); } }),
       )])),
@@ -364,7 +508,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       ])),
       const SectionTitle('FONDA par compte'),
       Panel(child: Column(children: [
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Le réglage est enregistré par compte, mais il n’est pas encore branché au filtre macro qui autorise les entrées. Il ne bloque donc pas encore les trades. Les protections de risque restent actives.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Réglage enregistré par compte. Le FONDA multi-paires pour GBP et JPY reste en cours de finalisation ; ce bouton ne constitue pas encore un filtre macro validé pour ces devises.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
       ])),
       const SectionTitle('Contrôles d’exécution'),
       Panel(child: Column(children: [
