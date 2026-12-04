@@ -1166,14 +1166,13 @@ class Fonda:
                 if age is None or age < -2 or age > max_age_min: continue
                 final_score = s._score(row.get("final_score"))
                 fusion_quality = str(row.get("fusion_quality") or "NONE").upper()
-                bias = str(row.get("bias") or "UNAVAILABLE").upper()
-                if final_score is None or fusion_quality == "NONE" or bias == "UNAVAILABLE": continue
-                if bias not in ("BULL", "BEAR", "NEUTRAL"): continue
+                if final_score is None or fusion_quality == "NONE": continue
                 asset = "gold" if symbol == "XAUUSD" else "eur"
                 s.rows[symbol] = row
                 s.sc[asset] = final_score
                 s.sc["xauusd" if symbol == "XAUUSD" else "eurusd"] = final_score
-                s.st[asset] = "NEUTRE" if bias == "NEUTRAL" else bias
+                # Le seuil vient des paramètres globaux de l'app, relus ci-dessus.
+                s.st[asset] = s._label(final_score)
                 s.age_min = age if s.age_min is None else min(s.age_min, age)
 
             auto_rows = s._get("fonda_auto", {
