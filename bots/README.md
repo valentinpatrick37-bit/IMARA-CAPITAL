@@ -7,9 +7,9 @@ The same bot source must run as two separate processes, each in its own local fo
 - `config.blackbull_demo.example.json` -> MT5 929343 / `BlackBullMarkets-Demo`
 - `config.the5ers_25k.example.json` -> MT5 26917887 / `FivePercentOnline-Real`
 
-Copy the appropriate example to `imara_params.json` in each bot's local folder, then fill in the MT5 password and `supabase_service_key` locally. Keep those credentials out of GitHub. The templates deliberately set `execute_trades=false`, `rg_trading_on=false`, `rg_kill_switch=true` and `rg_allow_real=false`.
+Copy the appropriate example to `imara_params.json` in each bot's local folder, then fill in the MT5 password and `supabase_service_key` locally. The examples start with the four active markets `XAUUSD,EURUSD,GBPUSD,USDJPY`; verify the broker's exact symbol names/suffixes before enabling execution. Keep those credentials out of GitHub. The templates deliberately set `execute_trades=false`, `rg_trading_on=false`, `rg_kill_switch=true` and `rg_allow_real=false`.
 
-`imara_bot_remote_switches_fixed.py` is the canonical updated bot source. Copy it into each account's separate local folder and rename it to `imara_bot.py` if your launcher expects that filename. Each process must have a different `rg_account_id`, parameters file, state file and MT5 terminal.
+`imara_bot_remote_switches_fixed.py` is the BlackBull/default account variant. `imara_bot_the5ers_account_guard.py` is built from the same engine and includes an additional fail-closed check of the The5ers MT5 login and server (`26917887` / `FivePercentOnline-Real`). Use the matching file in each account's separate local folder and rename it to `imara_bot.py` if your launcher expects that filename. Both variants support per-symbol strategy routing, per-symbol/per-strategy risk, the same central FONDA scores and the same four-symbol universe. Each process must have a different `rg_account_id`, parameters file, state file and MT5 terminal.
 
 `remote_on=true` reads the corresponding account policy from `mt5_account_policies` and the global strategy toggles from `app_settings`. `sync_on=true` publishes positions and trade events to the separate live-sync tables.
 

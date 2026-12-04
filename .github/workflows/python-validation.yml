@@ -35,8 +35,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip numpy pandas requests certifi pytest
-      - name: Run MT5 bot riskguard simulation tests
+      - name: Run MT5 bot riskguard simulation tests (BlackBull variant)
         run: python bots/test_riskguard.py
+      - name: Run MT5 bot riskguard simulation tests (The5ers guarded variant)
+        run: IMARA_BOT_FILE=imara_bot_the5ers_account_guard.py python bots/test_riskguard.py
 
   fonda-regression:
     runs-on: ubuntu-latest
