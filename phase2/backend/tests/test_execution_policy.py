@@ -138,3 +138,11 @@ def test_legacy_policy_without_pair_matrix_keeps_legacy_bridge():
         {"policy": {"allowed_symbols": ["EURUSD"], "risk_per_trade_pct": 0.25}}
     )
     assert config["pair_strategy_rules_csv"] == ""
+
+
+def test_empty_pair_strategy_matrix_is_rejected():
+    with pytest.raises(ValueError, match="must not be empty"):
+        build_execution_config(
+            "acct-demo", "demo",
+            {"policy": {"allowed_symbols": ["EURJPY"], "pair_strategies": {}}}
+        )
