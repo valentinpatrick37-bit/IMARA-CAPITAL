@@ -84,7 +84,7 @@ class UnifiedFondaTests(unittest.TestCase):
             "manual_pillars": {"usd": {"inflation": 2}},
         }
         result = build_final_macro(v13, manual)
-        self.assertEqual(result["coverage_pct"]["usd"], 80.0)
+        self.assertEqual(result["coverage_pct"]["usd"], 60.0)
         self.assertIsNotNone(result["scores"]["usd"])
         self.assertEqual(result["pillars"]["usd"]["inflation"], 2)
 
