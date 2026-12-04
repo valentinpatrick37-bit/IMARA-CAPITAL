@@ -42,7 +42,9 @@ set manual_touched = coalesce((
     and (
       (a.key = 'usd' and p.key in ('fed', 'risk')) or
       (a.key = 'eur' and p.key in ('ecb', 'risk')) or
-      (a.key = 'gold' and p.key in ('haven', 'flows', 'cb'))
+      (a.key = 'gold' and p.key in ('haven', 'flows', 'cb')) or
+      (a.key = 'gbp' and p.key in ('policy', 'spread', 'risk')) or
+      (a.key = 'jpy' and p.key in ('policy', 'spread', 'risk'))
     )
 ), '[]'::jsonb)
 where r.manual_touched is null;
@@ -56,7 +58,7 @@ create table if not exists public.fonda_scores (
   user_id uuid not null references auth.users(id) on delete cascade,
   account_id uuid null references public.accounts(id) on delete cascade,
   source_bot text not null,
-  symbol text not null check (symbol in ('XAUUSD', 'EURUSD')),
+  symbol text not null check (symbol in ('XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY')),
   macro_score numeric null check (macro_score is null or macro_score between -1 and 1),
   technical_score numeric null check (technical_score is null or technical_score between -1 and 1),
   final_score numeric null check (final_score is null or final_score between -1 and 1),
