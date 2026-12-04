@@ -295,7 +295,6 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         }
       }
     }
-    _loadPairEditor();
     _executionEnabled = p['execution_enabled'] == true;
     _fondaEnabled = p['fonda_enabled'] != false;
     _killSwitch = p['kill_switch'] != false;
@@ -303,6 +302,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _stratsDefined = st is Map;
     _stratsTouched = false;
     for (final k in _strats.keys.toList()) { _strats[k] = (st is Map && st[k] == true); }
+    _loadPairEditor();
     if (mounted) setState(() {});
   }
 
@@ -338,8 +338,8 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
     _pairRuleDirty = false;
   }
 
-  bool _storePairEditor() {
-    if (!_pairRuleDirty) return true;
+  bool _storePairEditor({bool force = false}) {
+    if (!_pairRuleDirty && !force) return true;
     final ema = double.tryParse(_pairRiskEma.text.replaceAll(',', '.'));
     final reint = double.tryParse(_pairRiskReintegration.text.replaceAll(',', '.'));
     final breakout = double.tryParse(_pairRiskBreakout.text.replaceAll(',', '.'));
@@ -382,7 +382,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
         tradesPerDay < 1 || tradesPerDay > 50 || _symbols.isEmpty) {
       toast(context, 'Valeurs invalides. Vérifie les limites et sélectionne au moins un instrument.'); return;
     }
-    if (!_storePairEditor()) return;
+    if (!_storePairEditor(force: true)) return;
     for (final entry in _pairRules.entries) {
       final raw = entry.value;
       final values = raw is Map && raw['strategy_risk_pct'] is Map
@@ -456,7 +456,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
           },
         ),
         const SizedBox(height: 8),
-        const Text('Les interrupteurs et les risques ci-dessous ne s’appliquent qu’à cette paire. Ils ne peuvent pas réactiver une stratégie désactivée au niveau du compte. Le risque choisi est toujours plafonné par le risque maximum par trade du compte.',
+        const Text('Les interrupteurs et les risques ci-dessous ne s’appliquent qu’à cette paire. Ils ne peuvent pas réactiver une stratégie désactivée au niveau du compte. Le risque choisi est toujours plafonné par le risque maximum par trade du compte. Enregistrer cette paire l’ajoute au démarrage des bots si elle est autorisée et reconnue chez le broker.',
           style: TextStyle(color: Palette.muted, fontSize: 12)),
         const SizedBox(height: 8),
         for (final entry in _stratLabels.entries)
