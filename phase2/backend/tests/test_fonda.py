@@ -14,6 +14,19 @@ def test_neutral_scores_are_zero():
     assert s["gbp"] == s["jpy"] == 0
     assert s["gbpusd"] == s["usdjpy"] == 0
 
+def test_legacy_payload_without_gbp_jpy_keeps_legacy_scores_and_new_pairs_unavailable():
+    p = {
+      "usd":{"fed":0,"inflation":0,"labor":0,"yields":0,"risk":0},
+      "eur":{"ecb":0,"hicp":0,"growth":0,"spread":0,"risk":0},
+      "gold":{"real":2,"usd":2,"haven":2,"flows":2,"cb":2},
+    }
+    scores = calculate_scores(p)
+    assert scores["xauusd"] == 100
+    assert scores["eurusd"] == 0
+    assert scores["gbp"] is None and scores["jpy"] is None
+    assert scores["gbpusd"] is None and scores["usdjpy"] is None
+
+
 def test_full_bullish_gold_is_100():
     p = {
       "usd":{"fed":0,"inflation":0,"labor":0,"yields":0,"risk":0},

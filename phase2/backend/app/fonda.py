@@ -20,14 +20,26 @@ def score_asset(asset: str, pillars: Mapping[str, int]) -> float:
     return round(sum(WEIGHTS[asset][k] * max(-2, min(2, int(pillars[k]))) / 2 for k in WEIGHTS[asset]), 1)
 
 def calculate_scores(pillars: Mapping[str, Mapping[str, int]]) -> dict:
-    for asset in WEIGHTS:
+    # USD/EUR/GOLD remain mandatory for legacy callers. GBP/JPY are optional:
+    # absent or incomplete pillars produce unavailable pair scores, never a fake neutral.
+    for asset in ("usd", "eur", "gold"):
         if asset not in pillars:
             raise ValueError(f"Missing asset: {asset}")
-    usd, eur, gold, gbp, jpy = (score_asset(a, pillars[a]) for a in ("usd", "eur", "gold", "gbp", "jpy"))
+    usd, eur, gold = (score_asset(a, pillars[a]) for a in ("usd", "eur", "gold"))
+
+    def optional_score(asset: str):
+        values = pillars.get(asset)
+        if not isinstance(values, Mapping) or REQUIRED[asset] - set(values):
+            return None
+        return score_asset(asset, values)
+
+    gbp = optional_score("gbp")
+    jpy = optional_score("jpy")
     return {
         "usd":usd, "eur":eur, "gold":gold, "gbp":gbp, "jpy":jpy,
         "xauusd":gold, "eurusd":round((eur-usd)/2,1),
-        "gbpusd":round((gbp-usd)/2,1), "usdjpy":round((usd-jpy)/2,1),
+        "gbpusd":round((gbp-usd)/2,1) if gbp is not None else None,
+        "usdjpy":round((usd-jpy)/2,1) if jpy is not None else None,
     }
 
 def build_report(pillars: Mapping[str, Mapping[str, int]], notes: str = "") -> dict:

@@ -1286,9 +1286,14 @@ class Fonda:
     def blackout(s, sym, now=None):
         C = s.C
         if not C.news_blackout_on: return None
-        now = now or time.time(); asset = s.asset(sym)
+        now = now or time.time()
+        symbol = str(sym).upper()
         for event in s.events:
-            if event["ccy"] == "EUR" and asset == "gold": continue
+            ccy = str(event.get("ccy") or "ALL").upper()
+            # Currency-specific events block only instruments containing that currency.
+            # ALL remains a global manual blackout.
+            if ccy != "ALL" and ccy not in symbol:
+                continue
             if event["t"] - C.news_before_min * 60 <= now <= event["t"] + C.news_after_min * 60:
                 return event
         return None

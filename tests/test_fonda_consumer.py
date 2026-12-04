@@ -64,6 +64,18 @@ class FondaConsumerTests(unittest.TestCase):
         self.assertEqual(self.fonda.asset("USDJPY.pro"), "usdjpy")
         self.assertIsNone(self.fonda.asset("EURJPY"))
 
+    def test_news_blackout_is_scoped_to_pair_currencies(self):
+        import time
+        self.bot.C.news_blackout_on = True
+        self.bot.C.news_before_min = 10
+        self.bot.C.news_after_min = 10
+        now = time.time()
+        self.fonda.events = [{"ccy": "JPY", "t": now, "title": "BoJ"}]
+        self.assertIsNone(self.fonda.blackout("GBPUSD", now))
+        self.assertEqual(self.fonda.blackout("USDJPY", now)["ccy"], "JPY")
+        self.fonda.events = [{"ccy": "ALL", "t": now, "title": "Manual"}]
+        self.assertEqual(self.fonda.blackout("GBPUSD", now)["ccy"], "ALL")
+
     def test_app_gate_switch_can_disable_the_filter(self):
         self.fonda.gate_enabled = False
         allowed, _ = self.fonda.allows("EURUSD", 1)
