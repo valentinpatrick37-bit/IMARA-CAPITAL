@@ -3,11 +3,52 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Iterable
 
-ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"}
+ALLOWED_SYMBOLS = {"XAUUSD", "EURUSD", "EURJPY", "GBPUSD", "USDJPY"}
+PAIR_STRATEGIES = {
+    "ema": "ema_pullback",
+    "asian_reint": "asian_range_reintegration",
+    "asian_brk": "asian_range_breakout",
+    "wick": "wick_impulse",
+}
 RISK_PER_TRADE_PCT = 0.50
 MAX_DAILY_LOSS_PCT = 2.00
 MAX_DRAWDOWN_PCT = 4.00
 MAX_SIMULTANEOUS_POSITIONS = 5
+
+
+def normalize_pair_strategies(raw: object) -> dict | None:
+    """Validate per-symbol strategy switches and risk percentages; None preserves legacy mode."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("pair_strategies must be an object")
+    if not raw:
+        raise ValueError("pair_strategies must not be empty")
+    normalized: dict[str, dict[str, dict[str, float | bool]]] = {}
+    for symbol, strategies in raw.items():
+        sym = str(symbol).strip().upper()
+        if sym not in ALLOWED_SYMBOLS:
+            raise ValueError(f"unsupported pair in pair_strategies: {sym}")
+        if not isinstance(strategies, dict):
+            raise ValueError(f"pair_strategies[{sym}] must be an object")
+        pair_rules: dict[str, dict[str, float | bool]] = {}
+        for key in PAIR_STRATEGIES:
+            item = strategies.get(key)
+            if item is None:
+                pair_rules[key] = {"enabled": False, "risk_pct": RISK_PER_TRADE_PCT}
+                continue
+            if not isinstance(item, dict):
+                raise ValueError(f"pair_strategies[{sym}][{key}] must be an object")
+            enabled = item.get("enabled") is True
+            try:
+                risk_pct = float(item.get("risk_pct", RISK_PER_TRADE_PCT))
+            except (TypeError, ValueError):
+                raise ValueError(f"pair_strategies[{sym}][{key}].risk_pct must be numeric")
+            if not (isfinite(risk_pct) and 0 < risk_pct <= 2):
+                raise ValueError(f"pair_strategies[{sym}][{key}].risk_pct out of range")
+            pair_rules[key] = {"enabled": enabled, "risk_pct": risk_pct}
+        normalized[sym] = pair_rules
+    return normalized
 
 
 def normalize_account_policy(policy: dict) -> dict:
@@ -36,6 +77,7 @@ def normalize_account_policy(policy: dict) -> dict:
     if not 1 <= positions <= 20: raise ValueError("max_simultaneous_positions out of range")
     if not (isfinite(open_risk) and 0 < open_risk <= 10): raise ValueError("max_open_risk_pct out of range")
     if not allowed: raise ValueError("allowed_symbols is empty or unsupported")
+    pair_strategies = normalize_pair_strategies(policy.get("pair_strategies"))
     return {
         "risk_per_trade_pct": risk, "max_daily_loss_pct": daily,
         "max_drawdown_pct": drawdown, "max_simultaneous_positions": positions,
@@ -43,6 +85,7 @@ def normalize_account_policy(policy: dict) -> dict:
         "execution_enabled": policy.get("execution_enabled") is True,
         "kill_switch": policy.get("kill_switch") is not False,
         **({"strategies": {k: policy["strategies"][k] is True for k in ("ema", "asian_reint", "asian_brk", "wick") if k in policy["strategies"]}} if isinstance(policy.get("strategies"), dict) else {}),
+        **({"pair_strategies": pair_strategies} if pair_strategies is not None else {}),
     }
 
 @dataclass(frozen=True)
@@ -154,6 +197,18 @@ def build_execution_config(account_id: str, account_kind: str, policy_row: dict 
     # The current MQL5 execution bridge is demo-only. Never enable live/prop accounts here.
     execution_enabled = normalized["execution_enabled"] and str(account_kind).lower() == "demo"
     fonda_enabled = raw.get("fonda_enabled") is not False
+    pair_rules = normalized.get("pair_strategies")
+    pair_strategy_rules_csv = ""
+    if isinstance(pair_rules, dict):
+        rows = []
+        for symbol in sorted(pair_rules):
+            for key, ea_strategy in PAIR_STRATEGIES.items():
+                rule = pair_rules[symbol].get(key, {})
+                rows.append("%s|%s|%s|%.4f" % (
+                    symbol, ea_strategy, "1" if rule.get("enabled") is True else "0",
+                    min(float(rule.get("risk_pct", risk)), risk),
+                ))
+        pair_strategy_rules_csv = ";".join(rows)
     return {
         "account_id": account_id,
         "account_kind": account_kind,
@@ -169,6 +224,8 @@ def build_execution_config(account_id: str, account_kind: str, policy_row: dict 
         "max_simultaneous_positions": normalized["max_simultaneous_positions"],
         "max_trades_per_day": max_trades_per_day,
         "allowed_symbols_csv": ",".join(normalized["allowed_symbols"]),
+        "pair_strategy_rules_csv": pair_strategy_rules_csv,
+        "pair_strategies": pair_rules or {},
         "execution_enabled": execution_enabled,
         "kill_switch": normalized["kill_switch"],
         "fonda_enabled": fonda_enabled,

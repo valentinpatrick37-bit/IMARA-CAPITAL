@@ -100,7 +100,28 @@ class Repo {
     final r = await sb
         .from('open_positions')
         .select()
+        .eq('user_id', uid)
         .order('open_time', ascending: false);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  /// Direct bot publisher snapshot. The table is a second source beside API open_positions.
+  static Future<Rows> livePositions() async {
+    final r = await sb
+        .from('live_positions')
+        .select()
+        .eq('user_id', uid)
+        .order('updated_at', ascending: false);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  static Future<Rows> liveTradeEvents({int limit = 30}) async {
+    final r = await sb
+        .from('trade_events')
+        .select()
+        .eq('user_id', uid)
+        .order('created_at', ascending: false)
+        .limit(limit);
     return List<Map<String, dynamic>>.from(r);
   }
 

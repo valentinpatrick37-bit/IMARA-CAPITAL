@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -12,60 +13,185 @@ class LiveTab extends StatefulWidget {
   State<LiveTab> createState() => _LiveTabState();
 }
 
-class _LiveTabState extends State<LiveTab> {
+class _LiveTabState extends State<LiveTab> with WidgetsBindingObserver {
   StreamSubscription<List<Map<String, dynamic>>>? _sub;
+  StreamSubscription<AuthState>? _authSub;
   Timer? _timer;
   Rows _positions = [];
   Rows _events = [];
   Rows _accounts = [];
   bool _loading = true;
+  bool _restBusy = false;
+  bool _realtimeBusy = false;
   String? _error;
+  String? _realtimeError;
+  DateTime? _lastRestSync;
 
   @override
   void initState() {
     super.initState();
-    _init();
-    refreshTick.addListener(_loadEvents);
+    WidgetsBinding.instance.addObserver(this);
+    refreshTick.addListener(_onRefreshTick);
+    _authSub = Repo.sb.auth.onAuthStateChange.listen((state) {
+      if (state.event == AuthChangeEvent.tokenRefreshed ||
+          state.event == AuthChangeEvent.signedIn) {
+        unawaited(_restartRealtime());
+      }
+    });
+    unawaited(_init());
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) { setState(() {}); _loadEvents(); }
+      unawaited(_refreshAll(reconnect: _sub == null || _realtimeError != null));
     });
   }
 
   @override
   void dispose() {
-    refreshTick.removeListener(_loadEvents);
+    WidgetsBinding.instance.removeObserver(this);
+    refreshTick.removeListener(_onRefreshTick);
     _timer?.cancel();
+    _authSub?.cancel();
     _sub?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_restartRealtime());
+      unawaited(_refreshAll());
+    }
+  }
+
+  void _onRefreshTick() {
+    unawaited(_refreshAll(reconnect: _sub == null || _realtimeError != null));
   }
 
   Future<void> _init() async {
     try {
       _accounts = await Repo.accounts();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+    await _refreshAll(reconnect: true);
+  }
+
+  Future<void> _ensureValidSession() async {
+    var session = Repo.sb.auth.currentSession;
+    if (session == null) {
+      throw StateError('Session IMARA absente. Reconnecte-toi.');
+    }
+    final expiresAt = session.expiresAt;
+    final refreshSoon = expiresAt == null ||
+        expiresAt <= DateTime.now().add(const Duration(minutes: 1)).millisecondsSinceEpoch ~/ 1000;
+    if (session.isExpired || refreshSoon) {
+      final refreshed = await Repo.sb.auth.refreshSession();
+      session = refreshed.session;
+    }
+    if (session == null || session.accessToken.isEmpty) {
+      throw StateError('Impossible de renouveler la session IMARA. Reconnecte-toi.');
+    }
+    await Repo.sb.realtime.setAuth(session.accessToken);
+  }
+
+  Future<void> _restartRealtime() async {
+    if (_realtimeBusy) return;
+    _realtimeBusy = true;
+    try {
+      await _ensureValidSession();
+      await _sub?.cancel();
       _sub = Repo.sb
           .from('live_positions')
           .stream(primaryKey: ['account_id', 'ticket'])
           .eq('user_id', Repo.uid)
           .listen(
-        (rows) {
-          if (mounted) setState(() { _positions = List<Map<String, dynamic>>.from(rows); _loading = false; _error = null; });
-        },
+        (_) => unawaited(_refreshAll()),
         onError: (e) {
-          if (mounted) setState(() { _error = '$e'; _loading = false; });
+          if (mounted) setState(() => _realtimeError = '$e');
         },
       );
-      await _loadEvents();
+      if (mounted) setState(() => _realtimeError = null);
     } catch (e) {
-      if (mounted) setState(() { _error = '$e'; _loading = false; });
+      if (mounted) setState(() => _realtimeError = '$e');
+    } finally {
+      _realtimeBusy = false;
     }
-    if (mounted && _loading) setState(() => _loading = false);
   }
 
-  Future<void> _loadEvents() async {
+  Map<String, dynamic> _normalizeOpenPosition(Map<String, dynamic> row) {
+    final rawSide = '${row['side'] ?? ''}'.toUpperCase();
+    return {
+      ...row,
+      'ticket': row['ticket'] ?? row['position_id'],
+      'price_open': row['price_open'] ?? row['entry_price'],
+      'price_current': row['price_current'] ?? row['current_price'],
+      'sl': row['sl'] ?? row['initial_sl'],
+      'side': rawSide == 'LONG' ? 'BUY' : rawSide == 'SHORT' ? 'SELL' : rawSide,
+      'strategy': row['strategy'] ?? 'MT5',
+      'updated_at': row['updated_at'] ?? row['open_time'],
+    };
+  }
+
+  Map<String, dynamic> _normalizeLivePosition(Map<String, dynamic> row) {
+    final rawSide = '${row['side'] ?? ''}'.toUpperCase();
+    return {
+      ...row,
+      'side': rawSide == 'LONG' ? 'BUY' : rawSide == 'SHORT' ? 'SELL' : rawSide,
+    };
+  }
+
+  String _positionKey(Map<String, dynamic> row) {
+    final id = row['ticket'] ?? row['position_id'] ?? row['fingerprint'];
+    return '${row['account_id'] ?? ''}|${id ?? '${row['symbol']}|${row['open_time']}'}';
+  }
+
+  Future<void> _refreshAll({bool reconnect = false}) async {
+    if (_restBusy) return;
+    _restBusy = true;
     try {
-      final r = await Repo.sb.from('trade_events').select().order('created_at', ascending: false).limit(30);
-      if (mounted) setState(() => _events = List<Map<String, dynamic>>.from(r));
-    } catch (_) {}
+      await _ensureValidSession();
+      if (_accounts.isEmpty) _accounts = await Repo.accounts();
+      final openRows = await Repo.openPositions();
+      final liveRows = await Repo.livePositions();
+      final eventRows = await Repo.liveTradeEvents(limit: 30);
+
+      final merged = <String, Map<String, dynamic>>{};
+      for (final raw in openRows) {
+        final row = _normalizeOpenPosition(raw);
+        merged[_positionKey(row)] = row;
+      }
+      // Le publisher direct du bot fournit le prix courant; il prime sur le miroir API.
+      for (final raw in liveRows) {
+        final row = _normalizeLivePosition(raw);
+        merged[_positionKey(row)] = row;
+      }
+      if (mounted) {
+        setState(() {
+          _positions = merged.values.toList()
+            ..sort((a, b) => '${a['symbol']}'.compareTo('${b['symbol']}'));
+          _events = eventRows;
+          _lastRestSync = DateTime.now();
+          _error = null;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() { _error = '$e'; _loading = false; });
+    } finally {
+      _restBusy = false;
+    }
+    if (reconnect && !_realtimeBusy && (_sub == null || _realtimeError != null)) {
+      await _restartRealtime();
+    }
+  }
+
+  Future<void> _manualRefresh() async {
+    try {
+      await _ensureValidSession();
+      await _restartRealtime();
+      await _refreshAll();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
   }
 
   double? _d(dynamic v) => v == null ? null : (v is num ? v.toDouble() : double.tryParse('$v'));
@@ -137,18 +263,26 @@ class _LiveTabState extends State<LiveTab> {
         final evs = _events.where((e) => sel == null || e['account_id'] == sel).take(15).toList();
         final total = pos.fold<double>(0, (s, p) => s + (_d(p['profit']) ?? 0));
         return RefreshIndicator(
-          onRefresh: _loadEvents,
+          onRefresh: _manualRefresh,
           child: ListView(padding: const EdgeInsets.all(16), children: [
             AccountPicker(accounts: _accounts),
             if (_error != null)
-              Panel(child: Text('Synchronisation indisponible : $_error\nVérifie que les tables live_positions / trade_events existent (SQL imara_live_sync.sql).', style: const TextStyle(color: Palette.red, fontSize: 12))),
+              Panel(child: Text('Lecture Supabase indisponible : $_error', style: const TextStyle(color: Palette.red, fontSize: 12))),
+            if (_realtimeError != null)
+              Panel(child: Text('Temps réel temporairement indisponible ; les positions restent rechargées par REST toutes les 15 secondes. $_realtimeError', style: const TextStyle(color: Palette.amber, fontSize: 12))),
+            if (_lastRestSync != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 8),
+                child: Text('Dernière synchronisation : ${fmtDateTime(_lastRestSync!.toLocal())}',
+                    style: const TextStyle(color: Palette.muted, fontSize: 11)),
+              ),
             Panel(child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Kpi('TRADES EN COURS', '${pos.length}'),
               Kpi('P/L FLOTTANT', '${total >= 0 ? '+' : ''}${total.toStringAsFixed(2)}', color: total >= 0 ? Palette.green : Palette.red),
             ])),
             const SizedBox(height: 12),
             if (pos.isEmpty)
-              const EmptyBox(icon: Icons.hourglass_empty, title: 'Aucun trade en cours', text: 'Les positions ouvertes du compte apparaissent ici en temps réel, publiées par le bot.')
+              const EmptyBox(icon: Icons.hourglass_empty, title: 'Aucun trade en cours', text: 'Aucune position ouverte n’a été trouvée dans les synchronisations MT5 ou du bot.')
             else
               for (final p in pos) _card(p),
             const SectionTitle('Derniers événements'),

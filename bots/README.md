@@ -26,3 +26,17 @@ Run the simulation tests from the repository root with:
 ```powershell
 python bots/test_riskguard.py
 ```
+
+## Matrice de stratégies par paire
+
+`mt5_account_policies.policy.pair_strategies` est une matrice par compte et par symbole. Chaque paire porte les quatre règles `ema`, `asian_reint`, `asian_brk`, `wick`, chacune avec `enabled` et `risk_pct`. Après enregistrement de la matrice, une paire ou stratégie absente est bloquée. Avant l'enregistrement de la première matrice, le bot conserve le comportement de stratégie historique par compte.
+
+Le risque est borné côté bot par le minimum entre le risque pair/stratégie et le risque global `risk_per_trade_pct` du compte. Le MQL5 bridge reçoit la même matrice sérialisée dans `pair_strategy_rules_csv` et applique le même plafond. Les allowlists restent indépendantes : ajouter un symbole à la matrice ne l'autorise pas si `allowed_symbols` ne le contient pas.
+
+Le bot charge à chaud les symboles ajoutés à l'allowlist, en résolvant les suffixes broker et en mettant en cache le nom MT5 réel. EURJPY est pris en charge dans l'univers, mais n'est pas autorisé dans les comptes existants tant qu'il n'est pas coché dans l'app.
+
+## Trades en cours
+
+L'app lit les deux producteurs de positions : `open_positions` (TradeSync API) et `live_positions` (publisher Python). Les positions identiques sont dédupliquées par compte + ticket, et la ligne `live_positions` est prioritaire pour le prix courant. Le JWT Supabase est vérifié/renouvelé avant l'abonnement Realtime et au retour de l'app au premier plan ; un repli REST recharge positions et événements toutes les 15 secondes si le WebSocket Realtime est indisponible.
+
+Realtime publication/RLS tables must remain enabled for `live_positions` and `trade_events`.
