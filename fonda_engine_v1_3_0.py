@@ -2297,27 +2297,21 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     dxy_state = (market_quotes.get("dxy") or {}).get("market_state", "unknown")
     eur_state = "unknown"
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    # First obtain the market state, then apply the same freshness window to both H4 feeds.
+    with ThreadPoolExecutor(max_workers=3) as pool:
         f_ecb = pool.submit(fetch_ecb_yields)
         f_cal = pool.submit(fetch_eu_calendar, now, countries)
         f_fx = pool.submit(_fetch_one_biquote_asset, "eurusd", "EUR/USD", fx_symbols, now)
-        f_dxy_h4 = pool.submit(_fetch_one_fonda_h4, "dxy", ["DXY", "USDX"], now, dxy_state)
-        f_eur_h4 = pool.submit(_fetch_one_fonda_h4, "eurusd", fx_symbols, now, eur_state)
         ecb_rows, ecb_ok, ecb_err = f_ecb.result()
         eu_rows, eu_cal_ok, eu_cal_err = f_cal.result()
         _, fx_quote, fx_errors = f_fx.result()
+
+    eur_state = str(fx_quote.get("market_state") or "unknown")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_dxy_h4 = pool.submit(_fetch_one_fonda_h4, "dxy", ["DXY", "USDX"], now, dxy_state)
+        f_eur_h4 = pool.submit(_fetch_one_fonda_h4, "eurusd", fx_symbols, now, eur_state)
         _, dxy_h4, dxy_h4_errors = f_dxy_h4.result()
         _, eur_h4, eur_h4_errors = f_eur_h4.result()
-        eur_state = str(fx_quote.get("market_state") or "unknown")
-        # If the FX quote endpoint provides market state, refresh the H4 freshness verdict.
-        if eur_h4.get("available") and eur_state.upper() != "UNKNOWN":
-            last_h4 = _parse_datetime(eur_h4.get("history_as_of"))
-            age_h4 = (now - last_h4).total_seconds() / 3600.0 if last_h4 else None
-            max_h4_age = 96.0 if eur_state.upper() == "CLOSED" else 8.0
-            if age_h4 is None or age_h4 < -2.0 or age_h4 > max_h4_age:
-                eur_h4 = {"available": False, "score": None, "provider": "BiQuote shared H4 OHLC",
-                          "error": "bougie H4 EURUSD périmée selon l'état du marché"}
-                eur_h4_errors.append("EURUSD H4: bougie H4 périmée selon l'état du marché")
 
     errors: list[str] = []
     for e in (ecb_err, eu_cal_err):
@@ -2714,7 +2708,8 @@ def _autosave_recap(
     row = {
         "user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
         "pillars": final_macro["pillars"], "scores": final_macro["scores"], "notes": note,
-        "manual_confirmed": bool(context.get("manual_confirmed")),
+        # This row is an automatic snapshot, never a new manual input for the next run.
+        "manual_confirmed": False,
     }
     _supabase_upsert(url, key, "fonda_reports", [row], "user_id,report_date,slot")
     return "upserted"
