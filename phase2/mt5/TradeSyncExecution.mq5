@@ -69,7 +69,7 @@ double JsonNumber(string json,string key)
 {
    string needle="\""+key+"\""; int p=StringFind(json,needle); if(p<0) return 0;
    p=StringFind(json,":",p+StringLen(needle)); if(p<0) return 0; p++;
-   while(p<StringLen(json) && (StringGetCharacter(json,p)==' ' || StringGetCharacter(json,p)=='\\t')) p++;
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
    int e=p; while(e<StringLen(json)) { ushort c=StringGetCharacter(json,e); if((c>='0'&&c<='9')||c=='-'||c=='.') e++; else break; }
    if(e==p) return 0; return StringToDouble(StringSubstr(json,p,e-p));
 }
@@ -77,7 +77,7 @@ bool JsonBool(string json,string key,bool fallback)
 {
    string needle="\""+key+"\""; int p=StringFind(json,needle); if(p<0) return fallback;
    p=StringFind(json,":",p+StringLen(needle)); if(p<0) return fallback; p++;
-   while(p<StringLen(json) && (StringGetCharacter(json,p)==' ' || StringGetCharacter(json,p)=='\\t')) p++;
+   while(p<StringLen(json) && StringGetCharacter(json,p)==' ') p++;
    string value=StringSubstr(json,p,5);
    if(StringFind(value,"true")==0) return true;
    if(StringFind(value,"false")==0) return false;
