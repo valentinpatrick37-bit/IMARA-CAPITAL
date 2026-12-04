@@ -189,6 +189,7 @@ class Repo {
       'pillars': pillars,
       'scores': scores,
       'notes': notes,
+      'manual_confirmed': true,
     }, onConflict: 'user_id,report_date,slot');
   }
 
@@ -197,8 +198,7 @@ class Repo {
     final r = await sb
         .from('fonda_auto')
         .select()
-        .order('report_date', ascending: false)
-        .order('slot_idx', ascending: false)
+        .order('generated_at', ascending: false)
         .limit(limit);
     return List<Map<String, dynamic>>.from(r);
   }
