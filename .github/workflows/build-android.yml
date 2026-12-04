@@ -45,6 +45,7 @@ jobs:
 
       - name: Test du RiskGuard MT5
         run: |
+          python -m pip install -r bots/requirements-ci.txt
           python -m py_compile bots/imara_bot_remote_switches_fixed.py bots/test_riskguard.py
           IMARA_BOT_FILE="$PWD/bots/imara_bot_remote_switches_fixed.py" python bots/test_riskguard.py
 
