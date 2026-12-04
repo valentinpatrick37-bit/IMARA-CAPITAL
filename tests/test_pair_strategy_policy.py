@@ -115,3 +115,32 @@ def test_symbol_resolution_caches_broker_suffix(monkeypatch, bot):
     assert bot.resolve_symbol("EURJPY") == "EURJPYm"
     assert bot.resolve_symbol("EURJPY") == "EURJPYm"
     assert calls == ["EURJPY*"]
+
+def test_engine_strategy_router_uses_pair_matrix_over_legacy_global_switches(bot):
+    # Old global flags intentionally conflict with this EURJPY pair configuration.
+    bot.C.set("strat_ema_on", False)
+    bot.C.set("strat_asian_reint_on", True)
+    bot.C.set("strat_asian_brk_on", False)
+    bot.C.set("strat_wick_on", True)
+    _apply(bot, matrix=_matrix())
+    engine = bot_module.Engine(bot, "EURJPYm")
+    engine.route()
+    assert engine.pairMatrixMode is True
+    assert engine.emaOn is True
+    assert engine.arFakeOn is False
+    assert engine.arBrkOn is True
+    assert engine.wickOn is False
+    assert engine.asianExtra is True
+    assert engine.arActive is True
+
+
+def test_engine_strategy_router_keeps_legacy_mode_without_matrix(bot):
+    bot.C.set("strat_ema_on", False)
+    bot.C.set("strat_wick_on", True)
+    _apply(bot, symbols=["EURUSD"], matrix=None)
+    engine = bot_module.Engine(bot, "EURUSD")
+    engine.route()
+    assert engine.pairMatrixMode is False
+    assert engine.emaOn is False
+    assert engine.wickOn is True
+
