@@ -2578,7 +2578,7 @@ def _autosave_recap(
         else f"Auto {engine_version} ({final_macro.get('quality')}) : aucun jugement manuel confirmé"
     )
     manual_note = str(context.get("manual_notes") or "").strip()
-    note = auto_note + (("\\nNote manuelle : " + manual_note) if manual_note else "")
+    note = manual_note if manual_note else auto_note
     row = {
         "user_id": uid, "report_date": local_day, "slot": slot, "slot_idx": slot_idx,
         "pillars": final_macro["pillars"], "scores": final_macro["scores"], "notes": note,
