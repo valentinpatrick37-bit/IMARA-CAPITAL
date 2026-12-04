@@ -420,6 +420,17 @@ class _FondaTabState extends State<FondaTab> {
                       _autoPillars(_asMap(row['auto_pillars'])),
                     ],
                   ),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Piliers FONDA fusionnés (app + moteur)',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    children: [
+                      _autoPillars(_asMap(row['final_pillars'])),
+                    ],
+                  ),
                   if (_asMap(row['details']).isNotEmpty)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
