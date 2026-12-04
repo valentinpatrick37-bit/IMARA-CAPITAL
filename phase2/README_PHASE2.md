@@ -118,9 +118,9 @@ L'onglet **Plus > Configuration > TradeSync Execution** permet maintenant de mod
 - perte quotidienne maximale (0,01 à 10,00 %) ;
 - drawdown maximal (0,01 à 20,00 %) ;
 - nombre de positions simultanées (1 à 20) ;
-- sous-ensemble des symboles autorisés parmi XAUUSD, EURUSD, GBPUSD et USDJPY ;
+- sous-ensemble des symboles autorisés parmi XAUUSD, EURUSD, GBPUSD, USDJPY et EURJPY ;
 - autorisation distante des nouvelles exécutions démo et kill switch.
 
 Les réglages sont sauvegardés dans `app_settings.data.execution_policy`. L'EA authentifié appelle `/v1/tradesync/execution-config` pour récupérer la politique du propriétaire et du compte MT5 exacts. En cas d'indisponibilité ou de paramètres invalides, l'EA bloque les nouvelles exécutions (fail-closed). Le verrou local `InpAllowExecution=false`, le kill switch local, le compte démo et l'approbation serveur restent obligatoires : l'application ne peut pas activer un compte live.
 
-Les plafonds de saisie sont des limites techniques de configuration, pas une recommandation de risque. Toute modification doit être retestée sur compte démo avant utilisation. La politique SQL de la file de commandes conserve son allowlist stricte des quatre instruments.
+Les plafonds de saisie sont des limites techniques de configuration, pas une recommandation de risque. Toute modification doit être retestée sur compte démo avant utilisation. La politique SQL de la file de commandes conserve son allowlist stricte des cinq instruments approuvés, dont EURJPY.
