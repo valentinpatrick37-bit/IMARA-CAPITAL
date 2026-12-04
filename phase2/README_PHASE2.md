@@ -22,7 +22,7 @@ The Phase 2 migration adds tables; it does not replace Phase 1 tables.
 
 ### TradeSync Execution — guarded demo build
 - Added `mt5/TradeSyncExecution.mq5`; it is separate from the telemetry-only `TradeSync.mq5` and does not replace it.
-- Approved hard limits: 0.50% risk per trade, 2.00% daily equity loss, 4.00% equity drawdown from high-watermark, maximum 5 simultaneous account positions, and XAUUSD/EURUSD/GBPUSD/USDJPY only.
+- Approved hard limits: 0.50% risk per trade, 2.00% daily equity loss, 4.00% equity drawdown from high-watermark, maximum 5 simultaneous account positions, and XAUUSD/EURUSD/GBPUSD/USDJPY/EURJPY.
 - The EA calculates volume from `OrderCalcProfit` in account currency and rounds volume DOWN to the broker's volume step. It rejects an order if the broker minimum lot would exceed the risk budget.
 - Every market order requires SL and TP, correct side geometry, valid broker stop distance, an available quote, and spread below the configured ceiling.
 - Execution is blocked unless all gates pass: EA execution switch ON, emergency kill switch OFF, actual MT5 account mode DEMO, account registered to the terminal owner, account type `demo` in IMARA, and privileged server-side demo-test approval.
