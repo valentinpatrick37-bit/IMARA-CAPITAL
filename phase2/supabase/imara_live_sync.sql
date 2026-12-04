@@ -48,4 +48,4 @@ end $$;
 
 -- Defaut sur de la politique par compte (4 instruments + risque cumule), identique au patch precedent
 alter table public.mt5_account_policies
-  alter column policy set default '{"risk_per_trade_pct":0.50,"max_daily_loss_pct":2.00,"max_drawdown_pct":4.00,"max_simultaneous_positions":5,"max_open_risk_pct":2.00,"allowed_symbols":["XAUUSD","EURUSD","GBPUSD","USDJPY"],"execution_enabled":false,"kill_switch":true}'::jsonb;
+  alter column policy set default '{"risk_per_trade_pct":0.50,"max_daily_loss_pct":2.00,"max_drawdown_pct":4.00,"max_simultaneous_positions":5,"max_open_risk_pct":2.00,"allowed_symbols":["XAUUSD","EURUSD","GBPUSD","USDJPY","EURJPY"],"execution_enabled":false,"kill_switch":true}'::jsonb;
