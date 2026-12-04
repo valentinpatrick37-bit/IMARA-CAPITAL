@@ -144,3 +144,21 @@ def test_engine_strategy_router_keeps_legacy_mode_without_matrix(bot):
     assert engine.emaOn is False
     assert engine.wickOn is True
 
+
+
+def test_empty_pair_matrix_is_not_treated_as_legacy(bot):
+    _apply(bot, matrix=_matrix())
+    before = dict(bot.risk.remote)
+    policy = {
+        "risk_per_trade_pct": 0.50,
+        "max_daily_loss_pct": 2.0,
+        "max_drawdown_pct": 4.0,
+        "max_simultaneous_positions": 5,
+        "max_open_risk_pct": 2.0,
+        "allowed_symbols": ["EURJPY"],
+        "execution_enabled": False,
+        "kill_switch": True,
+        "pair_strategies": {},
+    }
+    bot.risk.apply_remote({"execution_policy_by_account": {"account-demo": policy}})
+    assert bot.risk.remote == before
