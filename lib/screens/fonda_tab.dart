@@ -93,7 +93,7 @@ class _FondaTabState extends State<FondaTab> {
       vals = decodePillars(found['pillars']);
       touchedManual
         ..clear()
-        ..addAll(_manualTouchedFrom(found['pillars']));
+        ..addAll(_manualTouchedFrom(found['pillars'], found['manual_touched']));
       final automatic = autoFor(d, slot);
       if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '${found['notes'] ?? ''}';
@@ -105,7 +105,7 @@ class _FondaTabState extends State<FondaTab> {
       vals = decodePillars(latest['pillars']);
       touchedManual
         ..clear()
-        ..addAll(_manualTouchedFrom(latest['pillars']));
+        ..addAll(_manualTouchedFrom(latest['pillars'], latest['manual_touched']));
       final automatic = autoFor(reportDate, reportSlot);
       if (automatic != null) applyAutoPillars(vals, automatic['auto_pillars']);
       notes.text = '';
@@ -150,6 +150,7 @@ class _FondaTabState extends State<FondaTab> {
         pillars: manualPillars,
         scores: centralMacroScores,
         notes: notes.text.trim(),
+        manualTouched: touchedManual.toList(),
       );
       bump();
       if (mounted) toast(context, 'Recap ${s.label} enregistré');
@@ -173,14 +174,22 @@ class _FondaTabState extends State<FondaTab> {
     return <String, dynamic>{};
   }
 
-  Set<String> _manualTouchedFrom(dynamic raw) {
+  Set<String> _manualTouchedFrom(dynamic raw, dynamic touchedRaw) {
+    if (touchedRaw is List) {
+      return touchedRaw
+          .whereType<String>()
+          .where((key) => key.contains('.'))
+          .toSet();
+    }
+    // Legacy fallback: before manual_touched existed, zero was the untouched default.
     final touched = <String>{};
     final pillars = _asMap(raw);
     for (final assetEntry in pillars.entries) {
       final assetKey = assetEntry.key;
       final fields = _asMap(assetEntry.value);
       for (final field in fields.entries) {
-        if (!_isAutoPillar(assetKey, field.key) && field.value is num) {
+        if (!_isAutoPillar(assetKey, field.key) &&
+            field.value is num && (field.value as num) != 0) {
           touched.add('$assetKey.${field.key}');
         }
       }
