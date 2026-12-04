@@ -21,6 +21,7 @@ double gRiskEmaPullbackPct=0.50, gRiskAsianBreakoutPct=0.50;
 double gRiskAsianReintegrationPct=0.50, gRiskWickImpulsePct=0.50;
 int gMaxPositions=5, gMaxTradesPerDay=5;
 string gAllowedSymbols="";
+string gPairStrategyRulesCsv="";
 bool gRemoteExecutionEnabled=false, gRemoteKillSwitch=true, gFondaEnabled=true, gConfigLoaded=false;
 
 string Trim(string s) { StringTrimLeft(s); StringTrimRight(s); return s; }
@@ -33,8 +34,43 @@ string UrlEncode(string s)
 }
 bool IsAllowedSymbol(string symbol)
 {
-   string csv=","+gAllowedSymbols+",";
-   return (gConfigLoaded && StringFind(csv, ","+symbol+",") >= 0);
+   if(!gConfigLoaded) return false;
+   string parts[];
+   int n=StringSplit(gAllowedSymbols,',',parts);
+   string candidate=StringToUpper(Trim(symbol));
+   for(int i=0;i<n;i++)
+   {
+      string base=StringToUpper(Trim(parts[i]));
+      if(base!="" && StringFind(candidate,base)==0) return true; // broker suffix allowed
+   }
+   return false;
+}
+
+bool FindPairStrategyRisk(string symbol,string strategy,double &riskPct)
+{
+   riskPct=0.0;
+   if(gPairStrategyRulesCsv=="") return false;
+   string rows[];
+   int n=StringSplit(gPairStrategyRulesCsv,';',rows);
+   string candidate=StringToUpper(Trim(symbol));
+   int bestLength=-1;
+   bool found=false;
+   for(int i=0;i<n;i++)
+   {
+      string fields[];
+      if(StringSplit(rows[i],'|',fields)!=4) continue;
+      string base=StringToUpper(Trim(fields[0]));
+      string strat=Trim(fields[1]);
+      if(base=="" || strat!=strategy || StringFind(candidate,base)!=0) continue;
+      if(StringLen(base)<bestLength) continue;
+      int enabled=(int)StringToInteger(Trim(fields[2]));
+      double value=StringToDouble(Trim(fields[3]));
+      if(enabled!=1 || value<=0.0 || value>2.0) return false;
+      bestLength=StringLen(base);
+      riskPct=MathMin(value,gRiskPerTradePct);
+      found=true;
+   }
+   return found && riskPct>0.0;
 }
 string JsonEscape(string s)
 {
@@ -115,11 +151,25 @@ bool ExecuteOpenMarket(string command_id,string payload,string &reason)
    string symbol=JsonString(payload,"symbol"), side=JsonString(payload,"side");
    string strategy=JsonString(payload,"strategy");
    double strategyRisk=0.0;
-   if(strategy=="ema_pullback") strategyRisk=gRiskEmaPullbackPct;
-   else if(strategy=="asian_range_breakout") strategyRisk=gRiskAsianBreakoutPct;
-   else if(strategy=="asian_range_reintegration") strategyRisk=gRiskAsianReintegrationPct;
-   else if(strategy=="wick_impulse") strategyRisk=gRiskWickImpulsePct;
-   else { reason="Missing or unknown strategy ID; order rejected"; return false; }
+   bool knownStrategy=(strategy=="ema_pullback" || strategy=="asian_range_breakout" ||
+                       strategy=="asian_range_reintegration" || strategy=="wick_impulse");
+   if(!knownStrategy) { reason="Missing or unknown strategy ID; order rejected"; return false; }
+   if(gPairStrategyRulesCsv!="")
+   {
+      if(!FindPairStrategyRisk(symbol,strategy,strategyRisk))
+      {
+         reason="Strategy disabled or not configured for this pair in IMARA";
+         return false;
+      }
+   }
+   else
+   {
+      if(strategy=="ema_pullback") strategyRisk=gRiskEmaPullbackPct;
+      else if(strategy=="asian_range_breakout") strategyRisk=gRiskAsianBreakoutPct;
+      else if(strategy=="asian_range_reintegration") strategyRisk=gRiskAsianReintegrationPct;
+      else if(strategy=="wick_impulse") strategyRisk=gRiskWickImpulsePct;
+      strategyRisk=MathMin(strategyRisk,gRiskPerTradePct);
+   }
    double sl=JsonNumber(payload,"stop_loss"), tp=JsonNumber(payload,"take_profit");
    if(!IsAllowedSymbol(symbol)) { reason="Symbol outside IMARA allowlist"; return false; }
    if(side!="BUY" && side!="SELL") { reason="Invalid side"; return false; }
@@ -173,12 +223,14 @@ bool RefreshExecutionConfig()
    int positions=(int)JsonNumber(response,"max_simultaneous_positions");
    int trades_day=(int)JsonNumber(response,"max_trades_per_day");
    string symbols=JsonString(response,"allowed_symbols_csv");
+   string pairRules=JsonString(response,"pair_strategy_rules_csv");
    if(risk<=0 || risk>2 || risk_ema<=0 || risk_ema>2 || risk_breakout<=0 || risk_breakout>2 ||
       risk_reintegration<=0 || risk_reintegration>2 || risk_wick<=0 || risk_wick>2 ||
       daily<=0 || daily>10 || dd<=0 || dd>20 || positions<1 || positions>20 || trades_day<1 || trades_day>50 || symbols=="") { gConfigLoaded=false; return false; }
    gRiskPerTradePct=risk; gRiskEmaPullbackPct=risk_ema; gRiskAsianBreakoutPct=risk_breakout;
    gRiskAsianReintegrationPct=risk_reintegration; gRiskWickImpulsePct=risk_wick;
-   gMaxDailyLossPct=daily; gMaxDrawdownPct=dd; gMaxPositions=positions; gMaxTradesPerDay=trades_day; gAllowedSymbols=symbols;
+   gMaxDailyLossPct=daily; gMaxDrawdownPct=dd; gMaxPositions=positions; gMaxTradesPerDay=trades_day;
+   gAllowedSymbols=symbols; gPairStrategyRulesCsv=pairRules;
    gFondaEnabled=(StringFind(response,"\\"fonda_enabled\\":false")<0);
    gRemoteExecutionEnabled=(StringFind(response,"\"execution_enabled\":true")>=0);
    gRemoteKillSwitch=(StringFind(response,"\"kill_switch\":true")>=0);
