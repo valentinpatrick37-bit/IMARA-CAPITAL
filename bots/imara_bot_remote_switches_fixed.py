@@ -1469,7 +1469,7 @@ class RiskGuard:
                     kill=bool(C.rg_kill_switch) or bool(r.get("kill_switch", False)))
 
     def apply_remote(s, data):
-        """Lit app_settings.data.execution_policy_by_account[rg_account_id]. Valeur invalide = on garde la derniere politique valide."""
+        """Apply the authenticated account's mt5_account_policies.policy JSONB. Invalid values never replace the last valid policy."""
         C = s.bot.C; aid = (C.rg_account_id or "").strip()
         if not aid: return
         allp = data.get("execution_policy_by_account")
@@ -1662,7 +1662,7 @@ class RiskGuard:
             lc = round(math.floor(cap / per_lot / step + 1e-9) * step, 2 if step >= 0.01 else 4)
             if lc < max(info.volume_min, C.accAMinLot) - 1e-12:
                 return lots, "lot_minimum_depasse_risque_trade (%.2f%% max)" % risk_pct
-            s.bot.log("RiskGuard : lots %s -> %s (risque %.2f%% pour %s / %s)" % (lots, lc, risk_pct, sym, {1:"EMA",2:"ASIAN_REINT",3:"ASIAN_BRK",4:"WICK"}.get(None, "TRADE"))); lots = lc
+            s.bot.log("RiskGuard : lots %s -> %s (risque %.2f%% pour %s)" % (lots, lc, risk_pct, sym)); lots = lc
         new_risk = lots * per_lot
         open_risk = 0.0
         for q in pos:
