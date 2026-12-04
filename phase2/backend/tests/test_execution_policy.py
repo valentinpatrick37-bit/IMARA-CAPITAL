@@ -2,7 +2,7 @@ import pytest
 from app.execution_policy import (
     AccountState, OrderIntent, validate_order, size_volume_by_risk,
     RISK_PER_TRADE_PCT, MAX_DAILY_LOSS_PCT, MAX_DRAWDOWN_PCT,
-    MAX_SIMULTANEOUS_POSITIONS, ALLOWED_SYMBOLS,
+    MAX_SIMULTANEOUS_POSITIONS, ALLOWED_SYMBOLS, build_execution_config,
 )
 
 GOOD_STATE = AccountState(10000, 10000, 10000, 10000, 0)
