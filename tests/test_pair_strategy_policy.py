@@ -79,6 +79,7 @@ def test_unauthorized_pair_or_missing_pair_rule_is_disabled(bot):
 
 def test_no_pair_matrix_keeps_legacy_strategy_settings(bot):
     bot.C.set("strat_wick_on", True)
+    bot.C.set("strat_ema_on", False)
     bot.C.set("accARisk", 0.30)
     _apply(bot, risk=0.50, symbols=["EURJPY"], matrix=None)
     # Legacy mode remains account-wide until the user saves the new matrix.
