@@ -32,3 +32,17 @@ Run the simulation tests from the repository root with:
 ```powershell
 python bots/test_riskguard.py
 ```
+
+## Broker-specific optimizer and adaptive strategy governor
+
+The optimizer and governor are separate systems and are scoped to the MT5 account connected by this bot process. Run one process per terminal/account; The5ers and BlackBull therefore keep independent histories, spreads, commissions, proposals and governor states.
+
+- On startup, the optimizer fetches closed MT5 bars directly (default 25,000 M5 bars); no CSV export is required.
+- It evaluates EMA Pullback, Asian Reintegration, Asian Breakout and Wick Impulse independently for every configured symbol. The optimizer uses a chronological 70% training / 30% recent validation split and only publishes a proposal when both segments have enough closed trades and the recent segment remains positive.
+- The candidate ranking considers net R, max drawdown in R, profit factor, recovery factor, expectancy and month-to-month dispersion. It is not a guarantee of future returns; review sample size and out-of-sample results before approval.
+- MT5 historical spread is used when available. Set `optimizer_commission_per_lot` in the local `imara_params.json` to the broker's round-turn commission per lot in account currency. If MT5 history has no spread field, `wk_iSimSpread` is used as the points fallback. A zero commission setting means spread-only results.
+- Proposals are stored in `strategy_optimizer_proposals`. The user accepts or rejects them in **IMARA > Plus > Optimiseur & Gouverneur**. Accepted parameters are saved per account / symbol / strategy and apply to new signals; existing live positions keep their management snapshot.
+- `optimizer_all_strategies=true` keeps all four strategies running in shadow simulation even when live execution is manually OFF or the governor suspends them. Shadow results are never sent as orders.
+- The governor states are `ACTIVE`, `WATCH` (50% risk), `OFF` (0% new entries; shadow simulation continues) and `PROBATION` (25% risk). It uses rolling R expectancy, a one-sided CUSUM deterioration check, recent drawdown and post-suspension ghost trades with hysteresis. These are operational heuristics, not statistical guarantees.
+- App control modes are `AUTO`, `ON` and `OFF`. Manual ON/OFF takes precedence over AUTO. The governor never closes or modifies an already-open position.
+- Governor transitions and optimizer proposals are written to `strategy_events`; the mobile app listens to Supabase Realtime and displays local notifications while connected. If the app is fully terminated or Android suspends it, delivery is not guaranteed; Firebase push delivery requires separate Firebase project credentials and is not included in this branch.
