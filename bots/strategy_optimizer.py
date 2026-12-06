@@ -58,6 +58,14 @@ def optimize(strategy: str, base_params: dict, evaluate: Callable[[dict], list[d
     """evaluate(params) returns chronological closed+open rows; only train ranks candidates."""
     if strategy not in GRIDS:
         raise ValueError(f"Unknown strategy: {strategy}")
+    baseline_rows = sorted(closed_rows(evaluate(dict(base_params))), key=lambda r: int(r.get("open") or 0))
+    if split_time is None:
+        baseline_split = int(len(baseline_rows) * 0.70)
+        baseline_train, baseline_test = baseline_rows[:baseline_split], baseline_rows[baseline_split:]
+    else:
+        baseline_train = [r for r in baseline_rows if int(r.get("open") or 0) < int(split_time)]
+        baseline_test = [r for r in baseline_rows if int(r.get("open") or 0) >= int(split_time)]
+    baseline = {"train": metrics(baseline_train), "test": metrics(baseline_test)}
     results = []
     for params in candidate_grid(strategy, base_params):
         rows = evaluate(params)
@@ -76,12 +84,12 @@ def optimize(strategy: str, base_params: dict, evaluate: Callable[[dict], list[d
         score = robustness_score(train_m)
         results.append({"params": params, "train": train_m, "test": test_m, "score": round(score, 4)})
     if not results:
-        return {"status": "insufficient_data", "reason": "Pas assez de trades clôturés pour une validation train/test.", "candidates": 0}
+        return {"status": "insufficient_data", "reason": "Pas assez de trades clôturés pour une validation train/test.", "candidates": 0, "baseline": baseline}
     results.sort(key=lambda x: x["score"], reverse=True)
     best = results[0]
     # Do not publish a proposal if the untouched recent segment rejects the edge.
     if best["test"]["net_r"] <= 0 or best["test"]["expectancy_r"] <= 0:
         return {"status": "no_robust_candidate", "reason": "Le meilleur candidat d'entraînement ne confirme pas son edge sur la période récente.",
-                "candidates": len(results), "best_train": best["train"], "best_test": best["test"]}
+                "candidates": len(results), "best_train": best["train"], "best_test": best["test"], "baseline": baseline}
     return {"status": "proposal", "best": best, "candidates": len(results),
-            "alternatives": results[1:4]}
+            "baseline": baseline, "alternatives": results[1:4]}
