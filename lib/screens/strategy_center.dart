@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+import '../repo.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+class StrategyCenterScreen extends StatefulWidget {
+  const StrategyCenterScreen({super.key});
+  @override
+  State<StrategyCenterScreen> createState() => _StrategyCenterScreenState();
+}
+class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
+  Rows accounts = [], states = [], proposals = [], events = [];
+  String? accountId;
+  bool loading = true;
+  String? error;
+
+  @override
+  void initState() { super.initState(); load(); }
+
+  Future<void> load() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final all = await Repo.accounts();
+      final eligible = all.where((a) => a['mt5_login'] != null && a['mt5_server'] != null).toList();
+      final selected = accountId ?? (eligible.isNotEmpty ? eligible.first['id'].toString() : null);
+      if (selected == null) { if (mounted) setState(() { accounts = eligible; loading = false; }); return; }
+      final result = await Future.wait([
+        Repo.sb.from('strategy_states').select().eq('account_id', selected).order('symbol'),
+        Repo.sb.from('strategy_optimizer_proposals').select().eq('account_id', selected).order('created_at', ascending: false).limit(30),
+        Repo.sb.from('strategy_events').select().eq('account_id', selected).order('created_at', ascending: false).limit(30),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        accounts = eligible; accountId = selected;
+        states = List<Map<String,dynamic>>.from(result[0]);
+        proposals = List<Map<String,dynamic>>.from(result[1]);
+        events = List<Map<String,dynamic>>.from(result[2]);
+        loading = false;
+      });
+    } catch (e) { if (mounted) setState(() { error = '$e'; loading = false; }); }
+  }
+
+  String fmt(dynamic v) => v is num ? v.toStringAsFixed(2) : '-';
+  Color stateColor(String s) => switch (s) {
+    'ACTIVE' => Palette.green, 'WATCH' => Palette.amber, 'OFF' => Palette.red,
+    'PROBATION' => Palette.gold, _ => Palette.muted,
+  };
+
+  Future<void> setMode(Map<String,dynamic> row, String mode) async {
+    await Repo.sb.from('strategy_controls').upsert({
+      'account_id': accountId, 'user_id': Repo.uid,
+      'symbol': row['symbol'], 'strategy': row['strategy'], 'manual_mode': mode,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'account_id,symbol,strategy');
+    await load();
+  }
+
+  Future<void> review(Map<String,dynamic> p, String status) async {
+    await Repo.sb.from('strategy_optimizer_proposals').update({
+      'status': status, 'reviewed_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', p['id']);
+    await load();
+  }
+
+  Widget stateCard(Map<String,dynamic> row) {
+    final state = (row['state'] ?? 'ACTIVE').toString();
+    final m = row['metrics'] is Map ? Map<String,dynamic>.from(row['metrics']) : <String,dynamic>{};
+    final heading = row['symbol'].toString() + ' · ' + row['strategy'].toString().toUpperCase();
+    final stats = 'Risque × ' + fmt(row['risk_multiplier']) + ' · ' + (m['trades'] ?? 0).toString() +
+      ' trades · Net ' + fmt(m['net_r']) + 'R · DD ' + fmt(m['max_dd_r']) + 'R';
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
+        Text(state, style: TextStyle(color: stateColor(state), fontWeight: FontWeight.w800))]),
+      const SizedBox(height: 4),
+      Text((row['reason'] ?? '').toString(), style: const TextStyle(color: Palette.muted, fontSize: 12)),
+      const SizedBox(height: 5), Text(stats, style: const TextStyle(fontSize: 12)),
+      Row(children: [
+        const Text('Mode manuel : ', style: TextStyle(color: Palette.muted, fontSize: 12)),
+        DropdownButton<String>(value: 'AUTO', items: const [
+          DropdownMenuItem(value: 'AUTO', child: Text('AUTO')),
+          DropdownMenuItem(value: 'ON', child: Text('ON manuel')),
+          DropdownMenuItem(value: 'OFF', child: Text('OFF manuel')),
+        ], onChanged: (v) { if (v != null) setMode(row, v); }),
+      ]),
+    ]));
+  }
+
+  Widget proposalCard(Map<String,dynamic> p) {
+    final train = p['train_metrics'] is Map ? Map<String,dynamic>.from(p['train_metrics']) : <String,dynamic>{};
+    final test = p['test_metrics'] is Map ? Map<String,dynamic>.from(p['test_metrics']) : <String,dynamic>{};
+    final params = p['proposed_params'] is Map ? Map<String,dynamic>.from(p['proposed_params']) : <String,dynamic>{};
+    final heading = p['symbol'].toString() + ' · ' + p['strategy'].toString().toUpperCase();
+    final trainText = 'Train : ' + fmt(train['net_r']) + 'R · DD ' + fmt(train['max_dd_r']) + 'R · PF ' + fmt(train['profit_factor']);
+    final testText = 'Test : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · PF ' + fmt(test['profit_factor']);
+    final paramsText = params.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
+    final status = p['status'].toString();
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
+        Text(status.toUpperCase(), style: const TextStyle(color: Palette.gold, fontWeight: FontWeight.w800))]),
+      const SizedBox(height: 5), Text(trainText, style: const TextStyle(fontSize: 12)),
+      Text(testText, style: const TextStyle(fontSize: 12)),
+      const SizedBox(height: 5), Text('Paramètres : ' + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      if (status == 'pending') Row(children: [
+        Expanded(child: OutlinedButton(onPressed: () => review(p, 'rejected'), child: const Text('Refuser'))),
+        const SizedBox(width: 8),
+        Expanded(child: FilledButton(onPressed: () => review(p, 'accepted'), child: const Text('Valider'))),
+      ]),
+    ]));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Stratégies intelligentes'), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
+    body: loading ? const LoadingBox() : error != null ? Center(child: Text('Erreur : ' + error!))
+      : accounts.isEmpty ? const Center(child: Text('Ajoute un compte MT5 dans IMARA.'))
+      : RefreshIndicator(onRefresh: load, child: ListView(padding: const EdgeInsets.all(16), children: [
+        DropdownButtonFormField<String>(
+          value: accountId, decoration: const InputDecoration(labelText: 'Compte MT5'),
+          items: accounts.map((a) => DropdownMenuItem(value: a['id'].toString(),
+            child: Text(a['name'].toString() + ' · ' + (a['broker'] ?? a['mt5_server']).toString()))).toList(),
+          onChanged: (v) { setState(() => accountId = v); load(); },
+        ),
+        const SizedBox(height: 14),
+        const SectionTitle('Gouverneur de stratégies'),
+        const Text('AUTO laisse le gouverneur décider. ON et OFF sont des commandes manuelles prioritaires. Le bot continue à suivre les résultats fantômes même en OFF.',
+          style: TextStyle(color: Palette.muted, fontSize: 12)),
+        const SizedBox(height: 8),
+        if (states.isEmpty) const Panel(child: Text('Les états apparaîtront après le démarrage du bot.')),
+        ...states.map(stateCard),
+        const SizedBox(height: 12),
+        const SectionTitle('Propositions de paramètres'),
+        if (proposals.isEmpty) const Panel(child: Text('Aucune proposition. L’optimiseur analyse l’historique MT5 au démarrage.')),
+        ...proposals.map(proposalCard),
+        const SizedBox(height: 12),
+        const SectionTitle('Journal des décisions'),
+        ...events.map((e) => ListTile(contentPadding: EdgeInsets.zero,
+          title: Text((e['title'] ?? e['event_type']).toString()),
+          subtitle: Text((e['message'] ?? '').toString() + ' · ' + (e['symbol'] ?? '').toString() + ' · ' + (e['strategy'] ?? '').toString()),
+          trailing: Text(DateTime.tryParse(e['created_at'].toString())?.toLocal().toString().substring(0,16) ?? '',
+            style: const TextStyle(color: Palette.muted, fontSize: 10)),
+        )),
+      ])),
+  );
+}
