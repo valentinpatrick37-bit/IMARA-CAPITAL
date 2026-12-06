@@ -836,8 +836,8 @@ class Engine:
         d = abs(entry - sl)
         s.sig_counter += 1
         spread_price = float(getattr(s, "curSpread", 0.0)) * s.point
-        spread_cost_r = spread_price / d if d > 0 else 0.0
-        commission = float(getattr(s.C, "optimizer_commission_per_lot", 0.0) or 0.0)
+        spread_cost_r = (spread_price / d if d > 0 else 0.0) if strat != 4 else 0.0
+        commission = float(getattr(s.C, "optimizer_commission_per_lot", 0.0) or 0.0) if strat != 4 else 0.0
         risk_money = float(s.C.accAEquity) * float(s.C.accARisk) / 100.0
         commission_r = (commission * float(lotsA or 0.0) / risk_money) if risk_money > 0 else 0.0
         return SimpleNamespace(id=s.sig_counter, sym=s.sym, strat=strat, side=side, t=t, entry=entry, sl=sl, tp=tp,
@@ -1873,6 +1873,7 @@ class Bot:
                         s.log("TradeSync paire %s : historique MT5 indisponible; activation ignoree." % actual)
                     else:
                         E.process_new()       # initialise l'historique; aucune ancienne entree n'est executee ici
+                        s.update_governor(E, bootstrap=True)
                         s.log("TradeSync paire %s activee depuis la configuration IMARA." % actual)
                 except Exception as e:
                     s.engines.pop(actual, None)
@@ -1947,6 +1948,10 @@ class Bot:
     def strat_enabled(s, strat, sym=None):
         C = s.C
         manual = s.risk.strategy_enabled(sym, strat) if sym else {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+        if sym and C.governor_on:
+            mode = s.governor.get(sym, STRATEGY_IDS[strat]).manual_mode
+            if mode == "OFF": return False
+            if mode == "ON": return True
         if not manual: return False
         if C.governor_on and sym:
             allowed, _, _ = s.governor.effective(sym, STRATEGY_IDS[strat])
@@ -2278,6 +2283,7 @@ class Bot:
                     info=mt5.symbol_info(sym)
                     def evaluate(params):
                         local=Cfg(); local.v.update(s.C.v)
+                        local.set("useEMAStrat", True); local.set("useAsianStrat", True)
                         for k,v in params.items(): local.set(k,v)
                         proxy=SimpleNamespace(C=local,optimizer_strategy=sid,
                             strat_sim_enabled=lambda strategy, symbol=None: True)
