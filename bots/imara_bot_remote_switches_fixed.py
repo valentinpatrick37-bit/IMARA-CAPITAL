@@ -2220,9 +2220,14 @@ class Bot:
                 params={"select":"symbol,strategy,manual_mode","account_id":"eq."+aid},
                 headers=headers,timeout=10)
             r.raise_for_status()
-            for row in r.json():
+            configured_symbols=[x.strip() for x in s.C.symbols.split(",") if x.strip()]
+            control_rows=sorted(r.json(),key=lambda x:len(str(x.get("symbol",""))))
+            for row in control_rows:
                 try:
-                    sym=row["symbol"]; strat=row["strategy"]; mode=str(row.get("manual_mode","AUTO")).upper()
+                    raw_sym=str(row["symbol"]).upper(); strat=row["strategy"]; mode=str(row.get("manual_mode","AUTO")).upper()
+                    exact=[x for x in configured_symbols if x.upper()==raw_sym]
+                    matches=exact or [x for x in configured_symbols if x.upper().startswith(raw_sym)]
+                    sym=matches[0] if len(matches)==1 else str(row["symbol"])
                     prior=s.governor.get(sym,strat); old_mode=prior.manual_mode; old_state=prior.state
                     state=s.governor.set_manual(sym,strat,mode)
                     if old_mode != mode:
