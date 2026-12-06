@@ -1744,7 +1744,7 @@ class Bot:
         s.pair_engine_attempts = set()
         s.governor = StrategyGovernor(C.governor_watch_trades, C.governor_off_trades, C.governor_reactivate_trades, C.governor_probation_trades)
         s.strategy_params = {}; s.optimizer_busy = False; s.optimizer_last_run = 0.0; s.optimizer_thread = None; s.optimizer_seen = set()
-        s.strategy_control_poll_t = 0.0
+        s.shadow_published = {}; s.strategy_control_poll_t = 0.0
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
         s.acct = None
         s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
@@ -1756,12 +1756,12 @@ class Bot:
     def load_state(s):
         try:
             if os.path.exists(STATE_FILE):
-                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk")); s.governor.load(d.get("governor", {})); s.strategy_params = d.get("strategy_params", {}) if isinstance(d.get("strategy_params"), dict) else {}
+                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk")); s.governor.load(d.get("governor", {})); s.strategy_params = d.get("strategy_params", {}) if isinstance(d.get("strategy_params"), dict) else {}; s.shadow_published = d.get("shadow_published", {}) if isinstance(d.get("shadow_published"), dict) else {}
         except Exception:
             pass
     def save_state(s):
         try:
-            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump(), governor=s.governor.dump(), strategy_params=s.strategy_params), open(STATE_FILE, "w", encoding="utf-8"))
+            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump(), governor=s.governor.dump(), strategy_params=s.strategy_params, shadow_published=s.shadow_published), open(STATE_FILE, "w", encoding="utf-8"))
         except Exception:
             pass
 
@@ -2186,11 +2186,47 @@ class Bot:
             er=requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10)
             er.raise_for_status()
 
+    def publish_shadow_trades(s, sym, strat, rows):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        closed=sorted([r for r in rows if int(r.get("stat",0))!=0 and int(r.get("close") or 0)>0],
+                      key=lambda r:(int(r.get("close") or 0),int(r.get("open") or 0),str(r.get("id",""))))
+        scope=sym+"|"+strat
+        last=s.shadow_published.get(scope,"")
+        def trade_key(r):
+            close=int(r.get("close") or 0); opened=int(r.get("open") or 0)
+            return "%020d|%020d|%s|%.8f"%(close,opened,str(r.get("id","")),float(r.get("R",0.0)))
+        new_rows=[r for r in closed if trade_key(r)>last]
+        if not last: new_rows=new_rows[-500:]
+        if not new_rows: return
+        broker=str(getattr(s.acct,"server","") or "")
+        payload=[]
+        for r in new_rows:
+            net=float(r.get("R",0.0))
+            payload.append({
+                "account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
+                "trade_key":trade_key(r),
+                "open_time":datetime.fromtimestamp(int(r.get("open") or 0),timezone.utc).isoformat(),
+                "close_time":datetime.fromtimestamp(int(r.get("close") or 0),timezone.utc).isoformat(),
+                "side":"BUY" if int(r.get("side",1))>0 else "SELL",
+                "status":"WIN" if net>0 else "LOSS" if net<0 else "BE",
+                "entry":r.get("entry"),"sl":r.get("sl"),"tp":r.get("tp"),
+                "net_r":net,"score":r.get("score"),
+                "metadata":{"why":r.get("why"),"mfe":r.get("mfe"),"id":r.get("id")}
+            })
+        requests.post(url+"/rest/v1/strategy_shadow_trades?on_conflict=account_id,symbol,strategy,trade_key",
+            json=payload,headers=dict(headers,Prefer="resolution=ignore-duplicates,return=minimal"),timeout=15).raise_for_status()
+        s.shadow_published[scope]=trade_key(new_rows[-1])
+        s.save_state()
+
     def update_governor(s, E, bootstrap=False):
-        if not s.C.governor_on: return
         rows=E.history_rows()
         for sid,strat in STRATEGY_IDS.items():
             subset=[r for r in rows if int(r.get("strat",0))==sid]
+            try: s.publish_shadow_trades(E.sym,strat,subset)
+            except Exception as ex: s.log("Historique fantôme %s %s: %s"%(E.sym,strat,str(ex)[:120]))
+            if not s.C.governor_on: continue
             state=s.governor.get(E.sym,strat)
             if bootstrap and state.last_evaluated_count==0:
                 closed=sum(1 for r in subset if int(r.get("stat",0))!=0)
