@@ -13,9 +13,36 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
   String? accountId;
   bool loading = true;
   String? error;
+  RealtimeChannel? channel;
 
   @override
-  void initState() { super.initState(); load(); }
+  void initState() {
+    super.initState();
+    load();
+    final uid = Repo.uid;
+    channel = Repo.sb.channel('imara-strategy-center-$uid')
+      .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'strategy_states',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => load())
+      .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'strategy_states',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => load())
+      .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'strategy_optimizer_proposals',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => load())
+      .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'strategy_optimizer_proposals',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => load())
+      .subscribe();
+  }
+
+  @override
+  void dispose() {
+    final c = channel;
+    channel = null;
+    if (c != null) Repo.sb.removeChannel(c);
+    super.dispose();
+  }
 
   Future<void> load() async {
     setState(() { loading = true; error = null; });
