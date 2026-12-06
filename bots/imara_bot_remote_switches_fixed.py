@@ -1994,6 +1994,8 @@ class Bot:
                         policy = dict(policy)
                         policy.setdefault("max_open_risk_pct", policy_rows[0].get("max_open_risk_pct"))
                         s.risk.apply_remote({"execution_policy_by_account": {aid: policy}})
+            s._apply_remote_strategy_controls()
+            s.poll_optimizer_approvals()
             s.remote_err = None
         except Exception as e:
             msg = str(e)[:160]
@@ -2200,8 +2202,20 @@ class Bot:
             for row in r.json():
                 try: s.governor.set_manual(row["symbol"],row["strategy"],row.get("manual_mode","AUTO"))
                 except Exception as ex: s.log("Mode strategie invalide: %s"%str(ex)[:100])
+            active=requests.get(url+"/rest/v1/strategy_parameter_sets",
+                params={"select":"symbol,strategy,params","account_id":"eq."+aid},
+                headers=headers,timeout=10)
+            active.raise_for_status()
+            for row in active.json():
+                params=row.get("params") or {}; sym=row.get("symbol")
+                if not isinstance(params,dict) or not sym: continue
+                s.strategy_params.setdefault(sym,{}).update({k:v for k,v in params.items() if k in Cfg().defaults})
+                E=s.engines.get(sym)
+                if E is not None and not (row.get("strategy")=="wick" and E.wk.inTrade):
+                    for k,v in params.items():
+                        if k in E.C.defaults: E.C.set(k,v)
         except Exception as ex:
-            s.log("Lecture Strategy Controls: %s"%str(ex)[:140])
+            s.log("Lecture controles/parametres strategie: %s"%str(ex)[:140])
 
     # ---------- Optimiseur MT5 : historique natif, sans CSV ----------
     def optimizer_start(s):
@@ -2334,11 +2348,13 @@ class Bot:
             for E in s.engines.values():
                 if s.load_engine_data(E):
                     sigs = E.process_new(); s.handle(E, sigs, time.time()); st = stats(E.history_rows())
+                    s.update_governor(E, bootstrap=True)
                     s.log("%s warm-up OK : %s" % (E.sym, stats_txt(st)))
                 else:
                     s.log("Donnees indisponibles pour %s" % E.sym)
             s.started = True
             s.risk.startup_log(); s.risk.tick()
+            s.optimizer_start()
             if C.tg_ev_start:
                 s.tg("🤖 IMARA BOT ACTIF (%s) | %s | %s | execution %s | fonda %s" % (C.chart_tf, ",".join(s.engines), s.acct.server, "ON" if C.execute_trades else "OFF (signaux seuls)", "ON" if C.fonda_on else "OFF"))
             while s.running:
@@ -2358,10 +2374,12 @@ class Bot:
                                 s.cur_open[E.sym] = cur
                                 if had:
                                     s.handle(E, sigs, now)
+                                    s.update_governor(E)
                                     if E.last_t:
                                         s.manage_wick_bar(E, len(E.T) - 1)
                                 else:
                                     s.handle(E, sigs, now)
+                                    s.update_governor(E, bootstrap=True)
                     s.remote_tick(); s.sync_pair_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
                 except Exception as ex:
                     s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
