@@ -2267,7 +2267,7 @@ class Bot:
                     recent=(datetime.now(timezone.utc)-timedelta(days=int(s.C.optimizer_refresh_days))).isoformat()
                     existing=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
                         params={"select":"id","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,
-                                "created_at":"gte."+recent,"status":"in.(pending,accepted,applied)","limit":"1"},
+                                "created_at":"gte."+recent,"status":"in.(pending,accepted,applied,rejected)","limit":"1"},
                         headers=headers,timeout=10)
                     existing.raise_for_status()
                     if existing.json(): continue
