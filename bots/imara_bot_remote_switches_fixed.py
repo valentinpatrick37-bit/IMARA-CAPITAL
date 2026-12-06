@@ -580,13 +580,12 @@ def stats(rows):
         if st == 0: o += 1; continue
         R = float(r.get("R", -1.0))
         net += R; eq += R; pk = max(pk, eq); dd = max(dd, pk - eq)
-        if st == 1: w += 1
-        elif st == 2: b += 1
-        else: l += 1
-        if st == -1: ls += 1; ms = max(ms, ls); gl += abs(R)
+        if R > 0:
+            w += 1; gp += R; ls = 0
+        elif R < 0:
+            l += 1; gl += abs(R); ls += 1; ms = max(ms, ls)
         else:
-            ls = 0
-            if R > 0: gp += R
+            b += 1; ls = 0
     cl = w + b + l
     return dict(n=n, w=w, be=b, l=l, open=o, wr=(100.0 * w / cl if cl else 0.0), net=net, dd=dd,
                 pf=(gp / gl if gl > 0 else float("nan")), avg=(net / cl if cl else 0.0), ls=ms)
