@@ -28,6 +28,34 @@ class GovernorTests(unittest.TestCase):
         self.assertEqual(state.state, "OFF")
         self.assertIsNone(event)
 
+    def test_governor_reactivation_requires_post_off_ghost_edge(self):
+        g = StrategyGovernor(min_watch_trades=12, min_off_trades=25,
+                             min_reactivate_trades=5, probation_trades=2)
+        rows = [{"id": i, "stat": -1, "R": -1.0, "open": i, "close": i + 1} for i in range(1, 13)]
+        state, event = g.evaluate("GBPUSD", "wick", rows)
+        self.assertEqual(state.state, "WATCH")
+        for i in range(13, 26):
+            rows.append({"id": i, "stat": -1, "R": -1.0, "open": i, "close": i + 1})
+        state, event = g.evaluate("GBPUSD", "wick", rows)
+        self.assertEqual(state.state, "OFF")
+        for i in range(26, 31):
+            rows.append({"id": i, "stat": 1, "R": 0.5, "open": i, "close": i + 1})
+        state, event = g.evaluate("GBPUSD", "wick", rows)
+        self.assertEqual(state.state, "PROBATION")
+        for i in range(31, 33):
+            rows.append({"id": i, "stat": 1, "R": 0.5, "open": i, "close": i + 1})
+        state, event = g.evaluate("GBPUSD", "wick", rows)
+        self.assertEqual(state.state, "ACTIVE")
+
+    def test_new_trade_is_seen_when_history_window_length_is_constant(self):
+        g = StrategyGovernor(min_watch_trades=12)
+        rows = [{"id": i, "stat": -1, "R": -0.2, "open": i, "close": i + 1} for i in range(1, 13)]
+        state, _ = g.evaluate("XAUUSD", "ema", rows)
+        previous_key = state.last_evaluated_key
+        rows = rows[1:] + [{"id": 13, "stat": -1, "R": -0.2, "open": 13, "close": 14}]
+        state, _ = g.evaluate("XAUUSD", "ema", rows)
+        self.assertNotEqual(state.last_evaluated_key, previous_key)
+
     def test_metric_drawdown(self):
         m = metrics([
             {"stat": 1, "R": 2.0, "open": 1, "close": 2},
