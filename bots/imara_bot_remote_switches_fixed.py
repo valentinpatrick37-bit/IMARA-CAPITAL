@@ -739,7 +739,7 @@ class Engine:
             s.asianExtra = C.asianOnForex and s.wickOn
             s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and s.bot.strat_sim_enabled(2, s.sym)
             s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and s.bot.strat_sim_enabled(3, s.sym)
-        s.arActive = (s.emaOn or s.asianExtra) and C.useAsianStrat and s.arTfOk and (s.arFakeOn or s.arBrkOn)
+        s.arActive = (s.emaOn or s.asianExtra) and (C.useAsianStrat or C.optimizer_all_strategies or forced is not None) and s.arTfOk and (s.arFakeOn or s.arBrkOn)
         s.cA = C.asianFxContract if s.wickAuto else C.accAContract
         s.cB = C.asianFxContract if s.wickAuto else C.accBContract
 
@@ -880,7 +880,7 @@ class Engine:
         profRR = C.tpM30R if isM30 else C.tpM5R
         minQ = C.qualityM30 if isM30 else C.qualityM5
         pbL = pbS = False; qL = qS = 0; lagL = lagS = None; depL = depS = 0.0; forte = False
-        if s.emaOn and C.useEMAStrat and s.bot.strat_sim_enabled(1, s.sym) and atr > 0 and not np.isnan(emaH1):
+        if s.emaOn and (C.useEMAStrat or C.optimizer_all_strategies or getattr(s.bot, "optimizer_strategy", None) is not None) and s.bot.strat_sim_enabled(1, s.sym) and atr > 0 and not np.isnan(emaH1):
             tol = C.pullbackTolPips * pip
             for i in range(2, C.pbTouchLookback + 2):
                 if lagL is None and s.L[j - i] <= s.ef[j - i] + tol: lagL = i
