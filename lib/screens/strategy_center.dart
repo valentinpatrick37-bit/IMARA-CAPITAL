@@ -10,7 +10,7 @@ class StrategyCenterScreen extends StatefulWidget {
   State<StrategyCenterScreen> createState() => _StrategyCenterScreenState();
 }
 class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
-  Rows accounts = [], states = [], proposals = [], events = [], controls = [];
+  Rows accounts = [], states = [], proposals = [], events = [], controls = [], shadowTrades = [];
   String? accountId;
   bool loading = true;
   String? error;
@@ -32,6 +32,9 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
         callback: (_) => load())
       .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'strategy_optimizer_proposals',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => load())
+      .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'strategy_shadow_trades',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
         callback: (_) => load())
       .subscribe();
@@ -58,11 +61,12 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         Repo.sb.from('strategy_optimizer_proposals').select().eq('account_id', selected).order('created_at', ascending: false).limit(30),
         Repo.sb.from('strategy_events').select().eq('account_id', selected).order('created_at', ascending: false).limit(30),
         Repo.sb.from('strategy_controls').select().eq('account_id', selected),
+        Repo.sb.from('strategy_shadow_trades').select().eq('account_id', selected).order('close_time', ascending: false).limit(100),
         Repo.sb.from('mt5_account_policies').select('allowed_symbols').eq('account_id', selected).maybeSingle(),
       ]);
       if (!mounted) return;
       final savedStates = List<Map<String,dynamic>>.from(result[0]);
-      final policy = result[4] is Map ? Map<String,dynamic>.from(result[4] as Map) : <String,dynamic>{};
+      final policy = result[5] is Map ? Map<String,dynamic>.from(result[5] as Map) : <String,dynamic>{};
       final symbols = policy['allowed_symbols'] is List
           ? List<String>.from(policy['allowed_symbols'])
           : <String>['XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY'];
@@ -81,6 +85,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         proposals = List<Map<String,dynamic>>.from(result[1]);
         events = List<Map<String,dynamic>>.from(result[2]);
         controls = List<Map<String,dynamic>>.from(result[3]);
+        shadowTrades = List<Map<String,dynamic>>.from(result[4]);
         loading = false;
       });
     } catch (e) { if (mounted) setState(() { error = '$e'; loading = false; }); }
@@ -204,6 +209,18 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         const SectionTitle('Propositions de paramètres'),
         if (proposals.isEmpty) const Panel(child: Text('Aucune proposition. L’optimiseur analyse l’historique MT5 au démarrage.')),
         ...proposals.map(proposalCard),
+        const SizedBox(height: 12),
+        const SectionTitle('Historique fantôme · 100 derniers trades'),
+        if (shadowTrades.isEmpty) const Panel(child: Text('Les trades simulés apparaîtront ici au fil des clôtures MT5.')),
+        ...shadowTrades.map((t) => ListTile(
+          dense: true, contentPadding: EdgeInsets.zero,
+          leading: Icon(t['status'] == 'WIN' ? Icons.trending_up : t['status'] == 'LOSS' ? Icons.trending_down : Icons.horizontal_rule,
+            color: t['status'] == 'WIN' ? Palette.green : t['status'] == 'LOSS' ? Palette.red : Palette.muted),
+          title: Text(t['symbol'].toString() + ' · ' + t['strategy'].toString().toUpperCase() + ' · ' + t['side'].toString()),
+          subtitle: Text(t['broker'].toString() + ' · ' + (DateTime.tryParse(t['close_time'].toString())?.toLocal().toString().substring(0,16) ?? '')),
+          trailing: Text((t['net_r'] is num ? (t['net_r'] as num).toStringAsFixed(2) : '-') + 'R',
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+        )),
         const SizedBox(height: 12),
         const SectionTitle('Journal des décisions'),
         ...events.map((e) => ListTile(contentPadding: EdgeInsets.zero,
