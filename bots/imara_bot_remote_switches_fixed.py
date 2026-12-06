@@ -554,9 +554,11 @@ class Sim:
 
     def label(s):
         if s.stat == 0: return "OPEN"
-        if s.stat == 1: return "+%sR" % f2(s.R)
-        if s.stat == 2: return "%s +%sR" % ("SUIVEUR" if s.fo else "TRAIL" if s.trail else "BE", f2(s.R))
-        return "%sR" % f2(s.R)
+        if s.R > 0:
+            tag = ("SUIVEUR" if s.fo else "TRAIL") if s.stat == 2 else ""
+            return (tag + " " if tag else "") + "+" + f2(s.R) + "R"
+        if s.R < 0: return f2(s.R) + "R"
+        return "BE"
 
 def wick_target(C, d, e, r, ref, cur_sl, stage, m15atr):
     """Palier de gestion Wick (BE -> lock -> trailing ATR M15). Retourne (nouveau SL ou None, nouveau stage)."""
