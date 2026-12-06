@@ -119,19 +119,26 @@ class StrategyGovernor:
         if count <= st.trades_at_change:
             return st, None
         recent12 = [r for _, r in closed[-12:]]
-        recent25 = [r for _, r in closed[-25:]]
+        recent25_rows = closed[-25:]
+        recent25 = [r for _, r in recent25_rows]
+        recent25_metrics = _metrics([{"stat": 1 if r > 0 else -1, "R": r, "open": t, "close": t} for t, r in recent25_rows])
+        # One-sided CUSUM against a modest +0.10R reference expectancy.
+        cusum = 0.0
+        for value in recent12:
+            cusum = min(0.0, cusum + value - 0.10)
         event = None
         old = st.state
         if old == "ACTIVE" and len(recent12) >= self.min_watch_trades:
-            if sum(recent12) / len(recent12) < -0.05 and sum(recent12) <= -1.0:
-                st.state, st.reason = "WATCH", "Espérance glissante négative sur les derniers trades"
+            if (sum(recent12) / len(recent12) < -0.05 and sum(recent12) <= -1.0) or cusum <= -2.5:
+                st.state, st.reason = "WATCH", "Dégradation détectée par espérance glissante / CUSUM"
         elif old == "WATCH":
-            if len(recent25) >= self.min_off_trades and sum(recent25) / len(recent25) < -0.12 and metrics["max_dd_r"] >= 3.0:
-                st.state, st.reason = "OFF", "Dégradation confirmée : espérance négative et drawdown élevé"
+            if len(recent25) >= self.min_off_trades and sum(recent25) / len(recent25) < -0.12 and recent25_metrics["max_dd_r"] >= 3.0:
+                st.state, st.reason = "OFF", "Dégradation confirmée : espérance négative et DD récent élevé"
             elif len(recent12) >= self.min_watch_trades and sum(recent12) > 0.5 and sum(recent12) / len(recent12) > 0.05:
                 st.state, st.reason = "ACTIVE", "Reprise confirmée sur la fenêtre récente"
         elif old == "OFF":
-            ghost = closed[-self.min_reactivate_trades:]
+            ghost = closed[st.trades_at_change:]
+            ghost = ghost[-self.min_reactivate_trades:]
             ghost_r = [r for _, r in ghost]
             if len(ghost_r) >= self.min_reactivate_trades and sum(ghost_r) > 1.0 and sum(ghost_r) / len(ghost_r) >= 0.08:
                 st.state, st.reason = "PROBATION", "Résultats fantômes redevenus positifs"
