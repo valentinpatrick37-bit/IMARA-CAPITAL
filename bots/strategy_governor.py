@@ -185,8 +185,8 @@ class StrategyGovernor:
                 st.state, st.reason = "WATCH", "Dégradation détectée par espérance glissante / CUSUM"
         elif old == "WATCH":
             if (len(recent25) >= self.min_off_trades and sum(recent25) / len(recent25) < -0.12
-                    and recent25_metrics["max_dd_r"] >= 3.0
-                    and _max_loss_streak(recent25) >= streak99_25):
+                    and (recent25_metrics["max_dd_r"] >= 3.0
+                         or _max_loss_streak(recent25) >= streak99_25)):
                 st.state, st.reason = "OFF", "Dégradation confirmée : espérance négative et DD récent élevé"
             elif len(recent12) >= self.min_watch_trades and sum(recent12) > 0.5 and sum(recent12) / len(recent12) > 0.05:
                 st.state, st.reason = "ACTIVE", "Reprise confirmée sur la fenêtre récente"
