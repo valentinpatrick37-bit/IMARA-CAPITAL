@@ -184,7 +184,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         ),
         const SizedBox(height: 14),
         const SectionTitle('Gouverneur de stratégies'),
-        const Text('AUTO laisse le gouverneur décider. ON et OFF sont des commandes manuelles prioritaires. Le bot continue à suivre les résultats fantômes même en OFF.',
+        const Text('AUTO laisse le gouverneur décider et respecte aussi les interrupteurs compte/paire de TradeSync. ON et OFF sont des commandes manuelles prioritaires. Le bot continue à suivre les résultats fantômes même en OFF.',
           style: TextStyle(color: Palette.muted, fontSize: 12)),
         const SizedBox(height: 8),
         if (states.isEmpty) const Panel(child: Text('Les états apparaîtront après le démarrage du bot.')),
