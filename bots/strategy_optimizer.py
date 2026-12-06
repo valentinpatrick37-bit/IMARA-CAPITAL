@@ -54,7 +54,7 @@ def candidate_grid(strategy, base):
         yield candidate
 
 def optimize(strategy: str, base_params: dict, evaluate: Callable[[dict], list[dict]],
-              *, min_train_trades=30, min_test_trades=10):
+              *, split_time=None, min_train_trades=30, min_test_trades=10):
     """evaluate(params) returns chronological closed+open rows; only train ranks candidates."""
     if strategy not in GRIDS:
         raise ValueError(f"Unknown strategy: {strategy}")
@@ -64,8 +64,12 @@ def optimize(strategy: str, base_params: dict, evaluate: Callable[[dict], list[d
         closed = sorted(closed_rows(rows), key=lambda r: int(r.get("open") or 0))
         if len(closed) < min_train_trades + min_test_trades:
             continue
-        split = int(len(closed) * 0.70)
-        train, test = closed[:split], closed[split:]
+        if split_time is None:
+            split = int(len(closed) * 0.70)
+            train, test = closed[:split], closed[split:]
+        else:
+            train = [r for r in closed if int(r.get("open") or 0) < int(split_time)]
+            test = [r for r in closed if int(r.get("open") or 0) >= int(split_time)]
         if len(train) < min_train_trades or len(test) < min_test_trades:
             continue
         train_m, test_m = metrics(train), metrics(test)
