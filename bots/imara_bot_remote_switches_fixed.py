@@ -2216,7 +2216,16 @@ class Bot:
                 headers=headers,timeout=10)
             r.raise_for_status()
             for row in r.json():
-                try: s.governor.set_manual(row["symbol"],row["strategy"],row.get("manual_mode","AUTO"))
+                try:
+                    sym=row["symbol"]; strat=row["strategy"]; mode=str(row.get("manual_mode","AUTO")).upper()
+                    prior=s.governor.get(sym,strat); old_mode=prior.manual_mode; old_state=prior.state
+                    state=s.governor.set_manual(sym,strat,mode)
+                    if old_mode != mode:
+                        event=None
+                        if old_state != state.state:
+                            event={"from":old_state,"to":state.state,"reason":state.reason,
+                                   "metrics":state.metrics or {},"risk_multiplier":state.risk_multiplier}
+                        s._publish_governor(sym,strat,state,event)
                 except Exception as ex: s.log("Mode strategie invalide: %s"%str(ex)[:100])
             active=requests.get(url+"/rest/v1/strategy_parameter_sets",
                 params={"select":"symbol,strategy,params","account_id":"eq."+aid},
