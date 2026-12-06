@@ -2198,7 +2198,8 @@ class Bot:
                 state.last_evaluated_count=closed; state.trades_at_change=closed
                 state.last_evaluated_key=latest_trade_key(subset); state.state_change_key=state.last_evaluated_key
                 state.metrics=optimizer_metrics(subset); state.metrics["source"]="warmup baseline"
-                s._publish_governor(E.sym,strat,state)
+                try: s._publish_governor(E.sym,strat,state)
+                except Exception as ex: s.log("Publication état initial gouverneur: %s"%str(ex)[:140])
                 continue
             state,event=s.governor.evaluate(E.sym,strat,subset)
             if event:
