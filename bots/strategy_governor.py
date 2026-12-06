@@ -90,6 +90,10 @@ class StrategyGovernor:
         if mode not in VALID_MODES:
             raise ValueError("manual mode must be AUTO, ON or OFF")
         st = self.get(symbol, strategy)
+        if mode != st.manual_mode:
+            baseline = int((st.metrics or {}).get("trades", st.last_evaluated_count) or 0)
+            st.trades_at_change = max(st.trades_at_change, baseline)
+            st.last_evaluated_count = max(st.last_evaluated_count, baseline)
         st.manual_mode = mode
         if mode == "ON":
             st.state, st.reason, st.risk_multiplier = "ACTIVE", "Activation manuelle", 1.0
