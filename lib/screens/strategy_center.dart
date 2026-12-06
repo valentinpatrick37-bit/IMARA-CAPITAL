@@ -118,7 +118,10 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
         Text(status.toUpperCase(), style: const TextStyle(color: Palette.gold, fontWeight: FontWeight.w800))]),
-      const SizedBox(height: 5), Text(trainText, style: const TextStyle(fontSize: 12)),
+      const SizedBox(height: 5),
+      Text((p['broker'] ?? 'Broker') .toString() + ' · ' + (p['sample_size'] ?? 0).toString() + ' trades au total',
+        style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      Text(trainText, style: const TextStyle(fontSize: 12)),
       Text(testText, style: const TextStyle(fontSize: 12)),
       const SizedBox(height: 5), Text('Paramètres : ' + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       if (status == 'pending') Row(children: [
