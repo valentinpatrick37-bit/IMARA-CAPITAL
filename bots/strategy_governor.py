@@ -64,6 +64,7 @@ def _metrics(rows):
         "profit_factor": round(gross_win / gross_loss, 4) if gross_loss else (99.0 if gross_win else 0.0),
         "win_rate": round(wins / n, 4) if n else 0.0,
         "loss_streak": _max_loss_streak(values),
+        "loss_streak_99": _loss_streak_99(values),
     }
 
 def _max_loss_streak(values):
