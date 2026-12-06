@@ -46,6 +46,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
   }
 
   Future<void> load() async {
+    if (!mounted) return;
     setState(() { loading = true; error = null; });
     try {
       final all = await Repo.accounts();
