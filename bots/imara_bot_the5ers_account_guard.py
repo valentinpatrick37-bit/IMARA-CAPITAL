@@ -33,6 +33,24 @@ try:
 except ImportError:
     requests = None
 
+
+def _supabase_headers(key, extra=None):
+    """Build Supabase REST headers for legacy JWT keys and new opaque sb_* API keys.
+
+    Legacy anon/service_role keys are JWTs and keep the Bearer header.
+    New publishable/secret API keys are opaque values: send them only as apikey.
+    """
+    value = str(key or "").strip()
+    if not value:
+        raise ValueError("Clé API Supabase vide")
+    headers = {"apikey": value}
+    if not value.startswith("sb_"):
+        headers["Authorization"] = "Bearer " + value
+    if extra:
+        headers.update(extra)
+    return headers
+
+
 PARAMS_FILE = "imara_params.json"
 STATE_FILE = "imara_live_state.json"
 
@@ -1117,7 +1135,7 @@ class Fonda:
         uid = (C.supabase_user_id or os.environ.get("SUPABASE_USER_ID", "")).strip()
         if not (url and key and uid):
             raise RuntimeError("supabase_url / service_role / supabase_user_id manquants")
-        return url, key, uid, {"apikey": key, "Authorization": "Bearer " + key}
+        return url, key, uid, _supabase_headers(key)
 
     def _get(s, table, params):
         url, key, uid, headers = s._cfg()
@@ -1369,7 +1387,7 @@ class LiveSync:
         key = (C.supabase_service_key or os.environ.get("SUPABASE_SERVICE_KEY", "")).strip()
         uid = (C.supabase_user_id or os.environ.get("SUPABASE_USER_ID", "")).strip()
         if not (aid and url and key and uid): return None
-        return dict(aid=aid, uid=uid, url=url, h={"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        return dict(aid=aid, uid=uid, url=url, h=_supabase_headers(key, {"Content-Type": "application/json"}))
 
     def _ensure_thread(s):
         if s.th is None or not s.th.is_alive():
@@ -1906,7 +1924,7 @@ class Bot:
             aid = (C.rg_account_id or "").strip()
             if not (url and key and uid):
                 raise RuntimeError("supabase_url / supabase_service_key / supabase_user_id manquants")
-            headers = {"apikey": key, "Authorization": "Bearer " + key}
+            headers = _supabase_headers(key)
 
             # Les interrupteurs globaux de strategie restent dans app_settings.data.
             r = requests.get(url + "/rest/v1/app_settings", params={"select": "data", "user_id": "eq." + uid, "limit": "1"},

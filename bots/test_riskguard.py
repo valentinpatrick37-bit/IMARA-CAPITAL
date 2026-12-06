@@ -43,6 +43,22 @@ def check(name, cond, extra=""):
     if cond: ok += 1; print("  OK   ", name)
     else: fail += 1; print("  FAIL ", name, extra)
 
+print("0) Compatibilité des clés API Supabase")
+new_secret = "sb_secret_test_only"
+legacy_service_role = "eyJ.legacy.jwt.test"
+check("sb_secret transmis uniquement dans apikey",
+      bot._supabase_headers(new_secret) == {"apikey": new_secret})
+check("ancienne clé JWT conservant Authorization Bearer",
+      bot._supabase_headers(legacy_service_role) == {
+          "apikey": legacy_service_role,
+          "Authorization": "Bearer " + legacy_service_role
+      })
+check("Content-Type ajouté sans Bearer pour sb_secret",
+      bot._supabase_headers(new_secret, {"Content-Type": "application/json"}) == {
+          "apikey": new_secret,
+          "Content-Type": "application/json"
+      })
+
 tmp = tempfile.mkdtemp(); os.chdir(tmp)
 bot.mt5 = FakeMT5()
 M = bot.mt5

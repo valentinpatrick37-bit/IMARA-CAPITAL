@@ -19,7 +19,7 @@ Both account processes must use the same `supabase_url`, `supabase_user_id`, and
 
 The central workflow `.github/workflows/fonda.yml` publishes every 30 minutes. Automated snapshots go to `fonda_auto` and final 60/40 records to `fonda_scores`; `fonda_reports` is reserved for manual app recaps and is never overwritten by the scheduled engine. Each manual recap includes `manual_touched`, so an explicitly selected zero counts as a neutral manual judgement while an untouched zero default contributes no macro coverage. Before enabling this FONDA release on an existing Supabase project, run `phase2/supabase/imara_fonda_gbp_jpy_upgrade.sql` once after the base schema migrations. It updates the country and symbol constraints, permits GBP/JPY observations, cleans any stale EURJPY allowlist/pair maps, and keeps an EURJPY-only account policy fail-closed. Confirm that GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_USER_ID` and `FRED_API_KEY` are configured. If the central score is missing or older than 45 minutes, the FONDA gate blocks new entries when enabled. Existing open positions continue to be managed by the bot.
 
-The service-role key is a server secret. Never place it in Flutter, Android resources, source control, or a public release build.
+The service-role credential is a server secret. The bot supports legacy JWT-based `service_role` keys with `apikey` + `Authorization: Bearer`, and newer opaque `sb_secret_` keys with the `apikey` header only (never send an `sb_secret_` key as a Bearer token). Never place any privileged credential in Flutter, Android resources, source control, or a public release build.
 
 Run the simulation tests from the repository root with:
 
