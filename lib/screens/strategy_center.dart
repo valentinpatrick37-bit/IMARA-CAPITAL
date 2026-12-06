@@ -140,6 +140,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final train = p['train_metrics'] is Map ? Map<String,dynamic>.from(p['train_metrics']) : <String,dynamic>{};
     final test = p['test_metrics'] is Map ? Map<String,dynamic>.from(p['test_metrics']) : <String,dynamic>{};
     final params = p['proposed_params'] is Map ? Map<String,dynamic>.from(p['proposed_params']) : <String,dynamic>{};
+    final current = p['current_params'] is Map ? Map<String,dynamic>.from(p['current_params']) : <String,dynamic>{};
     final period = p['data_period'] is Map ? Map<String,dynamic>.from(p['data_period']) : <String,dynamic>{};
     final baseline = period['baseline'] is Map ? Map<String,dynamic>.from(period['baseline']) : <String,dynamic>{};
     final baseTrain = baseline['train'] is Map ? Map<String,dynamic>.from(baseline['train']) : <String,dynamic>{};
@@ -150,6 +151,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final baselineText = 'Actuel : train ' + fmt(baseTrain['net_r']) + 'R / DD ' + fmt(baseTrain['max_dd_r']) +
       'R · test ' + fmt(baseTest['net_r']) + 'R / DD ' + fmt(baseTest['max_dd_r']) + 'R';
     final paramsText = params.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
+    final currentText = current.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
     final status = p['status'].toString();
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
@@ -161,7 +163,9 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       Text(baselineText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       Text(trainText, style: const TextStyle(fontSize: 12)),
       Text(testText, style: const TextStyle(fontSize: 12)),
-      const SizedBox(height: 5), Text('Paramètres : ' + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      const SizedBox(height: 5),
+      Text('Actuels : ' + currentText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      Text('Proposés : ' + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       if (status == 'pending') Row(children: [
         Expanded(child: OutlinedButton(onPressed: () => review(p, 'rejected'), child: const Text('Refuser'))),
         const SizedBox(width: 8),
