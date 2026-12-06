@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import hashlib
 
-from strategy_governor import StrategyGovernor, STRATEGY_IDS
+from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
 from strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
 
 try:
@@ -2195,6 +2195,7 @@ class Bot:
             if bootstrap and state.last_evaluated_count==0:
                 closed=sum(1 for r in subset if int(r.get("stat",0))!=0)
                 state.last_evaluated_count=closed; state.trades_at_change=closed
+                state.last_evaluated_key=latest_trade_key(subset); state.state_change_key=state.last_evaluated_key
                 state.metrics=optimizer_metrics(subset); state.metrics["source"]="warmup baseline"
                 s._publish_governor(E.sym,strat,state)
                 continue
