@@ -1,0 +1,178 @@
+"""Adaptive per-account/per-symbol strategy governor.
+
+This module only controls NEW entries. It never closes or modifies live positions.
+All thresholds are intentionally conservative and use closed simulated/live R rows.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, asdict
+from typing import Any
+import math
+import time
+
+STRATEGY_IDS = {1: "ema", 2: "asian_reint", 3: "asian_brk", 4: "wick"}
+VALID_MODES = {"AUTO", "ON", "OFF"}
+RISK_MULTIPLIERS = {"ACTIVE": 1.0, "WATCH": 0.5, "OFF": 0.0, "PROBATION": 0.25}
+
+def _closed(rows):
+    out = []
+    for row in rows:
+        try:
+            if int(row.get("stat", 0)) == 0:
+                continue
+            r = float(row.get("R", 0.0))
+            if math.isfinite(r):
+                out.append((int(row.get("close") or row.get("open") or 0), r))
+        except (TypeError, ValueError):
+            continue
+    return sorted(out, key=lambda x: x[0])
+
+def _metrics(rows):
+    values = [r for _, r in _closed(rows)]
+    eq = peak = dd = 0.0
+    wins = gross_win = gross_loss = 0
+    for value in values:
+        eq += value
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+        if value > 0:
+            wins += 1
+            gross_win += value
+        elif value < 0:
+            gross_loss += abs(value)
+    n = len(values)
+    return {
+        "trades": n,
+        "net_r": round(sum(values), 4),
+        "expectancy_r": round(sum(values) / n, 4) if n else 0.0,
+        "max_dd_r": round(dd, 4),
+        "profit_factor": round(gross_win / gross_loss, 4) if gross_loss else (99.0 if gross_win else 0.0),
+        "win_rate": round(wins / n, 4) if n else 0.0,
+        "loss_streak": _max_loss_streak(values),
+    }
+
+def _max_loss_streak(values):
+    cur = best = 0
+    for value in values:
+        cur = cur + 1 if value < 0 else 0
+        best = max(best, cur)
+    return best
+
+@dataclass
+class StrategyState:
+    state: str = "ACTIVE"
+    manual_mode: str = "AUTO"
+    reason: str = "Initialisation"
+    risk_multiplier: float = 1.0
+    changed_at: float = 0.0
+    trades_at_change: int = 0
+    last_evaluated_count: int = 0
+    metrics: dict[str, Any] | None = None
+
+class StrategyGovernor:
+    """Hysteresis state machine: ACTIVE -> WATCH -> OFF -> PROBATION -> ACTIVE."""
+    def __init__(self, min_watch_trades=12, min_off_trades=25,
+                 min_reactivate_trades=20, probation_trades=10):
+        self.min_watch_trades = int(min_watch_trades)
+        self.min_off_trades = int(min_off_trades)
+        self.min_reactivate_trades = int(min_reactivate_trades)
+        self.probation_trades = int(probation_trades)
+        self.states: dict[str, StrategyState] = {}
+
+    @staticmethod
+    def key(symbol: str, strategy: str) -> str:
+        return f"{str(symbol).upper()}|{str(strategy).lower()}"
+
+    def get(self, symbol, strategy):
+        return self.states.setdefault(self.key(symbol, strategy), StrategyState())
+
+    def set_manual(self, symbol, strategy, mode):
+        mode = str(mode or "AUTO").upper()
+        if mode not in VALID_MODES:
+            raise ValueError("manual mode must be AUTO, ON or OFF")
+        st = self.get(symbol, strategy)
+        st.manual_mode = mode
+        if mode == "ON":
+            st.state, st.reason, st.risk_multiplier = "ACTIVE", "Activation manuelle", 1.0
+        elif mode == "OFF":
+            st.state, st.reason, st.risk_multiplier = "OFF", "Désactivation manuelle", 0.0
+        st.changed_at = time.time()
+        return st
+
+    def effective(self, symbol, strategy):
+        st = self.get(symbol, strategy)
+        if st.manual_mode == "ON":
+            return True, 1.0, st
+        if st.manual_mode == "OFF":
+            return False, 0.0, st
+        mult = RISK_MULTIPLIERS.get(st.state, 1.0)
+        return mult > 0, mult, st
+
+    def evaluate(self, symbol, strategy, rows, now=None):
+        st = self.get(symbol, strategy)
+        closed = _closed(rows)
+        metrics = _metrics(rows)
+        st.metrics = metrics
+        count = metrics["trades"]
+        if st.manual_mode != "AUTO" or count == st.last_evaluated_count:
+            return st, None
+        st.last_evaluated_count = count
+        if count <= st.trades_at_change:
+            return st, None
+        recent12 = [r for _, r in closed[-12:]]
+        recent25 = [r for _, r in closed[-25:]]
+        event = None
+        old = st.state
+        if old == "ACTIVE" and len(recent12) >= self.min_watch_trades:
+            if sum(recent12) / len(recent12) < -0.05 and sum(recent12) <= -1.0:
+                st.state, st.reason = "WATCH", "Espérance glissante négative sur les derniers trades"
+        elif old == "WATCH":
+            if len(recent25) >= self.min_off_trades and sum(recent25) / len(recent25) < -0.12 and metrics["max_dd_r"] >= 3.0:
+                st.state, st.reason = "OFF", "Dégradation confirmée : espérance négative et drawdown élevé"
+            elif len(recent12) >= self.min_watch_trades and sum(recent12) > 0.5 and sum(recent12) / len(recent12) > 0.05:
+                st.state, st.reason = "ACTIVE", "Reprise confirmée sur la fenêtre récente"
+        elif old == "OFF":
+            ghost = closed[-self.min_reactivate_trades:]
+            ghost_r = [r for _, r in ghost]
+            if len(ghost_r) >= self.min_reactivate_trades and sum(ghost_r) > 1.0 and sum(ghost_r) / len(ghost_r) >= 0.08:
+                st.state, st.reason = "PROBATION", "Résultats fantômes redevenus positifs"
+                st.trades_at_change = count
+        elif old == "PROBATION":
+            probation = [r for _, r in closed[st.trades_at_change:]]
+            if len(probation) >= self.probation_trades:
+                avg = sum(probation) / len(probation)
+                if avg > 0.0:
+                    st.state, st.reason = "ACTIVE", "Probation validée"
+                elif avg < -0.10:
+                    st.state, st.reason = "OFF", "Probation échouée"
+        if st.state != old:
+            st.risk_multiplier = RISK_MULTIPLIERS[st.state]
+            st.changed_at = float(now or time.time())
+            st.trades_at_change = count
+            event = {"from": old, "to": st.state, "reason": st.reason,
+                     "metrics": metrics, "risk_multiplier": st.risk_multiplier}
+        return st, event
+
+    def dump(self):
+        return {key: asdict(value) for key, value in self.states.items()}
+
+    def load(self, payload):
+        if not isinstance(payload, dict):
+            return
+        for key, value in payload.items():
+            if not isinstance(value, dict):
+                continue
+            try:
+                mode = str(value.get("manual_mode", "AUTO")).upper()
+                state = str(value.get("state", "ACTIVE")).upper()
+                if mode not in VALID_MODES or state not in RISK_MULTIPLIERS:
+                    continue
+                self.states[key] = StrategyState(
+                    state=state, manual_mode=mode,
+                    reason=str(value.get("reason", "")),
+                    risk_multiplier=float(value.get("risk_multiplier", RISK_MULTIPLIERS[state])),
+                    changed_at=float(value.get("changed_at", 0)),
+                    trades_at_change=int(value.get("trades_at_change", 0)),
+                    last_evaluated_count=int(value.get("last_evaluated_count", 0)),
+                    metrics=value.get("metrics") if isinstance(value.get("metrics"), dict) else None)
+            except (TypeError, ValueError):
+                continue
