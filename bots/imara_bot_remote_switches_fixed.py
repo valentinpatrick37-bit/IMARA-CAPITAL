@@ -946,38 +946,38 @@ class Engine:
         src = rf if pickF else rb
         arLong = bool((pickF or pickB) and src["L"])
         arShort = bool((pickF or pickB) and src["S"])
-        arLongUse = arLong and not emaAny; arShortUse = arShort and not emaAny; arAny = arLongUse or arShortUse
-        sigAny = emaAny or arAny; sigLong = pbL or arLongUse
+        arLongUse = arLong; arShortUse = arShort; arAny = arLongUse or arShortUse
+        sigLong = pbL
 
-        # ---------------- gestion des sims (avant le nouveau signal, comme le Pine) ----------------
+        # ---------------- gestion des sims (avant les nouveaux signaux) ----------------
         for sm in s.openSims:
             if sm.sig.t < t:
                 sm.manage(h, l, t)
         s.openSims = [x for x in s.openSims if x.stat == 0]
 
-        newSig = None
-        if sigAny and (not s.sims or s.sims[-1].sig.t != t):
-            qf = s.quoteUSD if s.wickAuto else 1.0
-            if arAny:
-                x = src["sig"]; strat = 2 if pickF else 3
-                dist = abs(x["entry"] - x["sl"]) * qf
-                info = dict(range=(s.arHigh - s.arLow) / pip, high=s.arHigh, low=s.arLow, dep=x["dep"], ratio=x["ra"], reen=x["re"], rt=x["rt"])
-                newSig = s.mk_sig(strat, 1 if arLongUse else -1, t, x["entry"], x["sl"], x["tp"], x["score"], mg(C, "ar", s.wickAuto), info,
-                                  calc_lots(dist, C.accAEquity, C.accARisk, s.cA, C.accALotStep, C.accAMinLot, C.accAMaxLot),
-                                  calc_lots(dist, C.accBEquity, C.accBRisk, s.cB, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
-            else:
-                swL = min(s.L[j], s.L[j - 1], s.L[j - 2]); swH = max(s.H[j], s.H[j - 1], s.H[j - 2])
-                if sigLong:
-                    sl_ = swL - C.pbSLBufferPips * pip; tp_ = c + profRR * (c - sl_)
-                else:
-                    sl_ = swH + C.pbSLBufferPips * pip; tp_ = c - profRR * (sl_ - c)
-                dist = abs(c - sl_)
-                info = dict(depth=(depL if sigLong else depS), lag=(lagL if sigLong else lagS), distEma=abs(c - s.ef[j]) / atr, adxH=adxH)
-                newSig = s.mk_sig(1, 1 if sigLong else -1, t, c, sl_, tp_, (qL if sigLong else qS), mg(C, "ema"), info,
-                                  calc_lots(dist, C.accAEquity, C.accARisk, C.accAContract, C.accALotStep, C.accAMinLot, C.accAMaxLot),
-                                  calc_lots(dist, C.accBEquity, C.accBRisk, C.accBContract, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
+        qf = s.quoteUSD if s.wickAuto else 1.0
+        # EMA et Asian sont simules independamment : une strategie ne masque plus l'autre.
+        if arAny and not any(sm.sig.t == t and sm.sig.strat in (2, 3) for sm in s.sims):
+            x = src["sig"]; strat = 2 if pickF else 3
+            dist = abs(x["entry"] - x["sl"]) * qf
+            info = dict(range=(s.arHigh - s.arLow) / pip, high=s.arHigh, low=s.arLow, dep=x["dep"], ratio=x["ra"], reen=x["re"], rt=x["rt"])
+            newSig = s.mk_sig(strat, 1 if arLongUse else -1, t, x["entry"], x["sl"], x["tp"], x["score"], mg(C, "ar", s.wickAuto), info,
+                              calc_lots(dist, C.accAEquity, C.accARisk, s.cA, C.accALotStep, C.accAMinLot, C.accAMaxLot),
+                              calc_lots(dist, C.accBEquity, C.accBRisk, s.cB, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
             sm_ = Sim(newSig, s.bidx); s.sims.append(sm_); s.openSims.append(sm_); sigs.append(newSig)
-            if len(s.sims) > 1000: s.sims.pop(0)
+        if emaAny and not any(sm.sig.t == t and sm.sig.strat == 1 for sm in s.sims):
+            swL = min(s.L[j], s.L[j - 1], s.L[j - 2]); swH = max(s.H[j], s.H[j - 1], s.H[j - 2])
+            if sigLong:
+                sl_ = swL - C.pbSLBufferPips * pip; tp_ = c + profRR * (c - sl_)
+            else:
+                sl_ = swH + C.pbSLBufferPips * pip; tp_ = c - profRR * (sl_ - c)
+            dist = abs(c - sl_)
+            info = dict(depth=(depL if sigLong else depS), lag=(lagL if sigLong else lagS), distEma=abs(c - s.ef[j]) / atr, adxH=adxH)
+            newSig = s.mk_sig(1, 1 if sigLong else -1, t, c, sl_, tp_, (qL if sigLong else qS), mg(C, "ema"), info,
+                              calc_lots(dist, C.accAEquity, C.accARisk, C.accAContract, C.accALotStep, C.accAMinLot, C.accAMaxLot),
+                              calc_lots(dist, C.accBEquity, C.accARisk, C.accBContract, C.accALotStep, C.accBMinLot, C.accBMaxLot))
+            sm_ = Sim(newSig, s.bidx); s.sims.append(sm_); s.openSims.append(sm_); sigs.append(newSig)
+        if len(s.sims) > 1000: s.sims = s.sims[-1000:]
         s.hasOpen = any(x.sig.strat >= 2 for x in s.openSims) if (C.arOnePos and s.arActive) else False
 
         # ---------------- WICK IMPULSE ----------------
