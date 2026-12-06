@@ -23,6 +23,10 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
+import hashlib
+
+from strategy_governor import StrategyGovernor, STRATEGY_IDS
+from strategy_optimizer import optimize as optimize_parameters
 
 try:
     import MetaTrader5 as mt5
@@ -334,6 +338,24 @@ P(G, "rg_day_reset_hour", 0, "Heure locale (0-23) du reset de la journee")
 P(G, "sync_on", True, "Publier positions ouvertes + evenements de trade vers l'app (tables Supabase live_positions / trade_events). Necessite rg_account_id + cles Supabase")
 P(G, "sync_interval", 5, "Intervalle de publication des positions vers l'app (secondes, min 2)")
 P(G, "rg_hwm_manual", 0.0, "Plus haut d'equity de depart (0 = auto : equity au 1er demarrage). A renseigner si le compte est deja en drawdown")
+
+G = "17 Optimisation / Gouverneur"
+P(G, "optimizer_on", True, "Optimisation automatique au demarrage, par compte / symbole / strategie")
+P(G, "optimizer_all_strategies", True, "Simuler les 4 strategies meme si elles ne tradent pas en reel")
+P(G, "optimizer_ema_on", True, "Optimiser EMA Pullback")
+P(G, "optimizer_asian_reint_on", True, "Optimiser Asian Reintegration")
+P(G, "optimizer_asian_brk_on", True, "Optimiser Asian Breakout")
+P(G, "optimizer_wick_on", True, "Optimiser Wick Impulse")
+P(G, "optimizer_history_bars", 25000, "Historique MT5 utilise par l'optimiseur (bougies fermees)")
+P(G, "optimizer_min_train_trades", 30, "Trades minimum dans l'echantillon d'entrainement")
+P(G, "optimizer_min_test_trades", 10, "Trades minimum dans la validation recente")
+P(G, "optimizer_refresh_days", 30, "Recalcul si les donnees ont change ou apres N jours")
+P(G, "governor_on", True, "Gouverneur automatique ACTIVE / WATCH / OFF / PROBATION")
+P(G, "governor_watch_trades", 12, "Trades negatifs avant passage en surveillance")
+P(G, "governor_off_trades", 25, "Trades minimum avant suspension automatique")
+P(G, "governor_reactivate_trades", 20, "Trades fantomes positifs avant probation")
+P(G, "governor_probation_trades", 10, "Trades en probation avant retour ACTIVE")
+
 
 
 def _cast(default, v):
