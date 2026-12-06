@@ -1043,7 +1043,7 @@ class Engine:
                 w.closedToday = True
                 if rr < -slLossThr: w.slToday += 1
                 s.wk_trades.append(dict(id=len(s.wk_trades) + 1, sym=s.sym, strat=4, open=w.tTime, close=t, side=w.dir, stat=(1 if rr > 0.05 else -1 if rr < -0.05 else 2),
-                                        R=rr, score=w.score, why=why, entry=w.entry, sl=w.sl0, mfe=w.mfe))
+                                        R=rr, score=w.score, why=why, entry=w.entry, sl=w.sl0, tp=w.tp, mfe=w.mfe))
                 if len(s.wk_trades) > 1000: s.wk_trades.pop(0)
                 w.inTrade = False
         # --- nouvelle entree ---
@@ -1103,12 +1103,12 @@ class Engine:
         rows = []
         for sm in s.sims:
             rows.append(dict(id=sm.sig.id, sym=s.sym, strat=sm.sig.strat, open=sm.sig.t, close=sm.closeT, side=sm.dir, stat=sm.stat, R=sm.R,
-                             score=sm.sig.score, why=sm.label(), entry=sm.entry, sl=sm.sl0, mfe=0.0))
+                             score=sm.sig.score, why=sm.label(), entry=sm.entry, sl=sm.sl0, tp=sm.sig.tp, mfe=0.0))
         for wt in s.wk_trades:
             r = dict(wt); r["why"] = "%s %+.2fR" % (wt["why"], wt["R"]); rows.append(r)
         if s.wk.inTrade:
             w = s.wk
-            rows.append(dict(id=0, sym=s.sym, strat=4, open=w.tTime, close=0, side=w.dir, stat=0, R=0.0, score=w.score, why="OPEN SL %.5g" % w.sl, entry=w.entry, sl=w.sl0, mfe=w.mfe))
+            rows.append(dict(id=0, sym=s.sym, strat=4, open=w.tTime, close=0, side=w.dir, stat=0, R=0.0, score=w.score, why="OPEN SL %.5g" % w.sl, entry=w.entry, sl=w.sl0, tp=w.tp, mfe=w.mfe))
         rows.sort(key=lambda r: r["open"])
         return rows
 
