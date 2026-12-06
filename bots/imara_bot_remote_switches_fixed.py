@@ -2205,6 +2205,7 @@ class Bot:
             if state.last_evaluated_key != previous_key:
                 try: s._publish_governor(E.sym,strat,state,event)
                 except Exception as ex: s.log("Publication gouverneur: %s"%str(ex)[:140])
+                s.save_state()
             if event:
                 s.log("GOUVERNEUR %s %s : %s -> %s | %s"%(E.sym,strat,event["from"],event["to"],event["reason"]))
                 s.tg("🧭 IMARA GOUVERNEUR\n%s · %s\n%s → %s\n%s"%(E.sym,strat,event["from"],event["to"],event["reason"]))
