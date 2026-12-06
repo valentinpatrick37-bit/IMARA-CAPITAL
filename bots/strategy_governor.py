@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, asdict
 from typing import Any
 import math
+import random
 import time
 
 STRATEGY_IDS = {1: "ema", 2: "asian_reint", 3: "asian_brk", 4: "wick"}
@@ -71,6 +72,31 @@ def _max_loss_streak(values):
         cur = cur + 1 if value < 0 else 0
         best = max(best, cur)
     return best
+
+def _loss_streak_99(values, simulations=1000):
+    """99th percentile of maximum losing streak under the observed win rate."""
+    n = len(values)
+    if n < 10:
+        return n + 1
+    wins = sum(1 for value in values if value > 0)
+    p_win = wins / n
+    if p_win <= 0.0:
+        return n + 1
+    if p_win >= 1.0:
+        return 1
+    rng = random.Random("%d|%d|%.4f" % (n, wins, sum(values)))
+    maxima = []
+    for _ in range(simulations):
+        cur = best = 0
+        for _ in range(n):
+            if rng.random() < p_win:
+                cur = 0
+            else:
+                cur += 1
+                best = max(best, cur)
+        maxima.append(best)
+    maxima.sort()
+    return maxima[min(simulations - 1, int(simulations * 0.99))]
 
 @dataclass
 class StrategyState:
@@ -145,6 +171,8 @@ class StrategyGovernor:
         recent25_rows = closed[-25:]
         recent25 = [r for _, r in recent25_rows]
         recent25_metrics = _metrics([{"stat": 1 if r > 0 else -1, "R": r, "open": t, "close": t} for t, r in recent25_rows])
+        streak99_12 = _loss_streak_99(recent12)
+        streak99_25 = _loss_streak_99(recent25)
         # One-sided CUSUM against a modest +0.10R reference expectancy.
         cusum = 0.0
         for value in recent12:
@@ -152,10 +180,13 @@ class StrategyGovernor:
         event = None
         old = st.state
         if old == "ACTIVE" and len(recent12) >= self.min_watch_trades:
-            if (sum(recent12) / len(recent12) < -0.05 and sum(recent12) <= -1.0) or cusum <= -2.5:
+            if ((sum(recent12) / len(recent12) < -0.05 and sum(recent12) <= -1.0)
+                    or cusum <= -2.5 or _max_loss_streak(recent12) >= streak99_12):
                 st.state, st.reason = "WATCH", "Dégradation détectée par espérance glissante / CUSUM"
         elif old == "WATCH":
-            if len(recent25) >= self.min_off_trades and sum(recent25) / len(recent25) < -0.12 and recent25_metrics["max_dd_r"] >= 3.0:
+            if (len(recent25) >= self.min_off_trades and sum(recent25) / len(recent25) < -0.12
+                    and recent25_metrics["max_dd_r"] >= 3.0
+                    and _max_loss_streak(recent25) >= streak99_25):
                 st.state, st.reason = "OFF", "Dégradation confirmée : espérance négative et DD récent élevé"
             elif len(recent12) >= self.min_watch_trades and sum(recent12) > 0.5 and sum(recent12) / len(recent12) > 0.05:
                 st.state, st.reason = "ACTIVE", "Reprise confirmée sur la fenêtre récente"
