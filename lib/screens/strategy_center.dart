@@ -88,8 +88,14 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
 
   String fmt(dynamic v) => v is num ? v.toStringAsFixed(2) : '-';
   String modeFor(Map<String,dynamic> row) {
-    final found = controls.where((c) => c['symbol'] == row['symbol'] && c['strategy'] == row['strategy']);
-    return found.isEmpty ? 'AUTO' : (found.first['manual_mode'] ?? 'AUTO').toString();
+    final exact = controls.where((c) => c['symbol'] == row['symbol'] && c['strategy'] == row['strategy']);
+    if (exact.isNotEmpty) return (exact.first['manual_mode'] ?? 'AUTO').toString();
+    final symbol = row['symbol'].toString().toUpperCase();
+    final matches = controls.where((c) =>
+      c['strategy'] == row['strategy'] &&
+      symbol.startsWith(c['symbol'].toString().toUpperCase())).toList()
+      ..sort((a,b) => b['symbol'].toString().length.compareTo(a['symbol'].toString().length));
+    return matches.isEmpty ? 'AUTO' : (matches.first['manual_mode'] ?? 'AUTO').toString();
   }
   Color stateColor(String s) => switch (s) {
     'ACTIVE' => Palette.green, 'WATCH' => Palette.amber, 'OFF' => Palette.red,
