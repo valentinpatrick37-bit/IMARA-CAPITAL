@@ -27,10 +27,6 @@ import hashlib
 
 from strategy_governor import StrategyGovernor, STRATEGY_IDS
 from strategy_optimizer import optimize as optimize_parameters
-import hashlib
-
-from strategy_governor import StrategyGovernor, STRATEGY_IDS
-from strategy_optimizer import optimize as optimize_parameters
 
 try:
     import MetaTrader5 as mt5
@@ -2363,6 +2359,9 @@ class Bot:
         C = s.C
         try:
             s.connect()
+            # Charger les commandes AUTO/ON/OFF et les derniers parametres approuves avant le warm-up.
+            s._apply_remote_strategy_controls()
+            s.poll_optimizer_approvals()
             for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: s.get_engine(sym)
             s.fonda.refresh(); s.fonda.load_news()
             s.running = True
