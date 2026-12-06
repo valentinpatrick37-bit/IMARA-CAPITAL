@@ -2231,6 +2231,7 @@ class Bot:
                             event={"from":old_state,"to":state.state,"reason":state.reason,
                                    "metrics":state.metrics or {},"risk_multiplier":state.risk_multiplier}
                         s._publish_governor(sym,strat,state,event)
+                        s.save_state()
                 except Exception as ex: s.log("Mode strategie invalide: %s"%str(ex)[:100])
             active=requests.get(url+"/rest/v1/strategy_parameter_sets",
                 params={"select":"symbol,strategy,params","account_id":"eq."+aid},
