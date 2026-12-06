@@ -1518,8 +1518,8 @@ class RiskGuard:
         p = s.pol()
         ceiling = float(p["risk"])
         if strat not in STRAT_POLICY_KEY: return ceiling
-        key = STRAT_RISK_POLICY_KEY[strat]
-        configured = s.remote.get("strategy_risk_pct", {}).get(STRAT_POLICY_KEY[strat], ceiling)
+        key = STRAT_POLICY_KEY[strat]
+        configured = s.remote.get("strategy_risk_pct", {}).get(key, ceiling)
         rule = s.pair_rule(sym)
         pair_risks = rule.get("strategy_risk_pct", {}) if isinstance(rule, dict) else {}
         if key in pair_risks: configured = pair_risks[key]
