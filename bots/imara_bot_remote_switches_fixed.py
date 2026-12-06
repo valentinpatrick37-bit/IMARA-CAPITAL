@@ -2276,10 +2276,12 @@ class Bot:
                           "asian_reint":["arMinSweep","arMinRatio","arRRFixed"],
                           "asian_brk":["arRetestTol","arRetestMax","arRRFixed"],
                           "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
-                    base={k:getattr(s.C,k) for k in keys}
+                    base={k:s.strategy_params.get(sym,{}).get(k,getattr(s.C,k)) for k in keys}
                     info=mt5.symbol_info(sym)
                     def evaluate(params):
                         local=Cfg(); local.v.update(s.C.v)
+                        for k,v in s.strategy_params.get(sym,{}).items():
+                            if k in local.defaults: local.set(k,v)
                         local.set("useEMAStrat", True); local.set("useAsianStrat", True)
                         for k,v in params.items(): local.set(k,v)
                         proxy=SimpleNamespace(C=local,optimizer_strategy=sid,
