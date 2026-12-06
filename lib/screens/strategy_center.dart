@@ -9,7 +9,7 @@ class StrategyCenterScreen extends StatefulWidget {
   State<StrategyCenterScreen> createState() => _StrategyCenterScreenState();
 }
 class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
-  Rows accounts = [], states = [], proposals = [], events = [];
+  Rows accounts = [], states = [], proposals = [], events = [], controls = [];
   String? accountId;
   bool loading = true;
   String? error;
@@ -28,6 +28,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         Repo.sb.from('strategy_states').select().eq('account_id', selected).order('symbol'),
         Repo.sb.from('strategy_optimizer_proposals').select().eq('account_id', selected).order('created_at', ascending: false).limit(30),
         Repo.sb.from('strategy_events').select().eq('account_id', selected).order('created_at', ascending: false).limit(30),
+        Repo.sb.from('strategy_controls').select().eq('account_id', selected),
       ]);
       if (!mounted) return;
       setState(() {
@@ -35,12 +36,17 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         states = List<Map<String,dynamic>>.from(result[0]);
         proposals = List<Map<String,dynamic>>.from(result[1]);
         events = List<Map<String,dynamic>>.from(result[2]);
+        controls = List<Map<String,dynamic>>.from(result[3]);
         loading = false;
       });
     } catch (e) { if (mounted) setState(() { error = '$e'; loading = false; }); }
   }
 
   String fmt(dynamic v) => v is num ? v.toStringAsFixed(2) : '-';
+  String modeFor(Map<String,dynamic> row) {
+    final found = controls.where((c) => c['symbol'] == row['symbol'] && c['strategy'] == row['strategy']);
+    return found.isEmpty ? 'AUTO' : (found.first['manual_mode'] ?? 'AUTO').toString();
+  }
   Color stateColor(String s) => switch (s) {
     'ACTIVE' => Palette.green, 'WATCH' => Palette.amber, 'OFF' => Palette.red,
     'PROBATION' => Palette.gold, _ => Palette.muted,
@@ -76,7 +82,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       const SizedBox(height: 5), Text(stats, style: const TextStyle(fontSize: 12)),
       Row(children: [
         const Text('Mode manuel : ', style: TextStyle(color: Palette.muted, fontSize: 12)),
-        DropdownButton<String>(value: 'AUTO', items: const [
+        DropdownButton<String>(value: modeFor(row), items: const [
           DropdownMenuItem(value: 'AUTO', child: Text('AUTO')),
           DropdownMenuItem(value: 'ON', child: Text('ON manuel')),
           DropdownMenuItem(value: 'OFF', child: Text('OFF manuel')),
