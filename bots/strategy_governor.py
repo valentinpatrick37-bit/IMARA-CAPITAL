@@ -141,10 +141,6 @@ class StrategyGovernor:
             return st, None
         st.last_evaluated_count = count
         st.last_evaluated_key = latest_key
-        if not st.state_change_key:
-            st.state_change_key = latest_key
-            st.trades_at_change = count
-            return st, None
         recent12 = [r for _, r in closed[-12:]]
         recent25_rows = closed[-25:]
         recent25 = [r for _, r in recent25_rows]
