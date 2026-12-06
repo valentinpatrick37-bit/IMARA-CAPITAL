@@ -1507,12 +1507,16 @@ class RiskGuard:
         p = s.pol()
         ceiling = float(p["risk"])
         if strat not in STRAT_POLICY_KEY: return ceiling
-        key = STRAT_POLICY_KEY[strat]
-        configured = s.remote.get("strategy_risk_pct", {}).get(key, ceiling)
+        key = STRAT_RISK_POLICY_KEY[strat]
+        configured = s.remote.get("strategy_risk_pct", {}).get(STRAT_POLICY_KEY[strat], ceiling)
         rule = s.pair_rule(sym)
         pair_risks = rule.get("strategy_risk_pct", {}) if isinstance(rule, dict) else {}
         if key in pair_risks: configured = pair_risks[key]
-        return min(ceiling, float(configured))
+        effective = min(ceiling, float(configured))
+        if s.bot.C.governor_on:
+            _, multiplier, _ = s.bot.governor.effective(sym, STRATEGY_IDS[strat])
+            effective *= multiplier
+        return effective
 
     def apply_remote(s, data):
         """Lit app_settings.data.execution_policy_by_account[rg_account_id]. Valeur invalide = on garde la derniere politique valide."""
@@ -1726,6 +1730,8 @@ class Bot:
     def __init__(s, C, log=print):
         s.C = C; s.log = log; s.engines = {}; s.fonda = Fonda(s); s.live = {}; s.executed = set()
         s.pair_engine_attempts = set()
+        s.governor = StrategyGovernor(C.governor_watch_trades, C.governor_off_trades, C.governor_reactivate_trades, C.governor_probation_trades)
+        s.strategy_params = {}; s.optimizer_busy = False; s.optimizer_last_run = 0.0; s.optimizer_thread = None; s.optimizer_seen = set()
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
         s.acct = None
         s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
@@ -1737,12 +1743,12 @@ class Bot:
     def load_state(s):
         try:
             if os.path.exists(STATE_FILE):
-                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk"))
+                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk")); s.governor.load(d.get("governor", {})); s.strategy_params = d.get("strategy_params", {}) if isinstance(d.get("strategy_params"), dict) else {}
         except Exception:
             pass
     def save_state(s):
         try:
-            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump()), open(STATE_FILE, "w", encoding="utf-8"))
+            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump(), governor=s.governor.dump(), strategy_params=s.strategy_params), open(STATE_FILE, "w", encoding="utf-8"))
         except Exception:
             pass
 
@@ -1789,7 +1795,10 @@ class Bot:
     def fetch(s, sym, tfname, n):
         r = mt5.copy_rates_from_pos(sym, tf_const(tfname), 0, n)
         if r is None or len(r) < 30: return None
-        df = pd.DataFrame(r)[["time", "open", "high", "low", "close"]]
+        raw = pd.DataFrame(r)
+        cols = ["time", "open", "high", "low", "close"]
+        if "spread" in raw.columns: cols.append("spread")
+        df = raw[cols].copy()
         df["time"] = df["time"].astype("int64") - s.server_offset(sym)
         return df.iloc[:-1].reset_index(drop=True)
 
@@ -1806,7 +1815,12 @@ class Bot:
     def get_engine(s, sym):
         if sym not in s.engines:
             if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable chez le broker : %s" % sym)
-            E = Engine(s, sym); E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
+            E = Engine(s, sym)
+            EC = Cfg(); EC.v.update(C.v)
+            for key, value in s.strategy_params.get(sym, {}).items():
+                if key in EC.defaults: EC.set(key, value)
+            E.C = EC
+            E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
         return s.engines[sym]
 
     def load_engine_data(s, E):
@@ -1910,9 +1924,20 @@ class Bot:
         return t
 
     # ---------- ON/OFF des strategies ----------
+    def strat_sim_enabled(s, strat, sym=None):
+        if not s.C.optimizer_all_strategies:
+            return s.strat_enabled(strat, sym)
+        key = {1: "optimizer_ema_on", 2: "optimizer_asian_reint_on", 3: "optimizer_asian_brk_on", 4: "optimizer_wick_on"}.get(strat)
+        return bool(getattr(s.C, key, True))
+
     def strat_enabled(s, strat, sym=None):
         C = s.C
-        return s.risk.strategy_enabled(sym, strat) if sym else {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+        manual = s.risk.strategy_enabled(sym, strat) if sym else {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+        if not manual: return False
+        if C.governor_on and sym:
+            allowed, _, _ = s.governor.effective(sym, STRATEGY_IDS[strat])
+            return allowed
+        return True
 
     REMOTE_KEYS = {"strat_ema": "strat_ema_on", "strat_asian_reint": "strat_asian_reint_on",
                    "strat_asian_brk": "strat_asian_brk_on", "strat_wick": "strat_wick_on"}
