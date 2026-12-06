@@ -194,17 +194,21 @@ class StrategyGovernor:
             ghost_records = [row for row in records if _trade_key(row) > st.state_change_key]
             ghost_records = ghost_records[-self.min_reactivate_trades:]
             ghost_r = [float(row.get("R", 0.0)) for row in ghost_records]
-            if len(ghost_r) >= self.min_reactivate_trades and sum(ghost_r) > 1.0 and sum(ghost_r) / len(ghost_r) >= 0.08:
-                st.state, st.reason = "PROBATION", "Résultats fantômes redevenus positifs"
+            ghost_metrics = _metrics(ghost_records)
+            if (len(ghost_r) >= self.min_reactivate_trades and sum(ghost_r) > 1.0
+                    and sum(ghost_r) / len(ghost_r) >= 0.08 and ghost_metrics["max_dd_r"] <= 4.0):
+                st.state, st.reason = "PROBATION", "Edge fantôme positif avec drawdown contenu"
                 st.trades_at_change = count
         elif old == "PROBATION":
-            probation = [float(row.get("R", 0.0)) for row in records if _trade_key(row) > st.state_change_key]
+            probation_rows = [row for row in records if _trade_key(row) > st.state_change_key]
+            probation = [float(row.get("R", 0.0)) for row in probation_rows]
             if len(probation) >= self.probation_trades:
                 avg = sum(probation) / len(probation)
-                if avg > 0.0:
-                    st.state, st.reason = "ACTIVE", "Probation validée"
-                elif avg < -0.10:
-                    st.state, st.reason = "OFF", "Probation échouée"
+                probation_dd = _metrics(probation_rows)["max_dd_r"]
+                if avg > 0.0 and probation_dd <= 2.5:
+                    st.state, st.reason = "ACTIVE", "Probation validée avec DD contenu"
+                elif avg < -0.10 or probation_dd > 3.5:
+                    st.state, st.reason = "OFF", "Probation échouée : edge ou drawdown insuffisant"
         if st.state != old:
             st.risk_multiplier = RISK_MULTIPLIERS[st.state]
             st.changed_at = float(now or time.time())
