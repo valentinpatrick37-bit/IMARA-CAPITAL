@@ -2314,9 +2314,12 @@ class Bot:
                         engine.setup(info,s.quote_rate(sym))
                         engine.update_data(dc,dh,db,dm); engine.process_new()
                         return [r for r in engine.history_rows() if int(r.get("strat",0))==sid]
-                    result=optimize_parameters(strat,base,evaluate,split_time=cutoff,
-                        min_train_trades=int(s.C.optimizer_min_train_trades),
-                        min_test_trades=int(s.C.optimizer_min_test_trades))
+                    try:
+                        result=optimize_parameters(strat,base,evaluate,split_time=cutoff,
+                            min_train_trades=int(s.C.optimizer_min_train_trades),
+                            min_test_trades=int(s.C.optimizer_min_test_trades))
+                    except Exception as ex:
+                        s.log("Optimiseur %s %s : erreur de simulation : %s"%(sym,strat,str(ex)[:140])); continue
                     if result.get("status")!="proposal":
                         s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
                     best=result["best"]
