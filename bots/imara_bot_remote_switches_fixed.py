@@ -26,7 +26,7 @@ import pandas as pd
 import hashlib
 
 from strategy_governor import StrategyGovernor, STRATEGY_IDS
-from strategy_optimizer import optimize as optimize_parameters
+from strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
 
 try:
     import MetaTrader5 as mt5
@@ -2195,7 +2195,7 @@ class Bot:
             if bootstrap and state.last_evaluated_count==0:
                 closed=sum(1 for r in subset if int(r.get("stat",0))!=0)
                 state.last_evaluated_count=closed; state.trades_at_change=closed
-                state.metrics={"trades":closed,"source":"warmup baseline"}
+                state.metrics=optimizer_metrics(subset); state.metrics["source"]="warmup baseline"
                 s._publish_governor(E.sym,strat,state)
                 continue
             state,event=s.governor.evaluate(E.sym,strat,subset)
