@@ -2352,6 +2352,13 @@ class Bot:
                 requests.patch(url+"/rest/v1/strategy_optimizer_proposals",
                     params={"id":"eq."+p["id"]},json={"status":"applied","applied_at":datetime.now(timezone.utc).isoformat()},
                     headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                applied_event={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                    "event_type":"OPTIMIZER_APPLIED","title":"Paramètres optimisés appliqués · %s %s"%(sym,strat),
+                    "message":"Les nouveaux paramètres sont actifs pour les prochains signaux uniquement.",
+                    "metadata":{"proposal_id":p["id"],"params":valid},
+                    "dedupe_key":"optimizer-applied|"+p["id"]}
+                requests.post(url+"/rest/v1/strategy_events",json=applied_event,
+                    headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
                 s.tg("✅ OPTIMISATION VALIDEE · %s %s\nParamètres appliqués aux nouveaux signaux."%(sym,strat))
                 s.save_state()
         except Exception as ex:
