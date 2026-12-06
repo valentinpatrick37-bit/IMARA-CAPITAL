@@ -560,7 +560,7 @@ class Sim:
         if s.stat == 0: return "OPEN"
         if s.stat == 1: return "+%sR" % f2(s.R)
         if s.stat == 2: return "%s +%sR" % ("SUIVEUR" if s.fo else "TRAIL" if s.trail else "BE", f2(s.R))
-        return "-1R"
+        return "%sR" % f2(s.R)
 
 def wick_target(C, d, e, r, ref, cur_sl, stage, m15atr):
     """Palier de gestion Wick (BE -> lock -> trailing ATR M15). Retourne (nouveau SL ou None, nouveau stage)."""
@@ -582,7 +582,7 @@ def stats(rows):
     for r in rows:
         st = r["stat"]
         if st == 0: o += 1; continue
-        R = -1.0 if st == -1 else r["R"]
+        R = float(r.get("R", -1.0))
         net += R; eq += R; pk = max(pk, eq); dd = max(dd, pk - eq)
         if st == 1: w += 1
         elif st == 2: b += 1
@@ -851,6 +851,7 @@ class Engine:
         C = s.C; pip = s.pip; sigs = []
         t = int(s.T[j]); o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
         s.curSpread = float(s.Spread[j]) if hasattr(s, "Spread") and j < len(s.Spread) else 0.0
+        if s.curSpread <= 0: s.curSpread = float(C.wk_iSimSpread)
         s.bidx += 1; s.route()
         atr = s.atr[j]
         emaH1 = s.h["ema"][j]; slowH1 = s.h["slow"][j]; h1c = s.h["close"][j]; past = s.h["past"][j]
@@ -2301,7 +2302,8 @@ class Bot:
                         "status":"pending","current_params":base,"proposed_params":best["params"],
                         "train_metrics":best["train"],"test_metrics":best["test"],
                         "sample_size":best["train"]["trades"]+best["test"]["trades"],
-                        "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc)},
+                        "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc),
+                                       "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot)},
                         "data_hash":data_hash}
                     pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
                         headers=dict(headers,Prefer="return=representation"),timeout=15)
