@@ -1945,7 +1945,7 @@ class Bot:
     def strat_enabled(s, strat, sym=None):
         C = s.C
         manual = s.risk.strategy_enabled(sym, strat) if sym else {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
-        if sym and C.governor_on:
+        if sym:
             mode = s.governor.get(sym, STRATEGY_IDS[strat]).manual_mode
             if mode == "OFF": return False
             if mode == "ON": return True
