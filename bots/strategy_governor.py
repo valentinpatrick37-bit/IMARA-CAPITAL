@@ -13,18 +13,33 @@ STRATEGY_IDS = {1: "ema", 2: "asian_reint", 3: "asian_brk", 4: "wick"}
 VALID_MODES = {"AUTO", "ON", "OFF"}
 RISK_MULTIPLIERS = {"ACTIVE": 1.0, "WATCH": 0.5, "OFF": 0.0, "PROBATION": 0.25}
 
-def _closed(rows):
+def _closed_records(rows):
     out = []
     for row in rows:
         try:
             if int(row.get("stat", 0)) == 0:
                 continue
             r = float(row.get("R", 0.0))
-            if math.isfinite(r):
-                out.append((int(row.get("close") or row.get("open") or 0), r))
+            close = int(row.get("close") or row.get("open") or 0)
+            if close > 0 and math.isfinite(r):
+                out.append(row)
         except (TypeError, ValueError):
             continue
-    return sorted(out, key=lambda x: x[0])
+    return sorted(out, key=lambda row: (int(row.get("close") or row.get("open") or 0),
+                                        int(row.get("open") or 0), str(row.get("id", ""))))
+
+def _trade_key(row):
+    close = int(row.get("close") or row.get("open") or 0)
+    opened = int(row.get("open") or 0)
+    return f"{close:020d}|{opened:020d}|{row.get('id', '')}|{float(row.get('R', 0.0)):.8f}"
+
+def latest_trade_key(rows):
+    records = _closed_records(rows)
+    return _trade_key(records[-1]) if records else ""
+
+def _closed(rows):
+    return [(int(row.get("close") or row.get("open") or 0), float(row.get("R", 0.0)))
+            for row in _closed_records(rows)]
 
 def _metrics(rows):
     values = [r for _, r in _closed(rows)]
@@ -66,6 +81,8 @@ class StrategyState:
     changed_at: float = 0.0
     trades_at_change: int = 0
     last_evaluated_count: int = 0
+    last_evaluated_key: str = ""
+    state_change_key: str = ""
     metrics: dict[str, Any] | None = None
 
 class StrategyGovernor:
@@ -94,6 +111,7 @@ class StrategyGovernor:
             baseline = int((st.metrics or {}).get("trades", st.last_evaluated_count) or 0)
             st.trades_at_change = max(st.trades_at_change, baseline)
             st.last_evaluated_count = max(st.last_evaluated_count, baseline)
+            st.state_change_key = st.last_evaluated_key
         st.manual_mode = mode
         if mode == "ON":
             st.state, st.reason, st.risk_multiplier = "ACTIVE", "Activation manuelle", 1.0
@@ -113,14 +131,19 @@ class StrategyGovernor:
 
     def evaluate(self, symbol, strategy, rows, now=None):
         st = self.get(symbol, strategy)
-        closed = _closed(rows)
+        records = _closed_records(rows)
+        closed = [(int(row.get("close") or row.get("open") or 0), float(row.get("R", 0.0))) for row in records]
         metrics = _metrics(rows)
         st.metrics = metrics
         count = metrics["trades"]
-        if st.manual_mode != "AUTO" or count == st.last_evaluated_count:
+        latest_key = _trade_key(records[-1]) if records else ""
+        if st.manual_mode != "AUTO" or not latest_key or latest_key == st.last_evaluated_key:
             return st, None
         st.last_evaluated_count = count
-        if count <= st.trades_at_change:
+        st.last_evaluated_key = latest_key
+        if not st.state_change_key:
+            st.state_change_key = latest_key
+            st.trades_at_change = count
             return st, None
         recent12 = [r for _, r in closed[-12:]]
         recent25_rows = closed[-25:]
@@ -141,14 +164,14 @@ class StrategyGovernor:
             elif len(recent12) >= self.min_watch_trades and sum(recent12) > 0.5 and sum(recent12) / len(recent12) > 0.05:
                 st.state, st.reason = "ACTIVE", "Reprise confirmée sur la fenêtre récente"
         elif old == "OFF":
-            ghost = closed[st.trades_at_change:]
-            ghost = ghost[-self.min_reactivate_trades:]
-            ghost_r = [r for _, r in ghost]
+            ghost_records = [row for row in records if _trade_key(row) > st.state_change_key]
+            ghost_records = ghost_records[-self.min_reactivate_trades:]
+            ghost_r = [float(row.get("R", 0.0)) for row in ghost_records]
             if len(ghost_r) >= self.min_reactivate_trades and sum(ghost_r) > 1.0 and sum(ghost_r) / len(ghost_r) >= 0.08:
                 st.state, st.reason = "PROBATION", "Résultats fantômes redevenus positifs"
                 st.trades_at_change = count
         elif old == "PROBATION":
-            probation = [r for _, r in closed[st.trades_at_change:]]
+            probation = [float(row.get("R", 0.0)) for row in records if _trade_key(row) > st.state_change_key]
             if len(probation) >= self.probation_trades:
                 avg = sum(probation) / len(probation)
                 if avg > 0.0:
@@ -159,6 +182,7 @@ class StrategyGovernor:
             st.risk_multiplier = RISK_MULTIPLIERS[st.state]
             st.changed_at = float(now or time.time())
             st.trades_at_change = count
+            st.state_change_key = latest_key
             event = {"from": old, "to": st.state, "reason": st.reason,
                      "metrics": metrics, "risk_multiplier": st.risk_multiplier}
         return st, event
@@ -184,6 +208,8 @@ class StrategyGovernor:
                     changed_at=float(value.get("changed_at", 0)),
                     trades_at_change=int(value.get("trades_at_change", 0)),
                     last_evaluated_count=int(value.get("last_evaluated_count", 0)),
+                    last_evaluated_key=str(value.get("last_evaluated_key", "")),
+                    state_change_key=str(value.get("state_change_key", "")),
                     metrics=value.get("metrics") if isinstance(value.get("metrics"), dict) else None)
             except (TypeError, ValueError):
                 continue
