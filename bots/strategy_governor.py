@@ -64,7 +64,7 @@ def _metrics(rows):
         "profit_factor": round(gross_win / gross_loss, 4) if gross_loss else (99.0 if gross_win else 0.0),
         "win_rate": round(wins / n, 4) if n else 0.0,
         "loss_streak": _max_loss_streak(values),
-        "loss_streak_99": _loss_streak_99(values),
+        "loss_streak_99": _loss_streak_99(values[-25:]),
     }
 
 def _max_loss_streak(values):
@@ -159,15 +159,17 @@ class StrategyGovernor:
     def evaluate(self, symbol, strategy, rows, now=None):
         st = self.get(symbol, strategy)
         records = _closed_records(rows)
+        latest_key = _trade_key(records[-1]) if records else ""
+        if not latest_key or latest_key == st.last_evaluated_key:
+            return st, None
         closed = [(int(row.get("close") or row.get("open") or 0), float(row.get("R", 0.0))) for row in records]
         metrics = _metrics(rows)
         st.metrics = metrics
         count = metrics["trades"]
-        latest_key = _trade_key(records[-1]) if records else ""
-        if st.manual_mode != "AUTO" or not latest_key or latest_key == st.last_evaluated_key:
-            return st, None
         st.last_evaluated_count = count
         st.last_evaluated_key = latest_key
+        if st.manual_mode != "AUTO":
+            return st, None
         recent12 = [r for _, r in closed[-12:]]
         recent25_rows = closed[-25:]
         recent25 = [r for _, r in recent25_rows]
