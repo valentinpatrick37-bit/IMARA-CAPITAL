@@ -12,6 +12,7 @@ class Notifier {
 
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   RealtimeChannel? _channel;
+  RealtimeChannel? _strategyChannel;
   bool _ready = false;
   int _seq = 1000;
   final Map<String, String> _accountNames = {};
@@ -79,6 +80,16 @@ class Notifier {
             callback: (payload) => _onEvent(payload.newRecord),
           )
           .subscribe();
+      _strategyChannel = Repo.sb
+          .channel('imara-strategy-events-$uid')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'strategy_events',
+            filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+            callback: (payload) => _onStrategyEvent(payload.newRecord),
+          )
+          .subscribe();
     } catch (e) {
       debugPrint('Notifier.start: $e');
     }
@@ -86,10 +97,10 @@ class Notifier {
 
   Future<void> stop() async {
     final c = _channel;
-    _channel = null;
-    if (c != null) {
-      try { await Repo.sb.removeChannel(c); } catch (_) {}
-    }
+    final sc = _strategyChannel;
+    _channel = null; _strategyChannel = null;
+    if (c != null) { try { await Repo.sb.removeChannel(c); } catch (_) {} }
+    if (sc != null) { try { await Repo.sb.removeChannel(sc); } catch (_) {} }
   }
 
   double? _d(dynamic v) => v == null ? null : (v is num ? v.toDouble() : double.tryParse('$v'));
@@ -129,6 +140,26 @@ class Notifier {
         body = '${e['message'] ?? ''} · $acc';
     }
     await _show(title, body);
+  }
+
+  Future<void> _onStrategyEvent(Map<String, dynamic> e) async {
+    final type = '${e['event_type'] ?? ''}';
+    final symbol = '${e['symbol'] ?? ''}';
+    final strategy = '${e['strategy'] ?? ''}';
+    final title = '${e['title'] ?? 'IMARA · Gouverneur'}';
+    final message = '${e['message'] ?? ''}';
+    final prefix = switch (type) {
+      'WATCH' => '⚠️ Surveillance',
+      'OFF' => '🛑 Stratégie suspendue',
+      'PROBATION' => '🧪 Réactivation en probation',
+      'ACTIVE' => '✅ Stratégie active',
+      'OPTIMIZER_PROPOSAL' => '🧠 Optimisation disponible',
+      'OPTIMIZER_APPLIED' => '✅ Paramètres appliqués',
+      'OPTIMIZER_REJECTED' => 'ℹ️ Proposition refusée',
+      'BROKER_COST_WARNING' => '⚠️ Coûts broker',
+      _ => 'IMARA · Stratégie',
+    };
+    await _show(prefix + ' · ' + symbol + ' ' + strategy, title + '\n' + message);
   }
 
   Future<void> _show(String title, String body) async {
