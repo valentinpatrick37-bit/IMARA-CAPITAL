@@ -354,6 +354,7 @@ P(G, "optimizer_history_bars", 25000, "Historique MT5 utilise par l'optimiseur (
 P(G, "optimizer_min_train_trades", 30, "Trades minimum dans l'echantillon d'entrainement")
 P(G, "optimizer_min_test_trades", 10, "Trades minimum dans la validation recente")
 P(G, "optimizer_refresh_days", 30, "Recalcul si les donnees ont change ou apres N jours")
+P(G, "optimizer_commission_per_lot", 0.0, "Commission aller-retour par lot dans la devise du compte (0 si spread seul)")
 P(G, "governor_on", True, "Gouverneur automatique ACTIVE / WATCH / OFF / PROBATION")
 P(G, "governor_watch_trades", 12, "Trades negatifs avant passage en surveillance")
 P(G, "governor_off_trades", 25, "Trades minimum avant suspension automatique")
@@ -513,10 +514,11 @@ class Sim:
     def __init__(s, sig, bidx):
         s.sig = sig; s.dir = sig.side; s.entry = sig.entry; s.sl0 = sig.sl; s.tp = sig.tp
         s.risk = abs(sig.entry - sig.sl); s.stop = sig.sl; s.m = sig.mgmt; s.rr = sig.rr
+        s.cost_r = float(getattr(sig, "cost_r", 0.0) or 0.0)
         s.be = False; s.trail = False; s.fo = False; s.stat = 0; s.R = 0.0; s.bidx = bidx; s.closeT = 0
 
     def _close(s, stat, R, t):
-        s.stat = stat; s.R = R; s.closeT = t
+        s.stat = stat; s.R = R - s.cost_r; s.closeT = t
 
     def manage(s, h, l, t):
         if s.stat != 0 or s.risk <= 0:
@@ -750,6 +752,7 @@ class Engine:
         C = s.C; s.route()
         s.T = dc["time"].values.astype(np.int64)
         s.O = dc["open"].values; s.H = dc["high"].values; s.L = dc["low"].values; s.Cl = dc["close"].values
+        s.Spread = dc["spread"].values.astype(float) if "spread" in dc.columns else np.zeros(len(dc))
         n = len(s.T)
         s.ef = ema(s.Cl, C.emaFastLen)
         s.atr = atr_(s.H, s.L, s.Cl, C.atrLen)
@@ -832,9 +835,14 @@ class Engine:
     def mk_sig(s, strat, side, t, entry, sl, tp, score, mgmt, info, lotsA=None, lotsB=None):
         d = abs(entry - sl)
         s.sig_counter += 1
+        spread_price = float(getattr(s, "curSpread", 0.0)) * s.point
+        spread_cost_r = spread_price / d if d > 0 else 0.0
+        commission = float(getattr(s.C, "optimizer_commission_per_lot", 0.0) or 0.0)
+        risk_money = float(s.C.accAEquity) * float(s.C.accARisk) / 100.0
+        commission_r = (commission * float(lotsA or 0.0) / risk_money) if risk_money > 0 else 0.0
         return SimpleNamespace(id=s.sig_counter, sym=s.sym, strat=strat, side=side, t=t, entry=entry, sl=sl, tp=tp,
                                rr=(abs(tp - entry) / d if (tp and d > 0) else 0.0), slPips=d / s.pip, score=score, mgmt=mgmt,
-                               info=info, lotA=lotsA, lotB=lotsB, fresh=False)
+                               info=info, lotA=lotsA, lotB=lotsB, cost_r=spread_cost_r + commission_r, fresh=False)
 
     # =====================================================================
     #  UNE BOUGIE CLOTUREE
@@ -842,6 +850,7 @@ class Engine:
     def process_bar(s, j):
         C = s.C; pip = s.pip; sigs = []
         t = int(s.T[j]); o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
+        s.curSpread = float(s.Spread[j]) if hasattr(s, "Spread") and j < len(s.Spread) else 0.0
         s.bidx += 1; s.route()
         atr = s.atr[j]
         emaH1 = s.h["ema"][j]; slowH1 = s.h["slow"][j]; h1c = s.h["close"][j]; past = s.h["past"][j]
@@ -1000,7 +1009,8 @@ class Engine:
         t = int(s.T[j]); tclose = t + s.tfsec
         o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
         wpip = C.pip_override if C.pip_override > 0 else s.point * (10 if (round(-math.log10(s.point)) % 2 == 1) else 1)
-        isJPY = "JPY" in s.sym.upper(); spread = C.wk_iSimSpread * s.mintick
+        isJPY = "JPY" in s.sym.upper()
+        spread = (float(s.Spread[j]) * s.point) if hasattr(s, "Spread") and j < len(s.Spread) and float(s.Spread[j]) > 0 else C.wk_iSimSpread * s.mintick
         w.dayLocked = w.slToday >= C.wk_iMaxSL or (w.closedToday and C.wk_iOneTrade)   # evalue AVANT le reset de jour (comme le Pine)
         d_ = ldt(tclose, C.wk_iSessTZ); dk = d_.year * 10000 + d_.month * 100 + d_.day
         if dk != w.curDay:
@@ -1028,6 +1038,10 @@ class Engine:
                 if nsl is not None: w.sl = nsl
             else:
                 rr = ((ex - w.entry) if isBuy else (w.entry - ex)) / w.risk
+                commission = float(getattr(C, "optimizer_commission_per_lot", 0.0) or 0.0)
+                risk_money = float(C.accAEquity) * float(C.accARisk) / 100.0
+                commission_r = (commission * float(getattr(w, "lotsA", 0.0) or 0.0) / risk_money) if risk_money > 0 else 0.0
+                rr -= commission_r
                 w.closedToday = True
                 if rr < -slLossThr: w.slToday += 1
                 s.wk_trades.append(dict(id=len(s.wk_trades) + 1, sym=s.sym, strat=4, open=w.tTime, close=t, side=w.dir, stat=(1 if rr > 0.05 else -1 if rr < -0.05 else 2),
@@ -1078,7 +1092,7 @@ class Engine:
                 qf = s.quoteUSD
                 l1 = calc_lots(risk * qf, C.accAEquity, C.accARisk, C.wk_iContractA, C.accALotStep, C.accAMinLot, C.accAMaxLot)
                 l2 = calc_lots(risk * qf, C.accBEquity, C.accBRisk, C.wk_iContractB, C.accBLotStep, C.accBMinLot, C.accBMaxLot)
-                w.inTrade = True; w.dir = sigDir; w.bar = s.bidx; w.tTime = t; w.entry = entry; w.sl = sl; w.sl0 = sl; w.risk = risk
+                w.inTrade = True; w.dir = sigDir; w.bar = s.bidx; w.tTime = t; w.entry = entry; w.sl = sl; w.sl0 = sl; w.risk = risk; w.lotsA = l1
                 w.tp = (entry + sigDir * C.wk_iTpR * risk) if C.wk_iTpR > 0 else None
                 w.mfe = 0.0; w.mae = 0.0; w.stage = 0; w.score = score
                 info = dict(wick=wickA / rngA, body=bodyA / rngA, imp=bodyC / rngC, bias=bias, inS=inS, stopPips=stopPips, m15atr=s.m15atr[j])
