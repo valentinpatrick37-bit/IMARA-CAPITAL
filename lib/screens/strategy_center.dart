@@ -139,9 +139,15 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final train = p['train_metrics'] is Map ? Map<String,dynamic>.from(p['train_metrics']) : <String,dynamic>{};
     final test = p['test_metrics'] is Map ? Map<String,dynamic>.from(p['test_metrics']) : <String,dynamic>{};
     final params = p['proposed_params'] is Map ? Map<String,dynamic>.from(p['proposed_params']) : <String,dynamic>{};
+    final period = p['data_period'] is Map ? Map<String,dynamic>.from(p['data_period']) : <String,dynamic>{};
+    final baseline = period['baseline'] is Map ? Map<String,dynamic>.from(period['baseline']) : <String,dynamic>{};
+    final baseTrain = baseline['train'] is Map ? Map<String,dynamic>.from(baseline['train']) : <String,dynamic>{};
+    final baseTest = baseline['test'] is Map ? Map<String,dynamic>.from(baseline['test']) : <String,dynamic>{};
     final heading = p['symbol'].toString() + ' · ' + p['strategy'].toString().toUpperCase();
     final trainText = 'Train : ' + fmt(train['net_r']) + 'R · DD ' + fmt(train['max_dd_r']) + 'R · PF ' + fmt(train['profit_factor']);
-    final testText = 'Test : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · PF ' + fmt(test['profit_factor']);
+    final testText = 'Test optimisé : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · PF ' + fmt(test['profit_factor']);
+    final baselineText = 'Actuel : train ' + fmt(baseTrain['net_r']) + 'R / DD ' + fmt(baseTrain['max_dd_r']) +
+      'R · test ' + fmt(baseTest['net_r']) + 'R / DD ' + fmt(baseTest['max_dd_r']) + 'R';
     final paramsText = params.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
     final status = p['status'].toString();
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -150,6 +156,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       const SizedBox(height: 5),
       Text((p['broker'] ?? 'Broker') .toString() + ' · ' + (p['sample_size'] ?? 0).toString() + ' trades au total',
         style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      Text(baselineText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       Text(trainText, style: const TextStyle(fontSize: 12)),
       Text(testText, style: const TextStyle(fontSize: 12)),
       const SizedBox(height: 5), Text('Paramètres : ' + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
