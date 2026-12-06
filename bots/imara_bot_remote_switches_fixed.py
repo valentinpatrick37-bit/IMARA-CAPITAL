@@ -2311,7 +2311,8 @@ class Bot:
                         "train_metrics":best["train"],"test_metrics":best["test"],
                         "sample_size":best["train"]["trades"]+best["test"]["trades"],
                         "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc),
-                                       "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot)},
+                                       "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
+                                       "baseline":result.get("baseline",{})},
                         "data_hash":data_hash}
                     pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
                         headers=dict(headers,Prefer="return=representation"),timeout=15)
