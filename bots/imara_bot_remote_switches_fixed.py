@@ -587,7 +587,7 @@ def stats(rows):
         if st == 1: w += 1
         elif st == 2: b += 1
         else: l += 1
-        if st == -1: ls += 1; ms = max(ms, ls); gl += 1.0
+        if st == -1: ls += 1; ms = max(ms, ls); gl += abs(R)
         else:
             ls = 0
             if R > 0: gp += R
