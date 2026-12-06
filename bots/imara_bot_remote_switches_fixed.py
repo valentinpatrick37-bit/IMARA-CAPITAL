@@ -1744,6 +1744,7 @@ class Bot:
         s.pair_engine_attempts = set()
         s.governor = StrategyGovernor(C.governor_watch_trades, C.governor_off_trades, C.governor_reactivate_trades, C.governor_probation_trades)
         s.strategy_params = {}; s.optimizer_busy = False; s.optimizer_last_run = 0.0; s.optimizer_thread = None; s.optimizer_seen = set()
+        s.strategy_control_poll_t = 0.0
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
         s.acct = None
         s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
@@ -2011,8 +2012,6 @@ class Bot:
                         policy = dict(policy)
                         policy.setdefault("max_open_risk_pct", policy_rows[0].get("max_open_risk_pct"))
                         s.risk.apply_remote({"execution_policy_by_account": {aid: policy}})
-            s._apply_remote_strategy_controls()
-            s.poll_optimizer_approvals()
             s.remote_err = None
         except Exception as e:
             msg = str(e)[:160]
@@ -2427,7 +2426,12 @@ class Bot:
                                 else:
                                     s.handle(E, sigs, now)
                                     s.update_governor(E, bootstrap=True)
-                    s.remote_tick(); s.sync_pair_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
+                    s.remote_tick()
+                    if time.time() - s.strategy_control_poll_t >= 30:
+                        s.strategy_control_poll_t = time.time()
+                        s._apply_remote_strategy_controls()
+                        s.poll_optimizer_approvals()
+                    s.sync_pair_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
                 except Exception as ex:
                     s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
                 time.sleep(max(0.2, C.poll_seconds))
