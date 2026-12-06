@@ -2288,11 +2288,15 @@ class Bot:
                           "asian_reint":["arMinSweep","arMinRatio","arRRFixed"],
                           "asian_brk":["arRetestTol","arRetestMax","arRRFixed"],
                           "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
-                    base={k:s.strategy_params.get(sym,{}).get(k,getattr(s.C,k)) for k in keys}
+                    source_cfg=Cfg(); source_cfg.v.update(s.C.v)
+                    active_params=dict(s.strategy_params.get(sym,{}))
+                    base={k:active_params.get(k,getattr(source_cfg,k)) for k in keys}
                     info=mt5.symbol_info(sym)
+                    if info is None:
+                        s.log("Optimiseur %s : symbol_info indisponible."%sym); continue
                     def evaluate(params):
-                        local=Cfg(); local.v.update(s.C.v)
-                        for k,v in s.strategy_params.get(sym,{}).items():
+                        local=Cfg(); local.v.update(source_cfg.v)
+                        for k,v in active_params.items():
                             if k in local.defaults: local.set(k,v)
                         local.set("useEMAStrat", True); local.set("useAsianStrat", True)
                         for k,v in params.items(): local.set(k,v)
