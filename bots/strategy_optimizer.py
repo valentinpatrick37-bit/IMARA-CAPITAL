@@ -91,5 +91,9 @@ def optimize(strategy: str, base_params: dict, evaluate: Callable[[dict], list[d
     if best["test"]["net_r"] <= 0 or best["test"]["expectancy_r"] <= 0:
         return {"status": "no_robust_candidate", "reason": "Le meilleur candidat d'entraînement ne confirme pas son edge sur la période récente.",
                 "candidates": len(results), "best_train": best["train"], "best_test": best["test"], "baseline": baseline}
+    if (baseline["test"]["trades"] >= min_test_trades
+            and robustness_score(best["test"]) <= robustness_score(baseline["test"])):
+        return {"status": "no_robust_candidate", "reason": "Le candidat ne surpasse pas suffisamment les paramètres actuels sur la validation récente.",
+                "candidates": len(results), "best_train": best["train"], "best_test": best["test"], "baseline": baseline}
     return {"status": "proposal", "best": best, "candidates": len(results),
             "baseline": baseline, "alternatives": results[1:4]}
