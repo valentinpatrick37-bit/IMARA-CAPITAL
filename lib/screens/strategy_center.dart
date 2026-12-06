@@ -118,7 +118,8 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final heading = row['symbol'].toString() + ' · ' + row['strategy'].toString().toUpperCase();
     final stats = 'Risque × ' + fmt(row['risk_multiplier']) + ' · ' + (m['trades'] ?? 0).toString() +
       ' trades · Net ' + fmt(m['net_r']) + 'R · DD ' + fmt(m['max_dd_r']) + 'R · PF ' +
-      fmt(m['profit_factor']) + ' · Exp ' + fmt(m['expectancy_r']) + 'R';
+      fmt(m['profit_factor']) + ' · Exp ' + fmt(m['expectancy_r']) + 'R · Série pertes ' +
+      (m['loss_streak'] ?? 0).toString() + '/' + (m['loss_streak_99'] ?? '-').toString();
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
         Text(state, style: TextStyle(color: stateColor(state), fontWeight: FontWeight.w800))]),
