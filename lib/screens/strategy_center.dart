@@ -88,7 +88,8 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final m = row['metrics'] is Map ? Map<String,dynamic>.from(row['metrics']) : <String,dynamic>{};
     final heading = row['symbol'].toString() + ' · ' + row['strategy'].toString().toUpperCase();
     final stats = 'Risque × ' + fmt(row['risk_multiplier']) + ' · ' + (m['trades'] ?? 0).toString() +
-      ' trades · Net ' + fmt(m['net_r']) + 'R · DD ' + fmt(m['max_dd_r']) + 'R';
+      ' trades · Net ' + fmt(m['net_r']) + 'R · DD ' + fmt(m['max_dd_r']) + 'R · PF ' +
+      fmt(m['profit_factor']) + ' · Exp ' + fmt(m['expectancy_r']) + 'R';
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
         Text(state, style: TextStyle(color: stateColor(state), fontWeight: FontWeight.w800))]),
