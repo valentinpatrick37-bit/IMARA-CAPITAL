@@ -2128,6 +2128,201 @@ class Bot:
                 if key not in s.executed: s.executed.add(key); s.tg(txt)
         E.events = []
 
+
+    # ---------- Gouverneur adaptatif / publication IMARA ----------
+    def _sb_cfg(s):
+        C=s.C; url=(C.supabase_url or os.environ.get("SUPABASE_URL","")).strip().rstrip("/")
+        key=(C.supabase_service_key or os.environ.get("SUPABASE_SERVICE_KEY","")).strip()
+        uid=(C.supabase_user_id or os.environ.get("SUPABASE_USER_ID","")).strip()
+        aid=(C.rg_account_id or "").strip()
+        if not (url and key and uid and aid) or requests is None: return None
+        return url,key,uid,aid,{"apikey":key,"Authorization":"Bearer "+key}
+
+    def _sb_request(s, method, table, params=None, payload=None, prefer=None):
+        cfg=s._sb_cfg()
+        if not cfg: return None
+        url,key,uid,aid,headers=cfg
+        h=dict(headers)
+        if prefer: h["Prefer"]=prefer
+        r=requests.request(method,url+"/rest/v1/"+table,params=params,json=payload,headers=h,timeout=12)
+        r.raise_for_status()
+        return r.json() if r.content else None
+
+    def _publish_governor(s, sym, strat, state, event=None):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        row={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+             "state":state.state,"reason":state.reason,"risk_multiplier":state.risk_multiplier,
+             "metrics":state.metrics or {},"trades_at_change":state.trades_at_change,
+             "updated_at":datetime.now(timezone.utc).isoformat()}
+        h=dict(headers,Prefer="resolution=merge-duplicates,return=minimal")
+        r=requests.post(url+"/rest/v1/strategy_states?on_conflict=account_id,symbol,strategy",json=row,headers=h,timeout=10)
+        r.raise_for_status()
+        if event:
+            name=event["to"]
+            ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                "event_type":name,"title":"Gouverneur · %s · %s"%(sym,strat),
+                "message":event["reason"],"metadata":event,
+                "dedupe_key":"%s|%s|%s|%s"%(sym,strat,name,int(state.changed_at))}
+            er=requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10)
+            er.raise_for_status()
+
+    def update_governor(s, E, bootstrap=False):
+        if not s.C.governor_on: return
+        rows=E.history_rows()
+        for sid,strat in STRATEGY_IDS.items():
+            subset=[r for r in rows if int(r.get("strat",0))==sid]
+            state=s.governor.get(E.sym,strat)
+            if bootstrap and state.last_evaluated_count==0:
+                closed=sum(1 for r in subset if int(r.get("stat",0))!=0)
+                state.last_evaluated_count=closed; state.trades_at_change=closed
+                state.metrics={"trades":closed,"source":"warmup baseline"}
+                s._publish_governor(E.sym,strat,state)
+                continue
+            state,event=s.governor.evaluate(E.sym,strat,subset)
+            if event:
+                s.log("GOUVERNEUR %s %s : %s -> %s | %s"%(E.sym,strat,event["from"],event["to"],event["reason"]))
+                s.tg("🧭 IMARA GOUVERNEUR\n%s · %s\n%s → %s\n%s"%(E.sym,strat,event["from"],event["to"],event["reason"]))
+                try: s._publish_governor(E.sym,strat,state,event)
+                except Exception as ex: s.log("Publication gouverneur: %s"%str(ex)[:140])
+                s.save_state()
+
+    def _apply_remote_strategy_controls(s):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        try:
+            r=requests.get(url+"/rest/v1/strategy_controls",
+                params={"select":"symbol,strategy,manual_mode","account_id":"eq."+aid},
+                headers=headers,timeout=10)
+            r.raise_for_status()
+            for row in r.json():
+                try: s.governor.set_manual(row["symbol"],row["strategy"],row.get("manual_mode","AUTO"))
+                except Exception as ex: s.log("Mode strategie invalide: %s"%str(ex)[:100])
+        except Exception as ex:
+            s.log("Lecture Strategy Controls: %s"%str(ex)[:140])
+
+    # ---------- Optimiseur MT5 : historique natif, sans CSV ----------
+    def optimizer_start(s):
+        if not s.C.optimizer_on or s.optimizer_busy or mt5 is None: return
+        if s.optimizer_thread and s.optimizer_thread.is_alive(): return
+        s.optimizer_busy=True
+        s.optimizer_thread=threading.Thread(target=s.run_optimizer,daemon=True)
+        s.optimizer_thread.start()
+
+    def run_optimizer(s):
+        try:
+            cfg=s._sb_cfg()
+            if not cfg:
+                s.log("Optimiseur : historique MT5 disponible, mais Supabase non configure ; aucune proposition app ne peut etre publiee.")
+                return
+            url,key,uid,aid,headers=cfg
+            account=s.acct
+            broker=str(getattr(account,"server","") or "")
+            for sym in [x.strip() for x in s.C.symbols.split(",") if x.strip()]:
+                bars=int(max(5000,min(50000,s.C.optimizer_history_bars)))
+                dc=s.fetch(sym,s.C.chart_tf,bars)
+                if dc is None or len(dc)<1000:
+                    s.log("Optimiseur %s : historique MT5 insuffisant (%s bougies)."%(sym,0 if dc is None else len(dc))); continue
+                ratio=max(1,TFMIN[s.C.htfTimeframe]//TFMIN[s.C.chart_tf])
+                dh=s.fetch(sym,s.C.htfTimeframe,max(1500,bars//ratio+300))
+                db=s.fetch(sym,s.C.wk_iBiasTF,5000); dm=s.fetch(sym,"M15",5000)
+                if dh is None or db is None or dm is None: continue
+                cutoff=int(dc["time"].iloc[int(len(dc)*0.70)])
+                fingerprint="%s|%s|%s|%s|%s"%(aid,broker,sym,len(dc),int(dc["time"].iloc[-1]))
+                data_hash=hashlib.sha256(fingerprint.encode()).hexdigest()
+                for strat in ("ema","asian_reint","asian_brk","wick"):
+                    if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
+                    recent=(datetime.now(timezone.utc)-timedelta(days=int(s.C.optimizer_refresh_days))).isoformat()
+                    existing=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
+                        params={"select":"id","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,
+                                "created_at":"gte."+recent,"status":"in.(pending,accepted,applied)","limit":"1"},
+                        headers=headers,timeout=10)
+                    existing.raise_for_status()
+                    if existing.json(): continue
+                    sid=STRATEGY_IDS[strat]
+                    keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
+                          "asian_reint":["arMinSweep","arMinRatio","arRRFixed"],
+                          "asian_brk":["arRetestTol","arRetestMax","arRRFixed"],
+                          "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
+                    base={k:getattr(s.C,k) for k in keys}
+                    info=mt5.symbol_info(sym)
+                    def evaluate(params):
+                        local=Cfg(); local.v.update(s.C.v)
+                        for k,v in params.items(): local.set(k,v)
+                        proxy=SimpleNamespace(C=local,optimizer_strategy=sid,
+                            strat_sim_enabled=lambda strategy, symbol=None: True)
+                        engine=Engine(proxy,sym); engine.C=local
+                        engine.setup(info,s.quote_rate(sym))
+                        engine.update_data(dc,dh,db,dm); engine.process_new()
+                        return [r for r in engine.history_rows() if int(r.get("strat",0))==sid]
+                    result=optimize_parameters(strat,base,evaluate,split_time=cutoff,
+                        min_train_trades=int(s.C.optimizer_min_train_trades),
+                        min_test_trades=int(s.C.optimizer_min_test_trades))
+                    if result.get("status")!="proposal":
+                        s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
+                    best=result["best"]
+                    proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
+                        "status":"pending","current_params":base,"proposed_params":best["params"],
+                        "train_metrics":best["train"],"test_metrics":best["test"],
+                        "sample_size":best["train"]["trades"]+best["test"]["trades"],
+                        "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc)},
+                        "data_hash":data_hash}
+                    pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
+                        headers=dict(headers,Prefer="return=representation"),timeout=15)
+                    pr.raise_for_status()
+                    s.log("Optimiseur %s %s : proposition publiee | train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
+                        (sym,strat,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
+                    ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                        "event_type":"OPTIMIZER_PROPOSAL","title":"Optimisation disponible · %s %s"%(sym,strat),
+                        "message":"Nouvelle proposition de paramètres à examiner dans IMARA.",
+                        "metadata":{"proposal":best,"data_hash":data_hash},
+                        "dedupe_key":"optimizer|%s|%s|%s"%(sym,strat,data_hash)}
+                    requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+        except Exception as ex:
+            s.log("Optimiseur : %s"%(str(ex)[:220]))
+        finally:
+            s.optimizer_busy=False
+            s.optimizer_last_run=time.time()
+
+    def poll_optimizer_approvals(s):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        try:
+            r=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
+                params={"select":"id,symbol,strategy,proposed_params,status","account_id":"eq."+aid,
+                        "status":"eq.accepted","limit":"30","order":"created_at.asc"},
+                headers=headers,timeout=10)
+            r.raise_for_status()
+            for p in r.json():
+                sym=p["symbol"]; strat=p["strategy"]; params=p.get("proposed_params") or {}
+                if not isinstance(params,dict) or not params: continue
+                E=s.engines.get(sym)
+                if strat=="wick" and E is not None and (E.wk.inTrade or any(x.get("sym")==sym and x.get("strat")==4 for x in s.live.values())):
+                    continue
+                valid={k:v for k,v in params.items() if k in Cfg().defaults}
+                if not valid: continue
+                s.strategy_params.setdefault(sym,{}).update(valid)
+                if E is not None:
+                    for k,v in valid.items(): E.C.set(k,v)
+                old=requests.get(url+"/rest/v1/strategy_parameter_sets",
+                    params={"select":"version","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,"limit":"1"},
+                    headers=headers,timeout=10)
+                old.raise_for_status(); version=(int(old.json()[0].get("version",0))+1) if old.json() else 1
+                row={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,"params":valid,
+                     "version":version,"source_proposal_id":p["id"],"updated_at":datetime.now(timezone.utc).isoformat()}
+                requests.post(url+"/rest/v1/strategy_parameter_sets?on_conflict=account_id,symbol,strategy",
+                    json=row,headers=dict(headers,Prefer="resolution=merge-duplicates,return=minimal"),timeout=10).raise_for_status()
+                requests.patch(url+"/rest/v1/strategy_optimizer_proposals",
+                    params={"id":"eq."+p["id"]},json={"status":"applied","applied_at":datetime.now(timezone.utc).isoformat()},
+                    headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                s.tg("✅ OPTIMISATION VALIDEE · %s %s\nParamètres appliqués aux nouveaux signaux."%(sym,strat))
+                s.save_state()
+        except Exception as ex:
+            s.log("Validation optimiseur: %s"%str(ex)[:160])
+
     def run(s):
         C = s.C
         try:
