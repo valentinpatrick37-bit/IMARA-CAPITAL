@@ -126,7 +126,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
   Widget stateCard(Map<String,dynamic> row) {
     final state = (row['state'] ?? 'ACTIVE').toString();
     final m = row['metrics'] is Map ? Map<String,dynamic>.from(row['metrics']) : <String,dynamic>{};
-    final heading = row['symbol'].toString() + ' · ' + row['strategy'].toString().toUpperCase();
+    final heading = row['symbol'].toString() + ' · ' + strategyLabel(row['strategy']);
     final stats = 'Risque × ' + fmt(row['risk_multiplier']) + ' · ' + (m['trades'] ?? 0).toString() +
       ' trades · Net ' + fmt(m['net_r']) + 'R · DD ' + fmt(m['max_dd_r']) + 'R · PF ' +
       fmt(m['profit_factor']) + ' · Exp ' + fmt(m['expectancy_r']) + 'R · Série pertes ' +
@@ -157,7 +157,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final baseline = period['baseline'] is Map ? Map<String,dynamic>.from(period['baseline']) : <String,dynamic>{};
     final baseTrain = baseline['train'] is Map ? Map<String,dynamic>.from(baseline['train']) : <String,dynamic>{};
     final baseTest = baseline['test'] is Map ? Map<String,dynamic>.from(baseline['test']) : <String,dynamic>{};
-    final heading = p['symbol'].toString() + ' · ' + p['strategy'].toString().toUpperCase();
+    final heading = p['symbol'].toString() + ' · ' + strategyLabel(p['strategy']);
     final trainText = 'Train : ' + fmt(train['net_r']) + 'R · DD ' + fmt(train['max_dd_r']) + 'R · PF ' + fmt(train['profit_factor']);
     final testText = 'Test optimisé : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · PF ' + fmt(test['profit_factor']);
     final baselineText = 'Actuel : train ' + fmt(baseTrain['net_r']) + 'R / DD ' + fmt(baseTrain['max_dd_r']) +
@@ -216,7 +216,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
           dense: true, contentPadding: EdgeInsets.zero,
           leading: Icon(t['status'] == 'WIN' ? Icons.trending_up : t['status'] == 'LOSS' ? Icons.trending_down : Icons.horizontal_rule,
             color: t['status'] == 'WIN' ? Palette.green : t['status'] == 'LOSS' ? Palette.red : Palette.muted),
-          title: Text(t['symbol'].toString() + ' · ' + t['strategy'].toString().toUpperCase() + ' · ' + t['side'].toString()),
+          title: Text(t['symbol'].toString() + ' · ' + strategyLabel(t['strategy']) + ' · ' + t['side'].toString()),
           subtitle: Text(t['broker'].toString() + ' · ' + (DateTime.tryParse(t['close_time'].toString())?.toLocal().toString().substring(0,16) ?? '')),
           trailing: Text((t['net_r'] is num ? (t['net_r'] as num).toStringAsFixed(2) : '-') + 'R',
             style: const TextStyle(fontWeight: FontWeight.w800)),
