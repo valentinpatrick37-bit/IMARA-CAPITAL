@@ -27,6 +27,10 @@ import hashlib
 
 from strategy_governor import StrategyGovernor, STRATEGY_IDS
 from strategy_optimizer import optimize as optimize_parameters
+import hashlib
+
+from strategy_governor import StrategyGovernor, STRATEGY_IDS
+from strategy_optimizer import optimize as optimize_parameters
 
 try:
     import MetaTrader5 as mt5
@@ -712,18 +716,31 @@ class Engine:
         C = s.C; up = s.sym.upper()
         gold = any(k in up for k in ("XAU", "XAG", "GOLD", "SILVER", "BTC", "ETH"))
         s.wickAuto = ("EURUSD" in up) or (is_forex(up) and not gold)
-        auto = C.symbolMode.startswith("Auto")
-        s.wickOn = C.symbolMode == "Wick Impulse" or (auto and s.wickAuto)
-        s.emaOn = C.symbolMode == "EMA + Asian" or (auto and not s.wickAuto)
-        s.asianExtra = C.asianOnForex and s.wickOn
-        s.arS = C.asianFxScale if s.wickAuto else 1.0
         s.tfm = TFMIN[C.chart_tf]; s.tfsec = s.tfm * 60
+        s.arS = C.asianFxScale if s.wickAuto else 1.0
         s.arTfOk = C.arTfMin == 0 or (s.tfm == C.arTfMin or (C.arAllowM5 and s.tfm == 5))
         s.arTfScale = (C.arTfMin / s.tfm) if (C.arTfMin > 0 and s.tfm < C.arTfMin) else 1.0
         s.retMinE = rnd(C.arRetestMin * s.arTfScale); s.retMaxE = rnd(C.arRetestMax * s.arTfScale)
-        # Remote switches are applied before strategy generation, not only at execution.
-        s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and s.bot.strat_enabled(2, s.sym)
-        s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and s.bot.strat_enabled(3, s.sym)
+        forced = getattr(s.bot, "optimizer_strategy", None)
+        if forced is not None:
+            s.emaOn = forced == 1
+            s.asianExtra = forced in (2, 3)
+            s.wickOn = forced == 4 and s.tfm == 5
+            s.arFakeOn = forced == 2
+            s.arBrkOn = forced == 3
+        elif C.optimizer_all_strategies:
+            s.emaOn = True
+            s.asianExtra = True
+            s.wickOn = s.tfm == 5
+            s.arFakeOn = bool(C.optimizer_asian_reint_on)
+            s.arBrkOn = bool(C.optimizer_asian_brk_on)
+        else:
+            auto = C.symbolMode.startswith("Auto")
+            s.wickOn = C.symbolMode == "Wick Impulse" or (auto and s.wickAuto)
+            s.emaOn = C.symbolMode == "EMA + Asian" or (auto and not s.wickAuto)
+            s.asianExtra = C.asianOnForex and s.wickOn
+            s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and s.bot.strat_sim_enabled(2, s.sym)
+            s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and s.bot.strat_sim_enabled(3, s.sym)
         s.arActive = (s.emaOn or s.asianExtra) and C.useAsianStrat and s.arTfOk and (s.arFakeOn or s.arBrkOn)
         s.cA = C.asianFxContract if s.wickAuto else C.accAContract
         s.cB = C.asianFxContract if s.wickAuto else C.accBContract
@@ -857,7 +874,7 @@ class Engine:
         profRR = C.tpM30R if isM30 else C.tpM5R
         minQ = C.qualityM30 if isM30 else C.qualityM5
         pbL = pbS = False; qL = qS = 0; lagL = lagS = None; depL = depS = 0.0; forte = False
-        if s.emaOn and C.useEMAStrat and s.bot.strat_enabled(1, s.sym) and atr > 0 and not np.isnan(emaH1):
+        if s.emaOn and C.useEMAStrat and s.bot.strat_sim_enabled(1, s.sym) and atr > 0 and not np.isnan(emaH1):
             tol = C.pullbackTolPips * pip
             for i in range(2, C.pbTouchLookback + 2):
                 if lagL is None and s.L[j - i] <= s.ef[j - i] + tol: lagL = i
@@ -1053,7 +1070,7 @@ class Engine:
         spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
         # Existing Wick trades are managed above even when the strategy is OFF.
         # This switch gates only the creation of a new Wick entry.
-        if s.bot.strat_enabled(4, s.sym) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
+        if s.bot.strat_sim_enabled(4, s.sym) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
             entry = c + spread if sigDir == 1 else c
             sl = l - stopDist if sigDir == 1 else h + stopDist
             risk = abs(entry - sl)
