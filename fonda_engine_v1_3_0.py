@@ -2230,6 +2230,27 @@ def fetch_ecb_yields() -> tuple[list[dict[str, Any]], bool, str | None]:
     return rows, True, None
 
 
+def _normalize_calendar_country(raw_code: Any, requested_countries: str) -> str | None:
+    """Map provider country aliases without silently assigning unknown countries to EU."""
+    aliases = {
+        "GB": "GB", "UK": "GB", "GBR": "GB", "UNITED KINGDOM": "GB",
+        "JP": "JP", "JPN": "JP", "JAPAN": "JP",
+        "EU": "EU", "EA": "EU", "EMU": "EU", "EURO AREA": "EU",
+        "DE": "EU", "FR": "EU", "IT": "EU", "ES": "EU",
+        "NL": "EU", "BE": "EU", "AT": "EU", "IE": "EU", "PT": "EU",
+    }
+    code = str(raw_code or "").strip().upper()
+    mapped = aliases.get(code)
+    requested = {part.strip().upper() for part in str(requested_countries or "").split(",") if part.strip()}
+    if mapped == "GB" and requested.intersection({"GB", "UK", "GBR"}):
+        return "GB"
+    if mapped == "JP" and requested.intersection({"JP", "JPN", "JAPAN"}):
+        return "JP"
+    if mapped == "EU" and requested.intersection({"EU", "DE", "FR", "IT", "ES", "NL", "BE", "AT", "IE", "PT"}):
+        return "EU"
+    return None
+
+
 def fetch_eu_calendar(now: datetime, countries: str) -> tuple[list[dict[str, Any]], bool, str | None]:
     """Calendrier pays (zone euro, Royaume-Uni ou Japon) avec réel / consensus / précédent."""
     start = (now - timedelta(days=10)).date().isoformat() + "T00:00:00Z"
