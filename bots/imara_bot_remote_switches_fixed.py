@@ -71,7 +71,7 @@ P(G, "chart_tf", "M5", "Timeframe du bot (M5 obligatoire pour Wick Impulse)", ["
 P(G, "server_utc_offset_h", 99.0, "Decalage heure serveur broker vs UTC en heures (99 = auto)")
 P(G, "pip_override", 0.0, "Taille d'un pip en prix (0 = auto : XAU 0.1, XAG 0.01, forex point*10)")
 P(G, "history_bars", 4000, "Bougies chargees au demarrage (warm-up + historique)")
-P(G, "execute_trades", True, "Envoyer les ordres sur MT5 (False = signaux + Telegram seulement)")
+P(G, "execute_trades", False, "Envoyer les ordres sur MT5 (False = signaux + Telegram seulement)")
 P(G, "magic", 26111901, "Magic number")
 P(G, "deviation", 30, "Deviation max (points)")
 P(G, "max_pos_per_strat", 1, "Positions ouvertes max par strategie et par symbole")

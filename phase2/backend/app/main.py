@@ -180,10 +180,39 @@ def next_execution_command(mt5_login: int, mt5_server: str, terminal=Depends(res
     if not rows:
         raise HTTPException(404, "MT5 account not registered for this terminal owner")
     account = rows[0]
+    # Enforce the account policy server-side before claiming any queued command.
+    # A terminal approval alone must never bypass execution_enabled / kill_switch.
+    policy_rows = client.table("mt5_account_policies").select(
+        "policy,max_open_risk_pct,updated_at"
+    ).eq("user_id", terminal["user_id"]).eq("account_id", account["id"]).execute().data
+    policy_row = policy_rows[0] if policy_rows else None
+    try:
+        execution_policy = build_execution_config(
+            account_id=account["id"],
+            account_kind=account.get("kind", "prop"),
+            policy_row=policy_row,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid per-account execution policy: {exc}")
+
     approvals = client.table("mt5_execution_approvals").select("demo_tests_passed").eq("user_id", terminal["user_id"]).eq("account_id", account["id"]).execute().data
     demo_approved = bool(account.get("kind") == "demo" and approvals and approvals[0].get("demo_tests_passed") is True)
+    if not execution_policy["execution_enabled"] or execution_policy["kill_switch"]:
+        return {
+            "command": None, "account_id": account["id"],
+            "account_kind": account.get("kind"), "demo_tests_passed": demo_approved,
+            "execution_enabled": execution_policy["execution_enabled"],
+            "kill_switch": execution_policy["kill_switch"],
+            "reason": "execution_disabled" if not execution_policy["execution_enabled"] else "kill_switch_active",
+        }
     if not demo_approved:
-        return {"command": None, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": False}
+        return {
+            "command": None, "account_id": account["id"],
+            "account_kind": account.get("kind"), "demo_tests_passed": False,
+            "execution_enabled": execution_policy["execution_enabled"],
+            "kill_switch": execution_policy["kill_switch"],
+            "reason": "demo_approval_required",
+        }
     claimed = client.rpc("imara_claim_mt5_command", {"p_account_id": account["id"]}).execute().data or []
     if not claimed:
         return {"command": None, "account_id": account["id"], "account_kind": account.get("kind"), "demo_tests_passed": True}
