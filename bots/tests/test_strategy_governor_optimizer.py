@@ -1,8 +1,14 @@
 import unittest
 from bots.strategy_governor import StrategyGovernor
-from bots.strategy_optimizer import metrics, robustness_score
+from bots.strategy_optimizer import GRIDS, metrics, robustness_score
 
 class GovernorTests(unittest.TestCase):
+    def test_asian_optimizer_parameters_do_not_overlap(self):
+        reint = set(GRIDS["asian_reint"])
+        breakout = set(GRIDS["asian_brk"])
+        self.assertTrue(reint.isdisjoint(breakout))
+        self.assertNotIn("arRRFixed", reint | breakout)
+
     def test_manual_off_overrides_auto(self):
         g = StrategyGovernor()
         g.set_manual("XAUUSD", "ema", "OFF")
