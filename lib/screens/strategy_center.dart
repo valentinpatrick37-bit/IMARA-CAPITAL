@@ -65,13 +65,13 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         Repo.sb.from('mt5_account_policies').select('policy').eq('account_id', selected).maybeSingle(),
       ]);
       if (!mounted) return;
-      final savedStates = List<Map<String,dynamic>>.from(result[0]);
+      final savedStates = List<Map<String,dynamic>>.from(result[0] as List);
       final policy = result[5] is Map ? Map<String,dynamic>.from(result[5] as Map) : <String,dynamic>{};
       final policyJson = policy['policy'] is Map
           ? Map<String,dynamic>.from(policy['policy'] as Map)
           : <String,dynamic>{};
       final symbols = policyJson['allowed_symbols'] is List
-          ? List<String>.from(policyJson['allowed_symbols'])
+          ? List<String>.from(policyJson['allowed_symbols'] as List)
           : <String>['XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY'];
       final displayStates = savedStates.isNotEmpty ? savedStates : [
         for (final symbol in symbols)
@@ -85,10 +85,10 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       setState(() {
         accounts = eligible; accountId = selected;
         states = displayStates;
-        proposals = List<Map<String,dynamic>>.from(result[1]);
-        events = List<Map<String,dynamic>>.from(result[2]);
-        controls = List<Map<String,dynamic>>.from(result[3]);
-        shadowTrades = List<Map<String,dynamic>>.from(result[4]);
+        proposals = List<Map<String,dynamic>>.from(result[1] as List);
+        events = List<Map<String,dynamic>>.from(result[2] as List);
+        controls = List<Map<String,dynamic>>.from(result[3] as List);
+        shadowTrades = List<Map<String,dynamic>>.from(result[4] as List);
         loading = false;
       });
     } catch (e) { if (mounted) setState(() { error = '$e'; loading = false; }); }
