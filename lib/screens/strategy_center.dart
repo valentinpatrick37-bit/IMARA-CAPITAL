@@ -65,6 +65,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         Repo.sb.from('mt5_account_policies').select('policy').eq('account_id', selected).maybeSingle(),
       ]);
       if (!mounted) return;
+      // Supabase query results are dynamic; cast each collection explicitly for Dart analysis.
       final savedStates = List<Map<String,dynamic>>.from(result[0] as List);
       final policy = result[5] is Map ? Map<String,dynamic>.from(result[5] as Map) : <String,dynamic>{};
       final policyJson = policy['policy'] is Map
