@@ -8,6 +8,7 @@ from fonda_engine_v1_3_0 import (
     build_final_macro,
     build_fusion_record,
     _publication_errors,
+    _normalize_calendar_country,
 )
 
 
@@ -297,6 +298,21 @@ class UnifiedFondaTests(unittest.TestCase):
 
         for key in ("usd", "eur", "gold", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy"):
             self.assertEqual(unified["scores"][key], phase2[key], msg=f"score mismatch: {key}")
+
+
+    def test_biquote_country_aliases_map_to_requested_macro_regions(self):
+        self.assertEqual(_normalize_calendar_country("UK", "GB"), "GB")
+        self.assertEqual(_normalize_calendar_country("GBR", "GB"), "GB")
+        self.assertEqual(_normalize_calendar_country("United Kingdom", "GB"), "GB")
+        self.assertEqual(_normalize_calendar_country("JPN", "JP"), "JP")
+        self.assertEqual(_normalize_calendar_country("Japan", "JP"), "JP")
+        self.assertEqual(_normalize_calendar_country("FR", "EU,DE,FR"), "EU")
+
+    def test_biquote_country_aliases_do_not_leak_into_wrong_region(self):
+        self.assertIsNone(_normalize_calendar_country("UK", "JP"))
+        self.assertIsNone(_normalize_calendar_country("JPN", "GB"))
+        self.assertIsNone(_normalize_calendar_country("US", "GB"))
+        self.assertIsNone(_normalize_calendar_country("unknown", "EU"))
 
 if __name__ == "__main__":
     unittest.main()
