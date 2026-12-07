@@ -367,7 +367,8 @@ P(G, "sync_interval", 5, "Intervalle de publication des positions vers l'app (se
 P(G, "rg_hwm_manual", 0.0, "Plus haut d'equity de depart (0 = auto : equity au 1er demarrage). A renseigner si le compte est deja en drawdown")
 
 G = "17 Optimisation / Gouverneur"
-P(G, "optimizer_on", False, "Optimisation automatique MT5 (propositions soumises a validation dans IMARA)")
+P(G, "optimizer_on", True, "Recherche automatique de performance MT5 (simulation uniquement ; propositions soumises a validation dans IMARA)")
+P(G, "optimizer_interval_hours", 24, "Frequence de relance de la recherche de performance (heures)")
 P(G, "optimizer_all_strategies", True, "Simuler les strategies meme si elles ne sont pas actives en reel")
 P(G, "optimizer_ema_on", True, "Optimiser EMA Pullback")
 P(G, "optimizer_asian_reint_on", True, "Optimiser Asian Reintegration")
@@ -2283,11 +2284,16 @@ class Bot:
                 allowed=STRATEGY_PARAM_KEYS.get(strat, set())
                 if not isinstance(params,dict) or not sym or not allowed: continue
                 safe={k:v for k,v in params.items() if k in allowed and k in Cfg().defaults}
-                s.strategy_params.setdefault(sym,{}).update(safe)
+                current=s.strategy_params.setdefault(sym,{})
+                changed={k:(current.get(k),v) for k,v in safe.items() if current.get(k)!=v}
+                current.update(safe)
                 E=s.engines.get(sym)
                 if E is not None and not (row.get("strategy")=="wick" and E.wk.inTrade):
-                    for k,v in params.items():
+                    for k,v in safe.items():
                         if k in E.C.defaults: E.C.set(k,v)
+                if changed:
+                    detail=", ".join("%s: %s -> %s"%(k,old_v,new_v) for k,(old_v,new_v) in sorted(changed.items()))
+                    s.log("PARAMETRES APP -> PYTHON | compte %s | %s %s | %s"%(aid,sym,strat,detail))
         except Exception as ex:
             s.log("Lecture controles/parametres strategie: %s"%str(ex)[:140])
 
@@ -2474,6 +2480,11 @@ class Bot:
                                 else:
                                     s.handle(E, sigs, now)
                     s.remote_tick()
+                    # Performance research is a read-only MT5 simulation. It creates
+                    # pending proposals only; parameter application still requires approval.
+                    optimizer_interval = max(1, int(C.optimizer_interval_hours)) * 3600
+                    if C.optimizer_on and not s.optimizer_busy and time.time() - s.optimizer_last_run >= optimizer_interval:
+                        s.optimizer_start()
                     if time.time() - s.strategy_control_poll_t >= 30:
                         s.strategy_control_poll_t = time.time()
                         s._apply_remote_strategy_controls()
