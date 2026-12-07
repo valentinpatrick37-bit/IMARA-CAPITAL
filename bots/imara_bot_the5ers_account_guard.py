@@ -30,6 +30,12 @@ try:
 except ImportError:
     from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
     from strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
+STRATEGY_PARAM_KEYS = {
+    "ema": {"qualityM5", "tpM5R", "pbSLBufferPips"},
+    "asian_reint": {"arMinSweep", "arMinRatio", "arMinReDepth"},
+    "asian_brk": {"arRetestTol", "arRetestMax", "arRetestMin"},
+    "wick": {"wk_iScoreMin", "wk_iAtrMult", "wk_iTrailR"},
+}
 
 try:
     import MetaTrader5 as mt5
@@ -2286,9 +2292,11 @@ class Bot:
                 headers=headers,timeout=10)
             active.raise_for_status()
             for row in active.json():
-                params=row.get("params") or {}; sym=row.get("symbol")
-                if not isinstance(params,dict) or not sym: continue
-                s.strategy_params.setdefault(sym,{}).update({k:v for k,v in params.items() if k in Cfg().defaults})
+                params=row.get("params") or {}; sym=row.get("symbol"); strat=row.get("strategy")
+                allowed=STRATEGY_PARAM_KEYS.get(strat, set())
+                if not isinstance(params,dict) or not sym or not allowed: continue
+                safe={k:v for k,v in params.items() if k in allowed and k in Cfg().defaults}
+                s.strategy_params.setdefault(sym,{}).update(safe)
                 E=s.engines.get(sym)
                 if E is not None and not (row.get("strategy")=="wick" and E.wk.inTrade):
                     for k,v in params.items():
@@ -2335,10 +2343,7 @@ class Bot:
                     existing.raise_for_status()
                     if existing.json(): continue
                     sid=STRATEGY_IDS[strat]
-                    keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
-                          "asian_reint":["arMinSweep","arMinRatio","arRRFixed"],
-                          "asian_brk":["arRetestTol","arRetestMax","arRRFixed"],
-                          "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
+                    keys=sorted(STRATEGY_PARAM_KEYS[strat])
                     source_cfg=Cfg(); source_cfg.v.update(s.C.v)
                     active_params=dict(s.strategy_params.get(sym,{}))
                     base={k:active_params.get(k,getattr(source_cfg,k)) for k in keys}
@@ -2408,7 +2413,8 @@ class Bot:
                 E=s.engines.get(sym)
                 if strat=="wick" and E is not None and (E.wk.inTrade or any(x.get("sym")==sym and x.get("strat")==4 for x in s.live.values())):
                     continue
-                valid={k:v for k,v in params.items() if k in Cfg().defaults}
+                allowed=STRATEGY_PARAM_KEYS.get(strat, set())
+                valid={k:v for k,v in params.items() if k in allowed and k in Cfg().defaults}
                 if not valid: continue
                 s.strategy_params.setdefault(sym,{}).update(valid)
                 if E is not None:
