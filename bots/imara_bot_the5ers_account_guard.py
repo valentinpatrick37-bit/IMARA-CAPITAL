@@ -371,7 +371,7 @@ P(G, "sync_history_refresh_s", 300, "Fréquence de synchronisation de l'historiq
 P(G, "rg_hwm_manual", 0.0, "Plus haut d'equity de depart (0 = auto : equity au 1er demarrage). A renseigner si le compte est deja en drawdown")
 
 G = "17 Optimisation / Gouverneur"
-P(G, "optimizer_on", True, "Recherche automatique de performance MT5 (simulation uniquement ; propositions soumises a validation dans IMARA)")
+P(G, "optimizer_on", False, "Recherche automatique désactivée par défaut ; activer explicitement pour lancer la simulation et publier des propositions à valider dans IMARA")
 P(G, "optimizer_interval_hours", 24, "Frequence de relance de la recherche de performance (heures)")
 P(G, "optimizer_all_strategies", True, "Simuler les strategies meme si elles ne sont pas actives en reel")
 P(G, "optimizer_ema_on", True, "Optimiser EMA Pullback")
