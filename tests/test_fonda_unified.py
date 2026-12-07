@@ -120,6 +120,24 @@ class UnifiedFondaTests(unittest.TestCase):
         self.assertIsNotNone(result["scores"]["usd"])
         self.assertEqual(result["pillars"]["usd"]["fed"], 2)
 
+    def test_global_quality_is_partial_when_some_core_assets_are_gateable(self):
+        # December 7 live snapshot: USD and Gold have >=50% verified pillar
+        # coverage, while EUR has only 40%. Valid legs must remain publishable.
+        v13 = {
+            "auto_pillars": {
+                "usd": {"inflation": 0, "labor": -1, "yields": 2},
+                "eur": {"hicp": 0, "growth": 0},
+                "gold": {"real": -2, "usd": -2},
+            },
+            "coverage_weight_pct": {"usd": 60, "eur": 40, "gold": 60},
+        }
+        result = build_final_macro(v13, {"manual_confirmed": False, "manual_pillars": {}})
+        self.assertEqual(result["quality"], "PARTIAL")
+        self.assertIsNotNone(result["scores"]["usd"])
+        self.assertIsNotNone(result["scores"]["xauusd"])
+        self.assertIsNone(result["scores"]["eur"])
+        self.assertEqual(result["biases"]["eur"], "UNAVAILABLE")
+
     def test_low_macro_coverage_is_unavailable_not_neutral(self):
         v13 = {
             "auto_pillars": {
