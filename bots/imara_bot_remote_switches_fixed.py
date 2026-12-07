@@ -2532,6 +2532,10 @@ class Bot:
                     s.log("Donnees indisponibles pour %s" % E.sym)
             s.started = True
             s.risk.startup_log(); s.risk.tick()
+            if C.optimizer_on:
+                s.log("Optimiseur : ON (simulation uniquement, validation manuelle obligatoire, relance toutes les %sh)." % C.optimizer_interval_hours)
+            else:
+                s.log("Optimiseur : OFF (optimizer_on=False).")
             s.optimizer_start()
             if C.tg_ev_start:
                 s.tg("🤖 IMARA BOT ACTIF (%s) | %s | %s | execution %s | fonda %s" % (C.chart_tf, ",".join(s.engines), s.acct.server, "ON" if C.execute_trades else "OFF (signaux seuls)", "ON" if C.fonda_on else "OFF"))
