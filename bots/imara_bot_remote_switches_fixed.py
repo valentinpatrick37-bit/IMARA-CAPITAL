@@ -23,6 +23,10 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
+import hashlib
+
+from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
+from strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
 
 try:
     import MetaTrader5 as mt5
@@ -335,6 +339,25 @@ P(G, "sync_on", True, "Publier positions ouvertes + evenements de trade vers l'a
 P(G, "sync_interval", 5, "Intervalle de publication des positions vers l'app (secondes, min 2)")
 P(G, "rg_hwm_manual", 0.0, "Plus haut d'equity de depart (0 = auto : equity au 1er demarrage). A renseigner si le compte est deja en drawdown")
 
+G = "17 Optimisation / Gouverneur"
+P(G, "optimizer_on", True, "Optimisation automatique au demarrage, par compte / symbole / strategie")
+P(G, "optimizer_all_strategies", True, "Simuler les 4 strategies meme si elles ne tradent pas en reel")
+P(G, "optimizer_ema_on", True, "Optimiser EMA Pullback")
+P(G, "optimizer_asian_reint_on", True, "Optimiser Asian Reintegration")
+P(G, "optimizer_asian_brk_on", True, "Optimiser Asian Breakout")
+P(G, "optimizer_wick_on", True, "Optimiser Wick Impulse")
+P(G, "optimizer_history_bars", 25000, "Historique MT5 utilise par l'optimiseur (bougies fermees)")
+P(G, "optimizer_min_train_trades", 30, "Trades minimum dans l'echantillon d'entrainement")
+P(G, "optimizer_min_test_trades", 10, "Trades minimum dans la validation recente")
+P(G, "optimizer_refresh_days", 30, "Recalcul si les donnees ont change ou apres N jours")
+P(G, "optimizer_commission_per_lot", 0.0, "Commission aller-retour par lot dans la devise du compte (0 si spread seul)")
+P(G, "governor_on", True, "Gouverneur automatique ACTIVE / WATCH / OFF / PROBATION")
+P(G, "governor_watch_trades", 12, "Trades negatifs avant passage en surveillance")
+P(G, "governor_off_trades", 25, "Trades minimum avant suspension automatique")
+P(G, "governor_reactivate_trades", 20, "Trades fantomes positifs avant probation")
+P(G, "governor_probation_trades", 10, "Trades en probation avant retour ACTIVE")
+
+
 
 def _cast(default, v):
     if isinstance(default, bool):
@@ -487,10 +510,11 @@ class Sim:
     def __init__(s, sig, bidx):
         s.sig = sig; s.dir = sig.side; s.entry = sig.entry; s.sl0 = sig.sl; s.tp = sig.tp
         s.risk = abs(sig.entry - sig.sl); s.stop = sig.sl; s.m = sig.mgmt; s.rr = sig.rr
+        s.cost_r = float(getattr(sig, "cost_r", 0.0) or 0.0)
         s.be = False; s.trail = False; s.fo = False; s.stat = 0; s.R = 0.0; s.bidx = bidx; s.closeT = 0
 
     def _close(s, stat, R, t):
-        s.stat = stat; s.R = R; s.closeT = t
+        s.stat = stat; s.R = R - s.cost_r; s.closeT = t
 
     def manage(s, h, l, t):
         if s.stat != 0 or s.risk <= 0:
@@ -530,9 +554,11 @@ class Sim:
 
     def label(s):
         if s.stat == 0: return "OPEN"
-        if s.stat == 1: return "+%sR" % f2(s.R)
-        if s.stat == 2: return "%s +%sR" % ("SUIVEUR" if s.fo else "TRAIL" if s.trail else "BE", f2(s.R))
-        return "-1R"
+        if s.R > 0:
+            tag = ("SUIVEUR" if s.fo else "TRAIL") if s.stat == 2 else ""
+            return (tag + " " if tag else "") + "+" + f2(s.R) + "R"
+        if s.R < 0: return f2(s.R) + "R"
+        return "BE"
 
 def wick_target(C, d, e, r, ref, cur_sl, stage, m15atr):
     """Palier de gestion Wick (BE -> lock -> trailing ATR M15). Retourne (nouveau SL ou None, nouveau stage)."""
@@ -554,15 +580,14 @@ def stats(rows):
     for r in rows:
         st = r["stat"]
         if st == 0: o += 1; continue
-        R = -1.0 if st == -1 else r["R"]
+        R = float(r.get("R", -1.0))
         net += R; eq += R; pk = max(pk, eq); dd = max(dd, pk - eq)
-        if st == 1: w += 1
-        elif st == 2: b += 1
-        else: l += 1
-        if st == -1: ls += 1; ms = max(ms, ls); gl += 1.0
+        if R > 0:
+            w += 1; gp += R; ls = 0
+        elif R < 0:
+            l += 1; gl += abs(R); ls += 1; ms = max(ms, ls)
         else:
-            ls = 0
-            if R > 0: gp += R
+            b += 1; ls = 0
     cl = w + b + l
     return dict(n=n, w=w, be=b, l=l, open=o, wr=(100.0 * w / cl if cl else 0.0), net=net, dd=dd,
                 pf=(gp / gl if gl > 0 else float("nan")), avg=(net / cl if cl else 0.0), ls=ms)
@@ -690,19 +715,32 @@ class Engine:
         C = s.C; up = s.sym.upper()
         gold = any(k in up for k in ("XAU", "XAG", "GOLD", "SILVER", "BTC", "ETH"))
         s.wickAuto = ("EURUSD" in up) or (is_forex(up) and not gold)
-        auto = C.symbolMode.startswith("Auto")
-        s.wickOn = C.symbolMode == "Wick Impulse" or (auto and s.wickAuto)
-        s.emaOn = C.symbolMode == "EMA + Asian" or (auto and not s.wickAuto)
-        s.asianExtra = C.asianOnForex and s.wickOn
-        s.arS = C.asianFxScale if s.wickAuto else 1.0
         s.tfm = TFMIN[C.chart_tf]; s.tfsec = s.tfm * 60
+        s.arS = C.asianFxScale if s.wickAuto else 1.0
         s.arTfOk = C.arTfMin == 0 or (s.tfm == C.arTfMin or (C.arAllowM5 and s.tfm == 5))
         s.arTfScale = (C.arTfMin / s.tfm) if (C.arTfMin > 0 and s.tfm < C.arTfMin) else 1.0
         s.retMinE = rnd(C.arRetestMin * s.arTfScale); s.retMaxE = rnd(C.arRetestMax * s.arTfScale)
-        # Remote switches are applied before strategy generation, not only at execution.
-        s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and s.bot.strat_enabled(2, s.sym)
-        s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and s.bot.strat_enabled(3, s.sym)
-        s.arActive = (s.emaOn or s.asianExtra) and C.useAsianStrat and s.arTfOk and (s.arFakeOn or s.arBrkOn)
+        forced = getattr(s.bot, "optimizer_strategy", None)
+        if forced is not None:
+            s.emaOn = forced == 1
+            s.asianExtra = forced in (2, 3)
+            s.wickOn = forced == 4 and s.tfm == 5
+            s.arFakeOn = forced == 2
+            s.arBrkOn = forced == 3
+        elif C.optimizer_all_strategies:
+            s.emaOn = True
+            s.asianExtra = True
+            s.wickOn = s.tfm == 5
+            s.arFakeOn = bool(C.optimizer_asian_reint_on)
+            s.arBrkOn = bool(C.optimizer_asian_brk_on)
+        else:
+            auto = C.symbolMode.startswith("Auto")
+            s.wickOn = C.symbolMode == "Wick Impulse" or (auto and s.wickAuto)
+            s.emaOn = C.symbolMode == "EMA + Asian" or (auto and not s.wickAuto)
+            s.asianExtra = C.asianOnForex and s.wickOn
+            s.arFakeOn = ((C.asianFxMode != "Breakout") if s.wickAuto else C.arUseFake) and s.bot.strat_sim_enabled(2, s.sym)
+            s.arBrkOn = ((C.asianFxMode != "Reintegration") if s.wickAuto else C.arUseBrk) and s.bot.strat_sim_enabled(3, s.sym)
+        s.arActive = (s.emaOn or s.asianExtra) and (C.useAsianStrat or C.optimizer_all_strategies or forced is not None) and s.arTfOk and (s.arFakeOn or s.arBrkOn)
         s.cA = C.asianFxContract if s.wickAuto else C.accAContract
         s.cB = C.asianFxContract if s.wickAuto else C.accBContract
 
@@ -711,6 +749,7 @@ class Engine:
         C = s.C; s.route()
         s.T = dc["time"].values.astype(np.int64)
         s.O = dc["open"].values; s.H = dc["high"].values; s.L = dc["low"].values; s.Cl = dc["close"].values
+        s.Spread = dc["spread"].values.astype(float) if "spread" in dc.columns else np.zeros(len(dc))
         n = len(s.T)
         s.ef = ema(s.Cl, C.emaFastLen)
         s.atr = atr_(s.H, s.L, s.Cl, C.atrLen)
@@ -793,9 +832,14 @@ class Engine:
     def mk_sig(s, strat, side, t, entry, sl, tp, score, mgmt, info, lotsA=None, lotsB=None):
         d = abs(entry - sl)
         s.sig_counter += 1
+        spread_price = float(getattr(s, "curSpread", 0.0)) * s.point
+        spread_cost_r = (spread_price / d if d > 0 else 0.0) if strat != 4 else 0.0
+        commission = float(getattr(s.C, "optimizer_commission_per_lot", 0.0) or 0.0) if strat != 4 else 0.0
+        risk_money = float(s.C.accAEquity) * float(s.C.accARisk) / 100.0
+        commission_r = (commission * float(lotsA or 0.0) / risk_money) if risk_money > 0 else 0.0
         return SimpleNamespace(id=s.sig_counter, sym=s.sym, strat=strat, side=side, t=t, entry=entry, sl=sl, tp=tp,
                                rr=(abs(tp - entry) / d if (tp and d > 0) else 0.0), slPips=d / s.pip, score=score, mgmt=mgmt,
-                               info=info, lotA=lotsA, lotB=lotsB, fresh=False)
+                               info=info, lotA=lotsA, lotB=lotsB, cost_r=spread_cost_r + commission_r, fresh=False)
 
     # =====================================================================
     #  UNE BOUGIE CLOTUREE
@@ -803,6 +847,8 @@ class Engine:
     def process_bar(s, j):
         C = s.C; pip = s.pip; sigs = []
         t = int(s.T[j]); o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
+        s.curSpread = float(s.Spread[j]) if hasattr(s, "Spread") and j < len(s.Spread) else 0.0
+        if s.curSpread <= 0: s.curSpread = float(C.wk_iSimSpread)
         s.bidx += 1; s.route()
         atr = s.atr[j]
         emaH1 = s.h["ema"][j]; slowH1 = s.h["slow"][j]; h1c = s.h["close"][j]; past = s.h["past"][j]
@@ -835,7 +881,7 @@ class Engine:
         profRR = C.tpM30R if isM30 else C.tpM5R
         minQ = C.qualityM30 if isM30 else C.qualityM5
         pbL = pbS = False; qL = qS = 0; lagL = lagS = None; depL = depS = 0.0; forte = False
-        if s.emaOn and C.useEMAStrat and s.bot.strat_enabled(1, s.sym) and atr > 0 and not np.isnan(emaH1):
+        if s.emaOn and (C.useEMAStrat or C.optimizer_all_strategies or getattr(s.bot, "optimizer_strategy", None) is not None) and s.bot.strat_sim_enabled(1, s.sym) and atr > 0 and not np.isnan(emaH1):
             tol = C.pullbackTolPips * pip
             for i in range(2, C.pbTouchLookback + 2):
                 if lagL is None and s.L[j - i] <= s.ef[j - i] + tol: lagL = i
@@ -907,38 +953,38 @@ class Engine:
         src = rf if pickF else rb
         arLong = bool((pickF or pickB) and src["L"])
         arShort = bool((pickF or pickB) and src["S"])
-        arLongUse = arLong and not emaAny; arShortUse = arShort and not emaAny; arAny = arLongUse or arShortUse
-        sigAny = emaAny or arAny; sigLong = pbL or arLongUse
+        arLongUse = arLong; arShortUse = arShort; arAny = arLongUse or arShortUse
+        sigLong = pbL
 
-        # ---------------- gestion des sims (avant le nouveau signal, comme le Pine) ----------------
+        # ---------------- gestion des sims (avant les nouveaux signaux) ----------------
         for sm in s.openSims:
             if sm.sig.t < t:
                 sm.manage(h, l, t)
         s.openSims = [x for x in s.openSims if x.stat == 0]
 
-        newSig = None
-        if sigAny and (not s.sims or s.sims[-1].sig.t != t):
-            qf = s.quoteUSD if s.wickAuto else 1.0
-            if arAny:
-                x = src["sig"]; strat = 2 if pickF else 3
-                dist = abs(x["entry"] - x["sl"]) * qf
-                info = dict(range=(s.arHigh - s.arLow) / pip, high=s.arHigh, low=s.arLow, dep=x["dep"], ratio=x["ra"], reen=x["re"], rt=x["rt"])
-                newSig = s.mk_sig(strat, 1 if arLongUse else -1, t, x["entry"], x["sl"], x["tp"], x["score"], mg(C, "ar", s.wickAuto), info,
-                                  calc_lots(dist, C.accAEquity, C.accARisk, s.cA, C.accALotStep, C.accAMinLot, C.accAMaxLot),
-                                  calc_lots(dist, C.accBEquity, C.accBRisk, s.cB, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
-            else:
-                swL = min(s.L[j], s.L[j - 1], s.L[j - 2]); swH = max(s.H[j], s.H[j - 1], s.H[j - 2])
-                if sigLong:
-                    sl_ = swL - C.pbSLBufferPips * pip; tp_ = c + profRR * (c - sl_)
-                else:
-                    sl_ = swH + C.pbSLBufferPips * pip; tp_ = c - profRR * (sl_ - c)
-                dist = abs(c - sl_)
-                info = dict(depth=(depL if sigLong else depS), lag=(lagL if sigLong else lagS), distEma=abs(c - s.ef[j]) / atr, adxH=adxH)
-                newSig = s.mk_sig(1, 1 if sigLong else -1, t, c, sl_, tp_, (qL if sigLong else qS), mg(C, "ema"), info,
-                                  calc_lots(dist, C.accAEquity, C.accARisk, C.accAContract, C.accALotStep, C.accAMinLot, C.accAMaxLot),
-                                  calc_lots(dist, C.accBEquity, C.accBRisk, C.accBContract, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
+        qf = s.quoteUSD if s.wickAuto else 1.0
+        # EMA et Asian sont simules independamment : une strategie ne masque plus l'autre.
+        if arAny and not any(sm.sig.t == t and sm.sig.strat in (2, 3) for sm in s.sims):
+            x = src["sig"]; strat = 2 if pickF else 3
+            dist = abs(x["entry"] - x["sl"]) * qf
+            info = dict(range=(s.arHigh - s.arLow) / pip, high=s.arHigh, low=s.arLow, dep=x["dep"], ratio=x["ra"], reen=x["re"], rt=x["rt"])
+            newSig = s.mk_sig(strat, 1 if arLongUse else -1, t, x["entry"], x["sl"], x["tp"], x["score"], mg(C, "ar", s.wickAuto), info,
+                              calc_lots(dist, C.accAEquity, C.accARisk, s.cA, C.accALotStep, C.accAMinLot, C.accAMaxLot),
+                              calc_lots(dist, C.accBEquity, C.accBRisk, s.cB, C.accBLotStep, C.accBMinLot, C.accBMaxLot))
             sm_ = Sim(newSig, s.bidx); s.sims.append(sm_); s.openSims.append(sm_); sigs.append(newSig)
-            if len(s.sims) > 1000: s.sims.pop(0)
+        if emaAny and not any(sm.sig.t == t and sm.sig.strat == 1 for sm in s.sims):
+            swL = min(s.L[j], s.L[j - 1], s.L[j - 2]); swH = max(s.H[j], s.H[j - 1], s.H[j - 2])
+            if sigLong:
+                sl_ = swL - C.pbSLBufferPips * pip; tp_ = c + profRR * (c - sl_)
+            else:
+                sl_ = swH + C.pbSLBufferPips * pip; tp_ = c - profRR * (sl_ - c)
+            dist = abs(c - sl_)
+            info = dict(depth=(depL if sigLong else depS), lag=(lagL if sigLong else lagS), distEma=abs(c - s.ef[j]) / atr, adxH=adxH)
+            newSig = s.mk_sig(1, 1 if sigLong else -1, t, c, sl_, tp_, (qL if sigLong else qS), mg(C, "ema"), info,
+                              calc_lots(dist, C.accAEquity, C.accARisk, C.accAContract, C.accALotStep, C.accAMinLot, C.accAMaxLot),
+                              calc_lots(dist, C.accBEquity, C.accARisk, C.accBContract, C.accALotStep, C.accBMinLot, C.accBMaxLot))
+            sm_ = Sim(newSig, s.bidx); s.sims.append(sm_); s.openSims.append(sm_); sigs.append(newSig)
+        if len(s.sims) > 1000: s.sims = s.sims[-1000:]
         s.hasOpen = any(x.sig.strat >= 2 for x in s.openSims) if (C.arOnePos and s.arActive) else False
 
         # ---------------- WICK IMPULSE ----------------
@@ -961,7 +1007,8 @@ class Engine:
         t = int(s.T[j]); tclose = t + s.tfsec
         o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
         wpip = C.pip_override if C.pip_override > 0 else s.point * (10 if (round(-math.log10(s.point)) % 2 == 1) else 1)
-        isJPY = "JPY" in s.sym.upper(); spread = C.wk_iSimSpread * s.mintick
+        isJPY = "JPY" in s.sym.upper()
+        spread = (float(s.Spread[j]) * s.point) if hasattr(s, "Spread") and j < len(s.Spread) and float(s.Spread[j]) > 0 else C.wk_iSimSpread * s.mintick
         w.dayLocked = w.slToday >= C.wk_iMaxSL or (w.closedToday and C.wk_iOneTrade)   # evalue AVANT le reset de jour (comme le Pine)
         d_ = ldt(tclose, C.wk_iSessTZ); dk = d_.year * 10000 + d_.month * 100 + d_.day
         if dk != w.curDay:
@@ -989,10 +1036,14 @@ class Engine:
                 if nsl is not None: w.sl = nsl
             else:
                 rr = ((ex - w.entry) if isBuy else (w.entry - ex)) / w.risk
+                commission = float(getattr(C, "optimizer_commission_per_lot", 0.0) or 0.0)
+                risk_money = float(C.accAEquity) * float(C.accARisk) / 100.0
+                commission_r = (commission * float(getattr(w, "lotsA", 0.0) or 0.0) / risk_money) if risk_money > 0 else 0.0
+                rr -= commission_r
                 w.closedToday = True
                 if rr < -slLossThr: w.slToday += 1
                 s.wk_trades.append(dict(id=len(s.wk_trades) + 1, sym=s.sym, strat=4, open=w.tTime, close=t, side=w.dir, stat=(1 if rr > 0.05 else -1 if rr < -0.05 else 2),
-                                        R=rr, score=w.score, why=why, entry=w.entry, sl=w.sl0, mfe=w.mfe))
+                                        R=rr, score=w.score, why=why, entry=w.entry, sl=w.sl0, tp=w.tp, mfe=w.mfe))
                 if len(s.wk_trades) > 1000: s.wk_trades.pop(0)
                 w.inTrade = False
         # --- nouvelle entree ---
@@ -1031,7 +1082,7 @@ class Engine:
         spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
         # Existing Wick trades are managed above even when the strategy is OFF.
         # This switch gates only the creation of a new Wick entry.
-        if s.bot.strat_enabled(4, s.sym) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
+        if s.bot.strat_sim_enabled(4, s.sym) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
             entry = c + spread if sigDir == 1 else c
             sl = l - stopDist if sigDir == 1 else h + stopDist
             risk = abs(entry - sl)
@@ -1039,7 +1090,7 @@ class Engine:
                 qf = s.quoteUSD
                 l1 = calc_lots(risk * qf, C.accAEquity, C.accARisk, C.wk_iContractA, C.accALotStep, C.accAMinLot, C.accAMaxLot)
                 l2 = calc_lots(risk * qf, C.accBEquity, C.accBRisk, C.wk_iContractB, C.accBLotStep, C.accBMinLot, C.accBMaxLot)
-                w.inTrade = True; w.dir = sigDir; w.bar = s.bidx; w.tTime = t; w.entry = entry; w.sl = sl; w.sl0 = sl; w.risk = risk
+                w.inTrade = True; w.dir = sigDir; w.bar = s.bidx; w.tTime = t; w.entry = entry; w.sl = sl; w.sl0 = sl; w.risk = risk; w.lotsA = l1
                 w.tp = (entry + sigDir * C.wk_iTpR * risk) if C.wk_iTpR > 0 else None
                 w.mfe = 0.0; w.mae = 0.0; w.stage = 0; w.score = score
                 info = dict(wick=wickA / rngA, body=bodyA / rngA, imp=bodyC / rngC, bias=bias, inS=inS, stopPips=stopPips, m15atr=s.m15atr[j])
@@ -1052,12 +1103,12 @@ class Engine:
         rows = []
         for sm in s.sims:
             rows.append(dict(id=sm.sig.id, sym=s.sym, strat=sm.sig.strat, open=sm.sig.t, close=sm.closeT, side=sm.dir, stat=sm.stat, R=sm.R,
-                             score=sm.sig.score, why=sm.label(), entry=sm.entry, sl=sm.sl0, mfe=0.0))
+                             score=sm.sig.score, why=sm.label(), entry=sm.entry, sl=sm.sl0, tp=sm.sig.tp, mfe=0.0))
         for wt in s.wk_trades:
             r = dict(wt); r["why"] = "%s %+.2fR" % (wt["why"], wt["R"]); rows.append(r)
         if s.wk.inTrade:
             w = s.wk
-            rows.append(dict(id=0, sym=s.sym, strat=4, open=w.tTime, close=0, side=w.dir, stat=0, R=0.0, score=w.score, why="OPEN SL %.5g" % w.sl, entry=w.entry, sl=w.sl0, mfe=w.mfe))
+            rows.append(dict(id=0, sym=s.sym, strat=4, open=w.tTime, close=0, side=w.dir, stat=0, R=0.0, score=w.score, why="OPEN SL %.5g" % w.sl, entry=w.entry, sl=w.sl0, tp=w.tp, mfe=w.mfe))
         rows.sort(key=lambda r: r["open"])
         return rows
 
@@ -1473,7 +1524,11 @@ class RiskGuard:
         rule = s.pair_rule(sym)
         pair_risks = rule.get("strategy_risk_pct", {}) if isinstance(rule, dict) else {}
         if key in pair_risks: configured = pair_risks[key]
-        return min(ceiling, float(configured))
+        effective = min(ceiling, float(configured))
+        if s.bot.C.governor_on:
+            _, multiplier, _ = s.bot.governor.effective(sym, STRATEGY_IDS[strat])
+            effective *= multiplier
+        return effective
 
     def apply_remote(s, data):
         """Lit app_settings.data.execution_policy_by_account[rg_account_id]. Valeur invalide = on garde la derniere politique valide."""
@@ -1687,6 +1742,9 @@ class Bot:
     def __init__(s, C, log=print):
         s.C = C; s.log = log; s.engines = {}; s.fonda = Fonda(s); s.live = {}; s.executed = set()
         s.pair_engine_attempts = set()
+        s.governor = StrategyGovernor(C.governor_watch_trades, C.governor_off_trades, C.governor_reactivate_trades, C.governor_probation_trades)
+        s.strategy_params = {}; s.optimizer_busy = False; s.optimizer_last_run = 0.0; s.optimizer_thread = None; s.optimizer_seen = set()
+        s.shadow_published = {}; s.strategy_control_poll_t = 0.0
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
         s.acct = None
         s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
@@ -1698,12 +1756,12 @@ class Bot:
     def load_state(s):
         try:
             if os.path.exists(STATE_FILE):
-                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk"))
+                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk")); s.governor.load(d.get("governor", {})); s.strategy_params = d.get("strategy_params", {}) if isinstance(d.get("strategy_params"), dict) else {}; s.shadow_published = d.get("shadow_published", {}) if isinstance(d.get("shadow_published"), dict) else {}
         except Exception:
             pass
     def save_state(s):
         try:
-            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump()), open(STATE_FILE, "w", encoding="utf-8"))
+            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump(), governor=s.governor.dump(), strategy_params=s.strategy_params, shadow_published=s.shadow_published), open(STATE_FILE, "w", encoding="utf-8"))
         except Exception:
             pass
 
@@ -1750,7 +1808,10 @@ class Bot:
     def fetch(s, sym, tfname, n):
         r = mt5.copy_rates_from_pos(sym, tf_const(tfname), 0, n)
         if r is None or len(r) < 30: return None
-        df = pd.DataFrame(r)[["time", "open", "high", "low", "close"]]
+        raw = pd.DataFrame(r)
+        cols = ["time", "open", "high", "low", "close"]
+        if "spread" in raw.columns: cols.append("spread")
+        df = raw[cols].copy()
         df["time"] = df["time"].astype("int64") - s.server_offset(sym)
         return df.iloc[:-1].reset_index(drop=True)
 
@@ -1767,7 +1828,12 @@ class Bot:
     def get_engine(s, sym):
         if sym not in s.engines:
             if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable chez le broker : %s" % sym)
-            E = Engine(s, sym); E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
+            E = Engine(s, sym)
+            EC = Cfg(); EC.v.update(C.v)
+            for key, value in s.strategy_params.get(sym, {}).items():
+                if key in EC.defaults: EC.set(key, value)
+            E.C = EC
+            E.setup(mt5.symbol_info(sym), s.quote_rate(sym)); s.engines[sym] = E
         return s.engines[sym]
 
     def load_engine_data(s, E):
@@ -1806,6 +1872,7 @@ class Bot:
                         s.log("TradeSync paire %s : historique MT5 indisponible; activation ignoree." % actual)
                     else:
                         E.process_new()       # initialise l'historique; aucune ancienne entree n'est executee ici
+                        s.update_governor(E, bootstrap=True)
                         s.log("TradeSync paire %s activee depuis la configuration IMARA." % actual)
                 except Exception as e:
                     s.engines.pop(actual, None)
@@ -1871,9 +1938,24 @@ class Bot:
         return t
 
     # ---------- ON/OFF des strategies ----------
+    def strat_sim_enabled(s, strat, sym=None):
+        if not s.C.optimizer_all_strategies:
+            return s.strat_enabled(strat, sym)
+        key = {1: "optimizer_ema_on", 2: "optimizer_asian_reint_on", 3: "optimizer_asian_brk_on", 4: "optimizer_wick_on"}.get(strat)
+        return bool(getattr(s.C, key, True))
+
     def strat_enabled(s, strat, sym=None):
         C = s.C
-        return s.risk.strategy_enabled(sym, strat) if sym else {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+        manual = s.risk.strategy_enabled(sym, strat) if sym else {1: C.strat_ema_on, 2: C.strat_asian_reint_on, 3: C.strat_asian_brk_on, 4: C.strat_wick_on}.get(strat, True)
+        if sym:
+            mode = s.governor.get(sym, STRATEGY_IDS[strat]).manual_mode
+            if mode == "OFF": return False
+            if mode == "ON": return True
+        if not manual: return False
+        if C.governor_on and sym:
+            allowed, _, _ = s.governor.effective(sym, STRATEGY_IDS[strat])
+            return allowed
+        return True
 
     REMOTE_KEYS = {"strat_ema": "strat_ema_on", "strat_asian_reint": "strat_asian_reint_on",
                    "strat_asian_brk": "strat_asian_brk_on", "strat_wick": "strat_wick_on"}
@@ -2064,10 +2146,295 @@ class Bot:
                 if key not in s.executed: s.executed.add(key); s.tg(txt)
         E.events = []
 
+
+    # ---------- Gouverneur adaptatif / publication IMARA ----------
+    def _sb_cfg(s):
+        C=s.C; url=(C.supabase_url or os.environ.get("SUPABASE_URL","")).strip().rstrip("/")
+        key=(C.supabase_service_key or os.environ.get("SUPABASE_SERVICE_KEY","")).strip()
+        uid=(C.supabase_user_id or os.environ.get("SUPABASE_USER_ID","")).strip()
+        aid=(C.rg_account_id or "").strip()
+        if not (url and key and uid and aid) or requests is None: return None
+        return url,key,uid,aid,{"apikey":key,"Authorization":"Bearer "+key}
+
+    def _sb_request(s, method, table, params=None, payload=None, prefer=None):
+        cfg=s._sb_cfg()
+        if not cfg: return None
+        url,key,uid,aid,headers=cfg
+        h=dict(headers)
+        if prefer: h["Prefer"]=prefer
+        r=requests.request(method,url+"/rest/v1/"+table,params=params,json=payload,headers=h,timeout=12)
+        r.raise_for_status()
+        return r.json() if r.content else None
+
+    def _publish_governor(s, sym, strat, state, event=None):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        row={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+             "state":state.state,"reason":state.reason,"risk_multiplier":state.risk_multiplier,
+             "metrics":state.metrics or {},"trades_at_change":state.trades_at_change,
+             "updated_at":datetime.now(timezone.utc).isoformat()}
+        h=dict(headers,Prefer="resolution=merge-duplicates,return=minimal")
+        r=requests.post(url+"/rest/v1/strategy_states?on_conflict=account_id,symbol,strategy",json=row,headers=h,timeout=10)
+        r.raise_for_status()
+        if event:
+            name=event["to"]
+            ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                "event_type":name,"title":"Gouverneur · %s · %s"%(sym,strat),
+                "message":event["reason"],"metadata":event,
+                "dedupe_key":"%s|%s|%s|%s"%(sym,strat,name,int(state.changed_at))}
+            er=requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10)
+            er.raise_for_status()
+
+    def publish_shadow_trades(s, sym, strat, rows):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        closed=sorted([r for r in rows if int(r.get("stat",0))!=0 and int(r.get("close") or 0)>0],
+                      key=lambda r:(int(r.get("close") or 0),int(r.get("open") or 0),str(r.get("id",""))))
+        scope=sym+"|"+strat
+        last=s.shadow_published.get(scope,"")
+        def trade_key(r):
+            close=int(r.get("close") or 0); opened=int(r.get("open") or 0)
+            return "%020d|%020d|%s|%.8f"%(close,opened,str(r.get("id","")),float(r.get("R",0.0)))
+        new_rows=[r for r in closed if trade_key(r)>last]
+        if not last: new_rows=new_rows[-500:]
+        if not new_rows: return
+        broker=str(getattr(s.acct,"server","") or "")
+        payload=[]
+        for r in new_rows:
+            net=float(r.get("R",0.0))
+            payload.append({
+                "account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
+                "trade_key":trade_key(r),
+                "open_time":datetime.fromtimestamp(int(r.get("open") or 0),timezone.utc).isoformat(),
+                "close_time":datetime.fromtimestamp(int(r.get("close") or 0),timezone.utc).isoformat(),
+                "side":"BUY" if int(r.get("side",1))>0 else "SELL",
+                "status":"WIN" if net>0 else "LOSS" if net<0 else "BE",
+                "entry":r.get("entry"),"sl":r.get("sl"),"tp":r.get("tp"),
+                "net_r":net,"score":r.get("score"),
+                "metadata":{"why":r.get("why"),"mfe":r.get("mfe"),"id":r.get("id")}
+            })
+        requests.post(url+"/rest/v1/strategy_shadow_trades?on_conflict=account_id,symbol,strategy,trade_key",
+            json=payload,headers=dict(headers,Prefer="resolution=ignore-duplicates,return=minimal"),timeout=15).raise_for_status()
+        s.shadow_published[scope]=trade_key(new_rows[-1])
+        s.save_state()
+
+    def update_governor(s, E, bootstrap=False):
+        rows=E.history_rows()
+        for sid,strat in STRATEGY_IDS.items():
+            subset=[r for r in rows if int(r.get("strat",0))==sid]
+            try: s.publish_shadow_trades(E.sym,strat,subset)
+            except Exception as ex: s.log("Historique fantôme %s %s: %s"%(E.sym,strat,str(ex)[:120]))
+            if not s.C.governor_on: continue
+            state=s.governor.get(E.sym,strat)
+            if bootstrap and state.last_evaluated_count==0:
+                closed=sum(1 for r in subset if int(r.get("stat",0))!=0)
+                state.last_evaluated_count=closed; state.trades_at_change=closed
+                state.last_evaluated_key=latest_trade_key(subset); state.state_change_key=state.last_evaluated_key
+                state.metrics=optimizer_metrics(subset); state.metrics["source"]="warmup baseline"
+                try: s._publish_governor(E.sym,strat,state)
+                except Exception as ex: s.log("Publication état initial gouverneur: %s"%str(ex)[:140])
+                continue
+            previous_key=state.last_evaluated_key
+            state,event=s.governor.evaluate(E.sym,strat,subset)
+            if state.last_evaluated_key != previous_key:
+                try: s._publish_governor(E.sym,strat,state,event)
+                except Exception as ex: s.log("Publication gouverneur: %s"%str(ex)[:140])
+                s.save_state()
+            if event:
+                s.log("GOUVERNEUR %s %s : %s -> %s | %s"%(E.sym,strat,event["from"],event["to"],event["reason"]))
+                s.tg("🧭 IMARA GOUVERNEUR\n%s · %s\n%s → %s\n%s"%(E.sym,strat,event["from"],event["to"],event["reason"]))
+                s.save_state()
+
+    def _apply_remote_strategy_controls(s):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        try:
+            r=requests.get(url+"/rest/v1/strategy_controls",
+                params={"select":"symbol,strategy,manual_mode","account_id":"eq."+aid},
+                headers=headers,timeout=10)
+            r.raise_for_status()
+            configured_symbols=[x.strip() for x in s.C.symbols.split(",") if x.strip()]
+            control_rows=sorted(r.json(),key=lambda x:len(str(x.get("symbol",""))))
+            for row in control_rows:
+                try:
+                    raw_sym=str(row["symbol"]).upper(); strat=row["strategy"]; mode=str(row.get("manual_mode","AUTO")).upper()
+                    exact=[x for x in configured_symbols if x.upper()==raw_sym]
+                    matches=exact or [x for x in configured_symbols if x.upper().startswith(raw_sym)]
+                    sym=matches[0] if len(matches)==1 else str(row["symbol"])
+                    prior=s.governor.get(sym,strat); old_mode=prior.manual_mode; old_state=prior.state
+                    state=s.governor.set_manual(sym,strat,mode)
+                    if old_mode != mode:
+                        event=None
+                        if old_state != state.state:
+                            event={"from":old_state,"to":state.state,"reason":state.reason,
+                                   "metrics":state.metrics or {},"risk_multiplier":state.risk_multiplier}
+                        s._publish_governor(sym,strat,state,event)
+                        s.save_state()
+                except Exception as ex: s.log("Mode strategie invalide: %s"%str(ex)[:100])
+            active=requests.get(url+"/rest/v1/strategy_parameter_sets",
+                params={"select":"symbol,strategy,params","account_id":"eq."+aid},
+                headers=headers,timeout=10)
+            active.raise_for_status()
+            for row in active.json():
+                params=row.get("params") or {}; sym=row.get("symbol")
+                if not isinstance(params,dict) or not sym: continue
+                s.strategy_params.setdefault(sym,{}).update({k:v for k,v in params.items() if k in Cfg().defaults})
+                E=s.engines.get(sym)
+                if E is not None and not (row.get("strategy")=="wick" and E.wk.inTrade):
+                    for k,v in params.items():
+                        if k in E.C.defaults: E.C.set(k,v)
+        except Exception as ex:
+            s.log("Lecture controles/parametres strategie: %s"%str(ex)[:140])
+
+    # ---------- Optimiseur MT5 : historique natif, sans CSV ----------
+    def optimizer_start(s):
+        if not s.C.optimizer_on or s.optimizer_busy or mt5 is None: return
+        if s.optimizer_thread and s.optimizer_thread.is_alive(): return
+        s.optimizer_busy=True
+        s.optimizer_thread=threading.Thread(target=s.run_optimizer,daemon=True)
+        s.optimizer_thread.start()
+
+    def run_optimizer(s):
+        try:
+            cfg=s._sb_cfg()
+            if not cfg:
+                s.log("Optimiseur : historique MT5 disponible, mais Supabase non configure ; aucune proposition app ne peut etre publiee.")
+                return
+            url,key,uid,aid,headers=cfg
+            account=s.acct
+            broker=str(getattr(account,"server","") or "")
+            for sym in [x.strip() for x in s.C.symbols.split(",") if x.strip()]:
+                bars=int(max(5000,min(50000,s.C.optimizer_history_bars)))
+                dc=s.fetch(sym,s.C.chart_tf,bars)
+                if dc is None or len(dc)<1000:
+                    s.log("Optimiseur %s : historique MT5 insuffisant (%s bougies)."%(sym,0 if dc is None else len(dc))); continue
+                ratio=max(1,TFMIN[s.C.htfTimeframe]//TFMIN[s.C.chart_tf])
+                dh=s.fetch(sym,s.C.htfTimeframe,max(1500,bars//ratio+300))
+                db=s.fetch(sym,s.C.wk_iBiasTF,5000); dm=s.fetch(sym,"M15",5000)
+                if dh is None or db is None or dm is None: continue
+                cutoff=int(dc["time"].iloc[int(len(dc)*0.70)])
+                fingerprint="%s|%s|%s|%s|%s"%(aid,broker,sym,len(dc),int(dc["time"].iloc[-1]))
+                data_hash=hashlib.sha256(fingerprint.encode()).hexdigest()
+                for strat in ("ema","asian_reint","asian_brk","wick"):
+                    if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
+                    recent=(datetime.now(timezone.utc)-timedelta(days=int(s.C.optimizer_refresh_days))).isoformat()
+                    existing=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
+                        params={"select":"id","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,
+                                "created_at":"gte."+recent,"status":"in.(pending,accepted,applied,rejected)","limit":"1"},
+                        headers=headers,timeout=10)
+                    existing.raise_for_status()
+                    if existing.json(): continue
+                    sid=STRATEGY_IDS[strat]
+                    keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
+                          "asian_reint":["arMinSweep","arMinRatio","arRRFixed"],
+                          "asian_brk":["arRetestTol","arRetestMax","arRRFixed"],
+                          "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
+                    source_cfg=Cfg(); source_cfg.v.update(s.C.v)
+                    active_params=dict(s.strategy_params.get(sym,{}))
+                    base={k:active_params.get(k,getattr(source_cfg,k)) for k in keys}
+                    info=mt5.symbol_info(sym)
+                    if info is None:
+                        s.log("Optimiseur %s : symbol_info indisponible."%sym); continue
+                    def evaluate(params):
+                        local=Cfg(); local.v.update(source_cfg.v)
+                        for k,v in active_params.items():
+                            if k in local.defaults: local.set(k,v)
+                        local.set("useEMAStrat", True); local.set("useAsianStrat", True)
+                        for k,v in params.items(): local.set(k,v)
+                        proxy=SimpleNamespace(C=local,optimizer_strategy=sid,
+                            strat_sim_enabled=lambda strategy, symbol=None: True)
+                        engine=Engine(proxy,sym); engine.C=local
+                        engine.setup(info,s.quote_rate(sym))
+                        engine.update_data(dc,dh,db,dm); engine.process_new()
+                        return [r for r in engine.history_rows() if int(r.get("strat",0))==sid]
+                    try:
+                        result=optimize_parameters(strat,base,evaluate,split_time=cutoff,
+                            min_train_trades=int(s.C.optimizer_min_train_trades),
+                            min_test_trades=int(s.C.optimizer_min_test_trades))
+                    except Exception as ex:
+                        s.log("Optimiseur %s %s : erreur de simulation : %s"%(sym,strat,str(ex)[:140])); continue
+                    if result.get("status")!="proposal":
+                        s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
+                    best=result["best"]
+                    proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
+                        "status":"pending","current_params":base,"proposed_params":best["params"],
+                        "train_metrics":best["train"],"test_metrics":best["test"],
+                        "sample_size":best["train"]["trades"]+best["test"]["trades"],
+                        "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc),
+                                       "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
+                                       "baseline":result.get("baseline",{})},
+                        "data_hash":data_hash}
+                    pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
+                        headers=dict(headers,Prefer="return=representation"),timeout=15)
+                    pr.raise_for_status()
+                    s.log("Optimiseur %s %s : proposition publiee | train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
+                        (sym,strat,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
+                    ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                        "event_type":"OPTIMIZER_PROPOSAL","title":"Optimisation disponible · %s %s"%(sym,strat),
+                        "message":"Nouvelle proposition de paramètres à examiner dans IMARA.",
+                        "metadata":{"proposal":best,"data_hash":data_hash},
+                        "dedupe_key":"optimizer|%s|%s|%s"%(sym,strat,data_hash)}
+                    requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+        except Exception as ex:
+            s.log("Optimiseur : %s"%(str(ex)[:220]))
+        finally:
+            s.optimizer_busy=False
+            s.optimizer_last_run=time.time()
+
+    def poll_optimizer_approvals(s):
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        try:
+            r=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
+                params={"select":"id,symbol,strategy,proposed_params,status","account_id":"eq."+aid,
+                        "status":"eq.accepted","limit":"30","order":"created_at.asc"},
+                headers=headers,timeout=10)
+            r.raise_for_status()
+            for p in r.json():
+                sym=p["symbol"]; strat=p["strategy"]; params=p.get("proposed_params") or {}
+                if not isinstance(params,dict) or not params: continue
+                E=s.engines.get(sym)
+                if strat=="wick" and E is not None and (E.wk.inTrade or any(x.get("sym")==sym and x.get("strat")==4 for x in s.live.values())):
+                    continue
+                valid={k:v for k,v in params.items() if k in Cfg().defaults}
+                if not valid: continue
+                s.strategy_params.setdefault(sym,{}).update(valid)
+                if E is not None:
+                    for k,v in valid.items(): E.C.set(k,v)
+                old=requests.get(url+"/rest/v1/strategy_parameter_sets",
+                    params={"select":"version","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,"limit":"1"},
+                    headers=headers,timeout=10)
+                old.raise_for_status(); version=(int(old.json()[0].get("version",0))+1) if old.json() else 1
+                row={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,"params":valid,
+                     "version":version,"source_proposal_id":p["id"],"updated_at":datetime.now(timezone.utc).isoformat()}
+                requests.post(url+"/rest/v1/strategy_parameter_sets?on_conflict=account_id,symbol,strategy",
+                    json=row,headers=dict(headers,Prefer="resolution=merge-duplicates,return=minimal"),timeout=10).raise_for_status()
+                requests.patch(url+"/rest/v1/strategy_optimizer_proposals",
+                    params={"id":"eq."+p["id"]},json={"status":"applied","applied_at":datetime.now(timezone.utc).isoformat()},
+                    headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                applied_event={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                    "event_type":"OPTIMIZER_APPLIED","title":"Paramètres optimisés appliqués · %s %s"%(sym,strat),
+                    "message":"Les nouveaux paramètres sont actifs pour les prochains signaux uniquement.",
+                    "metadata":{"proposal_id":p["id"],"params":valid},
+                    "dedupe_key":"optimizer-applied|"+p["id"]}
+                requests.post(url+"/rest/v1/strategy_events",json=applied_event,
+                    headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                s.tg("✅ OPTIMISATION VALIDEE · %s %s\nParamètres appliqués aux nouveaux signaux."%(sym,strat))
+                s.save_state()
+        except Exception as ex:
+            s.log("Validation optimiseur: %s"%str(ex)[:160])
+
     def run(s):
         C = s.C
         try:
             s.connect()
+            # Charger les commandes AUTO/ON/OFF et les derniers parametres approuves avant le warm-up.
+            s._apply_remote_strategy_controls()
+            s.poll_optimizer_approvals()
             for sym in [x.strip() for x in C.symbols.split(",") if x.strip()]: s.get_engine(sym)
             s.fonda.refresh(); s.fonda.load_news()
             s.running = True
@@ -2075,11 +2442,13 @@ class Bot:
             for E in s.engines.values():
                 if s.load_engine_data(E):
                     sigs = E.process_new(); s.handle(E, sigs, time.time()); st = stats(E.history_rows())
+                    s.update_governor(E, bootstrap=True)
                     s.log("%s warm-up OK : %s" % (E.sym, stats_txt(st)))
                 else:
                     s.log("Donnees indisponibles pour %s" % E.sym)
             s.started = True
             s.risk.startup_log(); s.risk.tick()
+            s.optimizer_start()
             if C.tg_ev_start:
                 s.tg("🤖 IMARA BOT ACTIF (%s) | %s | %s | execution %s | fonda %s" % (C.chart_tf, ",".join(s.engines), s.acct.server, "ON" if C.execute_trades else "OFF (signaux seuls)", "ON" if C.fonda_on else "OFF"))
             while s.running:
@@ -2099,11 +2468,18 @@ class Bot:
                                 s.cur_open[E.sym] = cur
                                 if had:
                                     s.handle(E, sigs, now)
+                                    s.update_governor(E)
                                     if E.last_t:
                                         s.manage_wick_bar(E, len(E.T) - 1)
                                 else:
                                     s.handle(E, sigs, now)
-                    s.remote_tick(); s.sync_pair_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
+                                    s.update_governor(E, bootstrap=True)
+                    s.remote_tick()
+                    if time.time() - s.strategy_control_poll_t >= 30:
+                        s.strategy_control_poll_t = time.time()
+                        s._apply_remote_strategy_controls()
+                        s.poll_optimizer_approvals()
+                    s.sync_pair_engines(); s.fonda.tick(); s.manage_live(); s.risk.tick(); s.sync.tick()
                 except Exception as ex:
                     s.log("Erreur boucle: %s\n%s" % (ex, traceback.format_exc()))
                 time.sleep(max(0.2, C.poll_seconds))
