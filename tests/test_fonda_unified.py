@@ -7,10 +7,18 @@ from fonda_engine_v1_3_0 import (
     _surprise_family,
     build_final_macro,
     build_fusion_record,
+    _publication_errors,
 )
 
 
 class UnifiedFondaTests(unittest.TestCase):
+    def test_publication_failure_in_final_fusion_is_not_reported_as_success(self):
+        self.assertEqual(_publication_errors({"fonda_auto": "ok", "fusion_error": "permission denied"}),
+                         ["fusion_error: permission denied"])
+        self.assertEqual(_publication_errors({"fonda_auto": "ok", "fonda_scores": "ok"}), [])
+        self.assertEqual(_publication_errors({"publish_error": "context query failed"}),
+                         ["publish_error: context query failed"])
+
     def test_gb_jp_calendar_publication_names_map_to_expected_macro_families(self):
         self.assertEqual(_surprise_family("UK CPI y/y"), ("inflation", 1, 0.25))
         self.assertEqual(_surprise_family("UK Claimant Count Change"), ("labor", -1, 0.10))
