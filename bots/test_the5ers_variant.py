@@ -80,7 +80,7 @@ class The5ersAccountGuardTests(unittest.TestCase):
         defaults = {key: value for _group, key, value, _label, _opts in BOT.SCHEMA}
         self.assertEqual(defaults["expected_mt5_login"], 26917887)
         self.assertEqual(defaults["expected_mt5_server"], "FivePercentOnline-Real")
-        self.assertFalse(defaults["optimizer_on"])
+        self.assertTrue(defaults["optimizer_on"])
         self.assertTrue(defaults["governor_on"])
         cfg = BOT.Cfg()
         cfg.set("rg_account_id", "the5ers-account")
