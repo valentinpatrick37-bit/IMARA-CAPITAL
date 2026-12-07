@@ -247,9 +247,8 @@ check("risque GBPUSD/Wick = 0.25%", abs(b.risk.effective_risk_pct("GBPUSD.a", 4)
 lots, why = b.risk.check("GBPUSD", 1, 1.30, 1.20, 0.10, 4)
 check("lots plafonnés au risque pair/stratégie (0.02)", why is None and lots == 0.02, (lots, why))
 
-# EURJPY is intentionally deferred. A stale remote policy containing only EURJPY
-# must be applied as an empty allowlist (fail-closed), never mapped to another pair.
-check("EURJPY absent de l'univers actif", "EURJPY" not in bot.RG_UNIVERSE)
+# EURJPY est maintenant un instrument explicitement autorisé.
+check("EURJPY présent dans l'univers actif", "EURJPY" in bot.RG_UNIVERSE)
 b.risk.apply_remote({"execution_policy_by_account": {"acc-pair": {
     "allowed_symbols": ["EURJPY"],
     "execution_enabled": True,
@@ -257,9 +256,11 @@ b.risk.apply_remote({"execution_policy_by_account": {"acc-pair": {
     "symbol_strategies": {"EURJPY": "wick"},
     "risk_by_symbol_strategy_pct": {"EURJPY": {"wick": 0.25}},
 }}})
-check("la config distante EURJPY est retirée", b.risk.pol()["symbols"] == [], b.risk.remote)
+check("la politique distante EURJPY est conservée", b.risk.pol()["symbols"] == ["EURJPY"], b.risk.remote)
+check("mode Wick lu pour EURJPY", b.risk.symbol_strategy("EURJPY") == "wick")
+check("risque EURJPY/Wick = 0.25%", abs(b.risk.effective_risk_pct("EURJPY", 4) - 0.25) < 1e-9)
 lots, why = b.risk.check("GBPUSD", 1, 1.30, 1.20, 0.10, 4)
-check("une allowlist vide bloque toute nouvelle entrée",
+check("GBPUSD reste bloqué quand seule EURJPY est autorisée",
       why is not None and "instrument_non_autorise" in why, (lots, why))
 
 print("12) routage des stratégies par symbole")
