@@ -10,6 +10,43 @@ WEIGHTS = {
 }
 REQUIRED = {k:set(v) for k,v in WEIGHTS.items()}
 
+
+MANUAL_FIELDS = {
+    "usd": {"fed", "risk"},
+    "eur": {"ecb", "risk"},
+    "gold": {"haven", "flows", "cb"},
+    "gbp": {"policy", "spread", "risk"},
+    "jpy": {"policy", "spread", "risk"},
+}
+
+def normalize_manual_touched(pillars: Mapping[str, Mapping[str, int]], manual_touched=None) -> list[str]:
+    """Return only real manual fields; explicit zero is valid, untouched defaults are not."""
+    allowed = {
+        f"{asset}.{field}"
+        for asset, fields in MANUAL_FIELDS.items()
+        for field in fields
+    }
+    if isinstance(manual_touched, list):
+        candidates = {str(item) for item in manual_touched}
+    else:
+        candidates = {
+            f"{asset}.{field}"
+            for asset, fields in pillars.items()
+            if isinstance(fields, Mapping)
+            for field, value in fields.items()
+            if field in MANUAL_FIELDS.get(asset, set())
+            and isinstance(value, (int, float))
+            and float(value) != 0.0
+        }
+    valid = set()
+    for item in candidates & allowed:
+        asset, field = item.split(".", 1)
+        values = pillars.get(asset, {})
+        value = values.get(field) if isinstance(values, Mapping) else None
+        if isinstance(value, (int, float)):
+            valid.add(item)
+    return sorted(valid)
+
 def score_asset(asset: str, pillars: Mapping[str, int]) -> float:
     if asset not in WEIGHTS:
         raise ValueError(f"Unknown asset: {asset}")
