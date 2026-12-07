@@ -95,6 +95,13 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
   }
 
   String fmt(dynamic v) => v is num ? v.toStringAsFixed(2) : '-';
+  String strategyLabel(dynamic value) => switch (value?.toString()) {
+    'ema' => 'EMA Pullback',
+    'asian_reint' => 'Asian Reintegration',
+    'asian_brk' => 'Asian Breakout',
+    'wick' => 'Wick Impulse',
+    _ => value?.toString() ?? 'Stratégie',
+  };
   String modeFor(Map<String,dynamic> row) {
     final exact = controls.where((c) => c['symbol'] == row['symbol'] && c['strategy'] == row['strategy']);
     if (exact.isNotEmpty) return (exact.first['manual_mode'] ?? 'AUTO').toString();
