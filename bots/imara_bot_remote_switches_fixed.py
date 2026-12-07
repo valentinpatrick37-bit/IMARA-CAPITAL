@@ -24,8 +24,12 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 import hashlib
-from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
-from strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
+try:
+    from .strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
+    from .strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
+except ImportError:  # direct execution: python bots/imara_bot_remote_switches_fixed.py
+    from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
+    from strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
 
 try:
     import MetaTrader5 as mt5
