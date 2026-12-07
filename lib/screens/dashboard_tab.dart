@@ -84,11 +84,14 @@ class _DashboardTabState extends State<DashboardTab> {
   }
 
   List<Widget> _children(String? acc) {
-    final closed = trades
-        .where((t) => (acc == null || t['account_id'] == acc) && t['close_time'] != null && toD(t['r_multiple']) != null)
+    final allClosed = trades
+        .where((t) => (acc == null || t['account_id'] == acc) && t['close_time'] != null)
         .toList();
-    closed.sort((a, b) => toDt(a['close_time'])!.compareTo(toDt(b['close_time'])!));
-    final st = Stats.fromR(closed.map((t) => toD(t['r_multiple'])!).toList());
+    allClosed.sort((a, b) => toDt(a['close_time'])!.compareTo(toDt(b['close_time'])!));
+    // Keep every closed trade visible in the count. R-based statistics only
+    // use trades with a verifiable initial risk; never fabricate missing R.
+    final closedWithR = allClosed.where((t) => toD(t['r_multiple']) != null).toList();
+    final st = Stats.fromR(closedWithR.map((t) => toD(t['r_multiple'])!).toList());
 
     final widgets = <Widget>[
       AccountPicker(accounts: accounts),
@@ -104,13 +107,19 @@ class _DashboardTabState extends State<DashboardTab> {
               spacing: 24,
               runSpacing: 14,
               children: [
-                Kpi('TRADES', '${st.n}'),
+                Kpi('TRADES', '${allClosed.length}'),
                 Kpi('WINRATE', '${st.winrate.toStringAsFixed(0)}%'),
                 Kpi('ESPÉRANCE', fmtR(st.expectancy)),
                 Kpi('PROFIT FACTOR', st.profitFactor.isInfinite ? '∞' : st.profitFactor.toStringAsFixed(2)),
                 Kpi('DD MAX', '-${st.maxDd.toStringAsFixed(2)}R', color: Palette.red),
               ],
             ),
+            if (allClosed.length != closedWithR.length)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text('${allClosed.length - closedWithR.length} trade(s) sans risque initial vérifiable : exclus des statistiques en R.',
+                    style: const TextStyle(color: Palette.amber, fontSize: 11)),
+              ),
             const SizedBox(height: 14),
             if (st.n >= 2)
               EquityChart(values: st.equity)
@@ -134,7 +143,9 @@ class _DashboardTabState extends State<DashboardTab> {
       ));
     } else {
       for (final a in accounts) {
-        final ts = trades.where((t) => t['account_id'] == a['id'] && toD(t['r_multiple']) != null);
+        final accountTrades = trades.where((t) => t['account_id'] == a['id']).toList();
+        final ts = accountTrades.where((t) => t['close_time'] != null && toD(t['r_multiple']) != null);
+        final closedCount = accountTrades.where((t) => t['close_time'] != null).length;
         final total = ts.fold<double>(0.0, (s, t) => s + toD(t['r_multiple'])!);
         widgets.add(Panel(
           child: Row(
@@ -145,7 +156,7 @@ class _DashboardTabState extends State<DashboardTab> {
                   children: [
                     Text('${a['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     const SizedBox(height: 2),
-                    Text('${a['kind']} · ${a['currency']} · ${ts.length} trades',
+                    Text('${a['kind']} · ${a['currency']} · ${closedCount} clôturés · ${ts.length} avec R',
                         style: const TextStyle(color: Palette.muted, fontSize: 12)),
                   ],
                 ),
