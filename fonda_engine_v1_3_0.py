@@ -2925,6 +2925,19 @@ def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool 
     return result
 
 
+PUBLICATION_ERROR_KEYS = (
+    "skipped", "publish_error", "calendar_error", "auto_error",
+    "auto_skipped", "recap_error", "fusion_error",
+)
+
+
+def _publication_errors(result: dict[str, Any]) -> list[str]:
+    """Return publication failures, including the final macro/technical fusion write."""
+    if not isinstance(result, dict):
+        return ["Réponse de publication invalide"]
+    return [f"{key}: {result[key]}" for key in PUBLICATION_ERROR_KEYS if result.get(key)]
+
+
 def describe_v13(report: dict[str, Any]) -> None:
     v13 = report.get("_v13") or {}
     print("\n=== FONDA v1.3 — EUR / USD / GOLD (piliers automatiques) ===")
@@ -2995,7 +3008,10 @@ def run_schedule(config: dict[str, Any], interval: int) -> int:
                 report = compute_report_v13(config)
                 describe_report(report)
                 describe_v13(report)
-                print("\nSupabase :", json.dumps(publish_v13(report, config, with_auto=True), ensure_ascii=False))
+                pub = publish_v13(report, config, with_auto=True)
+                print("\\nSupabase :", json.dumps(pub, ensure_ascii=False))
+                for error in _publication_errors(pub):
+                    print("ERREUR PUBLICATION FONDA :", error)
                 allowed, reason = report_send_allowed(report, config)
                 if not allowed:
                     print(f"\nEnvoi planifié ignoré : {reason}.")
@@ -3046,7 +3062,7 @@ def main() -> int:
             if args.supabase:
                 pub = publish_v13(report, config, with_auto=True)
                 print("\nSupabase :", json.dumps(pub, ensure_ascii=False))
-                if any(k in pub for k in ("skipped", "calendar_error", "auto_error", "auto_skipped", "recap_error")):
+                if _publication_errors(pub):
                     publish_failed = True
             if args.send:
                 allowed, reason = report_send_allowed(report, config)
