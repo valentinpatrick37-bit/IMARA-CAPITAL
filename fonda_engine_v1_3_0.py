@@ -2750,9 +2750,14 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
         return "NEUTRAL"
 
     biases = {name: bias(value) for name, value in scores.items()}
+    # La qualité globale décrit la disponibilité du moteur, sans invalider les
+    # devises/paires qui disposent individuellement d'une couverture suffisante.
+    # Une devise insuffisamment couverte reste UNAVAILABLE dans scores/biases.
     legs = [coverage["usd"], coverage["eur"], coverage["gold"]]
+    valid_legs = sum(value >= AUTO_COVERAGE_MIN_PCT for value in legs)
     if all(value >= 99.9 for value in legs): quality = "FULL"
-    elif all(value >= AUTO_COVERAGE_MIN_PCT for value in legs): quality = "PARTIAL"
+    elif valid_legs == len(legs): quality = "PARTIAL"
+    elif valid_legs > 0: quality = "PARTIAL"
     elif any(value > 0 for value in legs): quality = "MINIMAL"
     else: quality = "NONE"
     return {
