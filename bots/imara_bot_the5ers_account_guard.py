@@ -366,6 +366,8 @@ P(G, "rg_day_tz", "Europe/Lisbon", "Fuseau du reset de la journee (a aligner sur
 P(G, "rg_day_reset_hour", 0, "Heure locale (0-23) du reset de la journee")
 P(G, "sync_on", True, "Publier positions ouvertes + evenements de trade vers l'app (tables Supabase live_positions / trade_events). Necessite rg_account_id + cles Supabase")
 P(G, "sync_interval", 5, "Intervalle de publication des positions vers l'app (secondes, min 2)")
+P(G, "sync_history_days", 90, "Fenêtre historique MT5 pour TradeSync (jours)")
+P(G, "sync_history_refresh_s", 300, "Fréquence de synchronisation de l'historique MT5 (secondes)")
 P(G, "rg_hwm_manual", 0.0, "Plus haut d'equity de depart (0 = auto : equity au 1er demarrage). A renseigner si le compte est deja en drawdown")
 
 G = "17 Optimisation / Gouverneur"
@@ -1423,7 +1425,7 @@ class Fonda:
 class LiveSync:
     def __init__(s, bot):
         s.bot = bot; s.q = queue.Queue(maxsize=300); s.snap = None; s.snap_t = 0.0
-        s.th = None; s.err = None; s.prev = None; s.lock = threading.Lock()
+        s.th = None; s.err = None; s.prev = None; s.history_t = 0.0; s.lock = threading.Lock()
 
     def _cfg(s):
         C = s.bot.C
@@ -1477,6 +1479,73 @@ class LiveSync:
         r = requests.delete(base + "?" + flt, headers=dict(cfg["h"], Prefer="return=minimal"), timeout=8); r.raise_for_status()
         s.prev = tickets
 
+    def _sync_closed_history(s, cfg):
+        """Synchronise les positions MT5 clôturées, de façon idempotente."""
+        if mt5 is None: return
+        now = datetime.now(timezone.utc)
+        days = max(30, min(365, int(s.bot.C.sync_history_days)))
+        deals = mt5.history_deals_get(now - timedelta(days=days), now) or []
+        grouped = {}
+        for deal in deals:
+            entry = getattr(deal, "entry", None)
+            if entry not in (mt5.DEAL_ENTRY_IN, mt5.DEAL_ENTRY_OUT, mt5.DEAL_ENTRY_OUT_BY, mt5.DEAL_ENTRY_INOUT): continue
+            pid = int(getattr(deal, "position_id", 0) or 0)
+            if pid > 0: grouped.setdefault(pid, []).append(deal)
+        rows = []
+        login = int(getattr(s.bot.acct, "login", 0) or 0)
+        for pid, items in grouped.items():
+            items.sort(key=lambda x: int(getattr(x, "time", 0) or 0))
+            ins = [x for x in items if x.entry in (mt5.DEAL_ENTRY_IN, mt5.DEAL_ENTRY_INOUT)]
+            outs = [x for x in items if x.entry in (mt5.DEAL_ENTRY_OUT, mt5.DEAL_ENTRY_OUT_BY, mt5.DEAL_ENTRY_INOUT)]
+            if not ins or not outs: continue
+            symbol = str(getattr(ins[0], "symbol", "") or "")
+            vin = sum(float(x.volume) for x in ins); vout = sum(float(x.volume) for x in outs)
+            if not symbol or vin <= 0 or vout <= 0: continue
+            entry_price = sum(float(x.price) * float(x.volume) for x in ins) / vin
+            exit_price = sum(float(x.price) * float(x.volume) for x in outs) / vout
+            side = "BUY" if int(ins[0].type) == mt5.DEAL_TYPE_BUY else "SELL"
+            opened = min(int(x.time) for x in ins); closed = max(int(x.time) for x in outs)
+            profit = sum(float(getattr(x, "profit", 0) or 0) for x in items)
+            commission = sum(float(getattr(x, "commission", 0) or 0) for x in items)
+            swap = sum(float(getattr(x, "swap", 0) or 0) for x in items)
+            initial_sl = None; initial_tp = None
+            for deal in ins:
+                order_ticket = int(getattr(deal, "order", 0) or 0)
+                if order_ticket:
+                    orders = mt5.history_orders_get(ticket=order_ticket) or []
+                    if orders:
+                        initial_sl = initial_sl or (float(orders[0].sl) if orders[0].sl else None)
+                        initial_tp = initial_tp or (float(orders[0].tp) if orders[0].tp else None)
+            risk_amount = r_multiple = None
+            if initial_sl:
+                ot = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
+                risk = mt5.order_calc_profit(ot, symbol, vin, entry_price, initial_sl)
+                if risk is not None and abs(float(risk)) > 0:
+                    risk_amount = abs(float(risk))
+                    r_multiple = round((profit + commission + swap) / risk_amount, 4)
+            comments = [str(getattr(x, "comment", "") or "") for x in ins]
+            comment = next((x for x in comments if x), "")
+            upper = comment.upper()
+            strategy = next((name for token, name in (("EMA", "EMA Pullback"), ("AR-REINT", "Asian Range - réintégration"), ("AR-BRK", "Asian Range - breakout"), ("WICK", "Wick Impulse")) if token in upper), comment[:80] or "MT5")
+            rows.append({
+                "user_id": cfg["uid"], "account_id": cfg["aid"],
+                "fingerprint": "mt5_%d_%d" % (login, pid), "source": "mt5",
+                "position_id": pid, "symbol": symbol, "side": side, "strategy": strategy,
+                "volume": vout, "open_time": datetime.fromtimestamp(opened, timezone.utc).isoformat(),
+                "close_time": datetime.fromtimestamp(closed, timezone.utc).isoformat(),
+                "entry_price": entry_price, "exit_price": exit_price,
+                "initial_sl": initial_sl, "sl": initial_sl, "tp": initial_tp,
+                "commission": commission, "swap": swap, "profit": profit,
+                "risk_amount": risk_amount, "r_multiple": r_multiple,
+                "notes": "MT5 history sync; R unavailable when initial SL cannot be verified."
+            })
+        if rows:
+            endpoint = cfg["url"] + "/rest/v1/trades?on_conflict=user_id,fingerprint"
+            response = requests.post(endpoint, headers=dict(cfg["h"], Prefer="resolution=merge-duplicates,return=minimal"),
+                                     data=json.dumps(rows), timeout=20)
+            response.raise_for_status()
+            s.bot.log("TradeSync historique : %d trades clôturés synchronisés (fenêtre %d jours)." % (len(rows), days))
+
     def _run(s):
         while True:
             item = None
@@ -1492,7 +1561,11 @@ class LiveSync:
                     r.raise_for_status(); continue
                 with s.lock: rows = s.snap; s.snap = None
                 if rows is None: continue
-                s._push_positions(cfg, rows); s.err = None
+                s._push_positions(cfg, rows)
+                if time.time() - s.history_t >= max(60, int(s.bot.C.sync_history_refresh_s)):
+                    s.history_t = time.time()
+                    s._sync_closed_history(cfg)
+                s.err = None
             except Exception as e:
                 msg = str(e)[:160]
                 if msg != s.err: s.err = msg; s.bot.log("LiveSync : %s" % msg)
