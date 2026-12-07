@@ -259,5 +259,44 @@ class UnifiedFondaTests(unittest.TestCase):
         self.assertEqual(unavailable["fusion_quality"], "NONE")
 
 
+
+    def test_phase2_fonda_module_matches_unified_engine_for_complete_pillars(self):
+        # The Phase 2 API scorer and local FONDA publisher must agree when all
+        # five asset pillar sets are complete. This protects the bridge between
+        # /v1/fonda/publish (fonda_reports) and the unified publisher.
+        import sys
+        from pathlib import Path
+
+        backend_path = str(Path(__file__).resolve().parents[1] / "phase2" / "backend")
+        if backend_path not in sys.path:
+            sys.path.insert(0, backend_path)
+        from app.fonda import calculate_scores
+
+        auto = {
+            "usd": {"inflation": 2, "labor": 1, "yields": -1},
+            "eur": {"hicp": 1, "growth": -1, "spread": 2},
+            "gold": {"real": 2, "usd": -2},
+            "gbp": {"inflation": 2, "labor": 1, "growth": -1},
+            "jpy": {"inflation": -2, "labor": -1, "growth": 1},
+        }
+        manual = {
+            "usd": {"fed": 1, "risk": -1},
+            "eur": {"ecb": -1, "risk": 1},
+            "gold": {"haven": 1, "flows": -1, "cb": 2},
+            "gbp": {"policy": 1, "spread": -1, "risk": 2},
+            "jpy": {"policy": -1, "spread": 1, "risk": -2},
+        }
+        merged = {asset: {**auto[asset], **manual[asset]} for asset in auto}
+        touched = [f"{asset}.{pillar}" for asset, fields in manual.items() for pillar in fields]
+
+        unified = build_final_macro(
+            {"auto_pillars": auto},
+            {"manual_confirmed": True, "manual_pillars": manual, "manual_touched": touched},
+        )
+        phase2 = calculate_scores(merged)
+
+        for key in ("usd", "eur", "gold", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy"):
+            self.assertEqual(unified["scores"][key], phase2[key], msg=f"score mismatch: {key}")
+
 if __name__ == "__main__":
     unittest.main()
