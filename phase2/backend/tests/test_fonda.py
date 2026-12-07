@@ -39,3 +39,28 @@ def test_full_bullish_gold_is_100():
     assert scores["xauusd"] == 100
     assert scores["gbp"] == 100 and scores["jpy"] == -100
     assert scores["gbpusd"] == 50 and scores["usdjpy"] == 50
+
+
+def test_empty_manual_report_is_not_confirmed():
+    from app.fonda import normalize_manual_touched
+    pillars = {
+        "usd": {"fed": 0, "risk": 0},
+        "eur": {"ecb": 0, "risk": 0},
+        "gold": {"haven": 0, "flows": 0, "cb": 0},
+        "gbp": {"policy": 0, "spread": 0, "risk": 0},
+        "jpy": {"policy": 0, "spread": 0, "risk": 0},
+    }
+    assert normalize_manual_touched(pillars, []) == []
+    assert normalize_manual_touched(pillars, None) == []
+
+
+def test_explicit_zero_manual_judgement_is_preserved_when_touched():
+    from app.fonda import normalize_manual_touched
+    pillars = {"gbp": {"policy": 0, "spread": 0, "risk": 0}}
+    assert normalize_manual_touched(pillars, ["gbp.policy"]) == ["gbp.policy"]
+
+
+def test_manual_touched_rejects_unknown_and_missing_fields():
+    from app.fonda import normalize_manual_touched
+    pillars = {"jpy": {"policy": -1}}
+    assert normalize_manual_touched(pillars, ["jpy.policy", "jpy.risk", "jpy.unknown"]) == ["jpy.policy"]
