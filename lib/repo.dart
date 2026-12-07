@@ -97,10 +97,13 @@ class Repo {
 
   /// Positions MT5 actuellement ouvertes. La table est synchronisée atomiquement par l'API.
   static Future<Rows> openPositions() async {
+    // The MT5 bot publishes its live snapshot to live_positions (ticket is
+    // the broker position identifier). Do not read the legacy open_positions
+    // table here: it is maintained by the separate Phase 2 API pipeline.
     final r = await sb
-        .from('open_positions')
+        .from('live_positions')
         .select()
-        .order('open_time', ascending: false);
+        .order('updated_at', ascending: false);
     return List<Map<String, dynamic>>.from(r);
   }
 
