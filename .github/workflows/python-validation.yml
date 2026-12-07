@@ -7,11 +7,15 @@ on:
     paths:
       - "bots/**"
       - "phase2/backend/**"
+      - "tests/**"
+      - "fonda_engine_v1_3_0.py"
       - ".github/workflows/python-validation.yml"
   pull_request:
     paths:
       - "bots/**"
       - "phase2/backend/**"
+      - "tests/**"
+      - "fonda_engine_v1_3_0.py"
       - ".github/workflows/python-validation.yml"
 
 jobs:
