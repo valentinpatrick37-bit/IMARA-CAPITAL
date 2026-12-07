@@ -1,4 +1,11 @@
+import os
 from types import SimpleNamespace
+
+# The API settings are validated at import time; these dummy values are never used
+# because every test replaces db() with an in-memory fake client.
+os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
+os.environ.setdefault("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key")
+os.environ.setdefault("TRADESYNC_HMAC_SECRET", "test-hmac-secret")
 
 from app import main
 
