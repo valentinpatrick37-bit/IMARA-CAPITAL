@@ -1703,11 +1703,16 @@ class RiskGuard:
                     v = _cast(True, strat[rk])
                     if v != getattr(C, ck):
                         C.set(ck, v)
-                        s.bot.tg("⚙️ Strategie %s -> %s (app, ce compte)" % (STRAT_NAME[{"strat_ema_on": 1, "strat_asian_reint_on": 2, "strat_asian_brk_on": 3, "strat_wick_on": 4}[ck]], "ON" if v else "OFF"))
+                        msg = "⚙️ Strategie %s -> %s (app, ce compte)" % (STRAT_NAME[{"strat_ema_on": 1, "strat_asian_reint_on": 2, "strat_asian_brk_on": 3, "strat_wick_on": 4}[ck]], "ON" if v else "OFF")
+                        s.bot.tg(msg)
+                        s.bot.log(msg)
         s.remote_err = None
         changed = sorted(k for k in new if s.remote.get(k) != new[k])
         s.remote = new
-        if changed: s.bot.tg("⚙️ RiskGuard (app) : " + ", ".join("%s=%s" % (k, new[k]) for k in changed))
+        if changed:
+            msg = "⚙️ RiskGuard (app) : " + ", ".join("%s=%s" % (k, new[k]) for k in changed)
+            s.bot.tg(msg)
+            s.bot.log(msg)
 
     def _base_symbol(s, sym):
         up = str(sym).upper().strip()
