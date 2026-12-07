@@ -76,10 +76,12 @@ class The5ersAccountGuardTests(unittest.TestCase):
         self.assertTrue(fake.shutdown_called)
 
     def test_variant_contains_four_active_symbols_and_pair_risk_controls(self):
-        self.assertEqual(BOT.RG_UNIVERSE, {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY"})
+        self.assertEqual(BOT.RG_UNIVERSE, {"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY"})
         defaults = {key: value for _group, key, value, _label, _opts in BOT.SCHEMA}
         self.assertEqual(defaults["expected_mt5_login"], 26917887)
         self.assertEqual(defaults["expected_mt5_server"], "FivePercentOnline-Real")
+        self.assertTrue(defaults["optimizer_on"])
+        self.assertTrue(defaults["governor_on"])
         cfg = BOT.Cfg()
         cfg.set("rg_account_id", "the5ers-account")
         bot = BOT.Bot(cfg, log=lambda _msg: None)

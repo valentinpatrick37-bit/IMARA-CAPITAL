@@ -1,6 +1,7 @@
 name: IMARA Python validation
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -41,6 +42,8 @@ jobs:
         run: IMARA_BOT_FILE=imara_bot_the5ers_account_guard.py python bots/test_riskguard.py
       - name: Test The5ers account identity guard and per-pair risk
         run: python bots/test_the5ers_variant.py
+      - name: Test adaptive strategy governor and optimizer
+        run: python -m unittest bots.tests.test_strategy_governor_optimizer -v
 
   fonda-regression:
     runs-on: ubuntu-latest
