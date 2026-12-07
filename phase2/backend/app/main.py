@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from .db import db
 from .security import resolve_terminal
 from .schemas import SyncBatch, BackfillBatch, MacroObservation, ExecutionAck
-from .fonda import build_report
+from .fonda import build_report, normalize_manual_touched
 from .execution_policy import build_execution_config
 
 app = FastAPI(title="IMARA Capital API", version="2.0.0")
@@ -122,30 +122,12 @@ def score_fonda(body: dict):
 @app.post("/v1/fonda/publish")
 def publish_fonda(body: dict, terminal=Depends(resolve_terminal)):
     report = build_report(body.get("pillars", {}), str(body.get("notes","")))
-    manual_touched = body.get("manual_touched")
-    if not isinstance(manual_touched, list):
-        # Legacy API clients: non-zero manual pillars are known; default zeroes are not.
-        manual_fields = {
-            "usd": {"fed", "risk"},
-            "eur": {"ecb", "risk"},
-            "gold": {"haven", "flows", "cb"},
-            "gbp": {"policy", "spread", "risk"},
-            "jpy": {"policy", "spread", "risk"},
-        }
-        manual_touched = [
-            f"{asset}.{key}"
-            for asset, fields in report["pillars"].items()
-            if isinstance(fields, dict)
-            for key, value in fields.items()
-            if key in manual_fields.get(asset, set())
-            and isinstance(value, (int, float))
-            and float(value) != 0.0
-        ]
+    manual_touched = normalize_manual_touched(report["pillars"], body.get("manual_touched"))
     db().table("fonda_reports").upsert({
         "user_id":terminal["user_id"], "report_date":report["report_date"],
         "slot":body.get("slot","morning"), "slot_idx":int(body.get("slot_idx",0)),
         "pillars":report["pillars"], "scores":report["scores"], "notes":report["notes"],
-        "manual_confirmed":True, "manual_touched":manual_touched
+        "manual_confirmed":bool(body.get("manual_confirmed", True)) and bool(manual_touched), "manual_touched":manual_touched
     }, on_conflict="user_id,report_date,slot").execute()
     return report
 
