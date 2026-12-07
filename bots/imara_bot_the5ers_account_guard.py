@@ -2338,6 +2338,7 @@ class Bot:
                         local.set("useEMAStrat", True); local.set("useAsianStrat", True)
                         for k,v in params.items(): local.set(k,v)
                         proxy=SimpleNamespace(C=local,optimizer_strategy=sid,
+                            risk=SimpleNamespace(symbol_strategy=lambda _symbol, mode=strat: mode),
                             strat_sim_enabled=lambda strategy, symbol=None: True)
                         engine=Engine(proxy,sym); engine.C=local
                         engine.setup(info,s.quote_rate(sym))
