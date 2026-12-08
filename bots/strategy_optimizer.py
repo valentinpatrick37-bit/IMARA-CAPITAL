@@ -105,8 +105,9 @@ def _in_window(rows, start_time, end_time):
     for row in closed_rows(rows):
         opened = _timestamp(row, "open")
         closed = _timestamp(row, "close")
-        # A trade is assigned by its opening timestamp; only completed trades count.
-        if opened >= start_time and (not end_time or opened < end_time) and closed > 0:
+        # Keep trades fully contained in the evaluation window. A position opened
+        # before the window or closed after its end must not leak its outcome in.
+        if opened >= start_time and (not end_time or (opened < end_time and closed < end_time)) and closed > 0:
             selected.append(row)
     return sorted(selected, key=lambda r: (_timestamp(r, "open"), _timestamp(r, "close")))
 
@@ -143,8 +144,15 @@ def optimize(
             test = [r for r in closed if _timestamp(r, "open") >= int(split_time)]
             return train, test, closed
         all_window = _in_window(rows, int(window_start), int(window_end or 0))
-        train = [r for r in all_window if _timestamp(r, "open") < int(split_time)]
-        test = [r for r in all_window if _timestamp(r, "open") >= int(split_time)]
+        # Exclude trades crossing the train/holdout boundary from BOTH segments.
+        # Their final R is not known at the split, so including it in training
+        # would contaminate the untouched validation period.
+        train = [r for r in all_window
+                 if _timestamp(r, "open") < int(split_time)
+                 and _timestamp(r, "close") < int(split_time)]
+        test = [r for r in all_window
+                if _timestamp(r, "open") >= int(split_time)
+                and _timestamp(r, "close") < int(window_end or 0)]
         return train, test, all_window
 
     baseline_train, baseline_test, baseline_all = segments(evaluate(dict(base_params)))
