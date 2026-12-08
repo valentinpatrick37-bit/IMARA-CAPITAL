@@ -58,4 +58,4 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip numpy pandas requests certifi pytest
       - name: Validate unified FONDA scoring and pair-specific gates
-        run: python -m pytest -q tests/test_fonda_unified.py tests/test_fonda_consumer.py
+        run: python -m pytest -q tests/test_fonda_unified.py tests/test_fonda_consumer.py tests/test_fonda_direct_h4_mapping.py
