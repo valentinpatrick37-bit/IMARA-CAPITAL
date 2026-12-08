@@ -505,6 +505,16 @@ STRAT_POLICY_KEY = {1: "ema", 2: "asian_reint", 3: "asian_brk", 4: "wick"}
 STRAT_RISK_POLICY_KEY = {1: "risk_ema_pullback_pct", 2: "risk_asian_range_reintegration_pct",
                          3: "risk_asian_range_breakout_pct", 4: "risk_wick_impulse_pct"}
 
+
+
+def resolve_stop_fill(direction, stop, open_price, high, low):
+    """Return conservative stop fill for an OHLC bar, including adverse gaps."""
+    if int(direction) == 1:
+        return min(float(open_price), float(stop)) if float(open_price) <= float(stop) or float(low) <= float(stop) else None
+    if int(direction) == -1:
+        return max(float(open_price), float(stop)) if float(open_price) >= float(stop) or float(high) >= float(stop) else None
+    raise ValueError("direction must be 1 (long) or -1 (short)")
+
 # =====================================================================================
 #  SIMULATION D'UN TRADE EMA / ASIAN (historique : BE + trailing + suiveur, comme le Pine)
 # =====================================================================================
@@ -526,8 +536,8 @@ class Sim:
         # Conservative OHLC execution: stop has priority if SL and TP are both
         # touched in one candle. A gap through the stop fills at the opening price
         # (worse than the stop); TP limits are credited at target, never improved.
-        slHit = (o <= s.stop or l <= s.stop) if d == 1 else (o >= s.stop or h >= s.stop)
-        slFill = min(o, s.stop) if d == 1 else max(o, s.stop)
+        slFill = resolve_stop_fill(d, s.stop, o, h, l)
+        slHit = slFill is not None
         tpHit = (h >= s.tp) if d == 1 else (l <= s.tp)
         trigHit = (h >= trig) if d == 1 else (l <= trig)
         if not s.be:
