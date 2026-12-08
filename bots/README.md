@@ -47,3 +47,37 @@ The optimizer and governor are separate systems and are scoped to the MT5 accoun
 - App control modes are `AUTO`, `ON` and `OFF`. Manual ON/OFF takes precedence over AUTO. The governor never closes or modifies an already-open position.
 - Every closed ghost trade is persisted in `strategy_shadow_trades` and shown in the strategy center history; governor metrics remain broker/account/symbol/strategy scoped.
 - Governor transitions and optimizer proposals are written to `strategy_events`; the mobile app listens to Supabase Realtime and displays local notifications while connected. If the app is fully terminated or Android suspends it, delivery is not guaranteed; Firebase push delivery requires separate Firebase project credentials and is not included in this branch.
+
+
+## Démarrage isolé BlackBull + The5ers (observation uniquement)
+
+Depuis la racine du dépôt, dans PowerShell :
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Prepare-IMARA-DualDemo.ps1
+```
+
+Le script crée `%USERPROFILE%\IMARA-Demo\BlackBull` et `%USERPROFILE%\IMARA-Demo\The5ers`, copie le moteur et crée un `imara_params.json` local par compte. Les deux fichiers restent hors du dépôt.
+
+Avant lancement, renseigne localement dans chaque JSON :
+- `mt5_password` : mot de passe investisseur/trader selon le besoin de connexion MT5 ;
+- `mt5_path` : chemin complet vers le `terminal64.exe` de l'installation MT5 correspondante ;
+- `supabase_service_key` : clé service-role uniquement si le processus doit publier/lire les tables nécessitant cette clé. Ne jamais la copier dans le dépôt.
+
+Il faut deux installations MT5 distinctes et deux chemins `terminal64.exe` différents pour exécuter les deux profils simultanément sans conflit de session. Connecte chaque terminal au compte correspondant et vérifie que le terminal affiche bien le compte attendu.
+
+Lance ensuite la validation sans démarrer les processus :
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-IMARA-DualDemo.ps1 -WhatIf
+```
+
+Si les deux contrôles passent, démarre les deux processus en observation :
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-IMARA-DualDemo.ps1
+```
+
+Le lanceur refuse de démarrer si le login/serveur ne correspond pas au profil, si un mot de passe ou un chemin MT5 manque, si les deux terminaux partagent le même chemin, ou si un seul verrou de sécurité n'est pas dans son état sûr : `execute_trades=false`, `rg_trading_on=false`, `rg_kill_switch=true`, `rg_allow_real=false`. Les logs sont écrits séparément dans chaque dossier.
+
+**Limite importante :** le lancement en observation ne valide pas encore les commissions/slippage, la qualité de l'historique, les synchronisations Supabase ni la réception des données dans l'app. Le compte The5ers porte un nom de serveur contenant `Real` ; le moteur doit confirmer `ACCOUNT_TRADE_MODE_DEMO` à la connexion. Si MT5 le signale comme réel, arrête le processus et n'essaie pas de contourner le contrôle.
