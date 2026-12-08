@@ -1,7 +1,12 @@
-"""Deterministic, broker-local parameter search and robust ranking."""
+"""Deterministic, broker-local parameter search and robust ranking.
+
+The optimizer only evaluates closed simulated trades.  It never sends orders.
+The caller supplies a warm-up-inclusive replay and explicit UTC epoch bounds.
+"""
 from __future__ import annotations
+
+from datetime import datetime, timezone
 from itertools import product
-from math import isfinite
 from statistics import pstdev
 from typing import Callable
 
@@ -13,37 +18,78 @@ GRIDS = {
 }
 STRAT_ID = {"ema": 1, "asian_reint": 2, "asian_brk": 3, "wick": 4}
 
+
+def _timestamp(row, field):
+    try:
+        return int(row.get(field) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def closed_rows(rows):
-    return [r for r in rows if int(r.get("stat", 0)) != 0 and int(r.get("close") or 0) > 0]
+    out = []
+    for row in rows:
+        try:
+            if int(row.get("stat", 0)) != 0 and _timestamp(row, "close") > 0:
+                value = float(row.get("R", 0.0))
+                if value == value and abs(value) != float("inf"):
+                    out.append(row)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _max_loss_streak(values):
+    current = maximum = 0
+    for value in values:
+        current = current + 1 if value < 0 else 0
+        maximum = max(maximum, current)
+    return maximum
+
 
 def metrics(rows):
-    rows = sorted(closed_rows(rows), key=lambda r: int(r.get("close") or 0))
+    rows = sorted(closed_rows(rows), key=lambda r: (_timestamp(r, "close"), _timestamp(r, "open")))
     rs = [float(r.get("R", 0.0)) for r in rows]
     if not rs:
-        return {"trades": 0, "net_r": 0.0, "expectancy_r": 0.0, "max_dd_r": 0.0, "profit_factor": 0.0, "recovery": 0.0, "monthly_stability": 0.0}
-    eq = peak = dd = gross_profit = gross_loss = 0.0
+        return {
+            "trades": 0, "net_r": 0.0, "expectancy_r": 0.0,
+            "max_dd_r": 0.0, "profit_factor": 0.0, "recovery": 0.0,
+            "win_rate": 0.0, "max_loss_streak": 0, "monthly_stability": 0.0,
+        }
+    equity = peak = drawdown = gross_profit = gross_loss = 0.0
     months = {}
+    wins = 0
     for row, value in zip(rows, rs):
-        eq += value
-        peak = max(peak, eq)
-        dd = max(dd, peak - eq)
+        equity += value
+        peak = max(peak, equity)
+        drawdown = max(drawdown, peak - equity)
         gross_profit += max(0.0, value)
         gross_loss += abs(min(0.0, value))
-        ts = int(row.get("close") or row.get("open") or 0)
-        month = __import__("datetime").datetime.fromtimestamp(ts, __import__("datetime").timezone.utc).strftime("%Y-%m")
+        wins += value > 0
+        stamp = _timestamp(row, "close") or _timestamp(row, "open")
+        month = datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m")
         months[month] = months.get(month, 0.0) + value
     net = sum(rs)
     month_values = list(months.values())
     pf = gross_profit / gross_loss if gross_loss else (99.0 if gross_profit else 0.0)
-    return {"trades": len(rs), "net_r": round(net, 4), "expectancy_r": round(net / len(rs), 4),
-            "max_dd_r": round(dd, 4), "profit_factor": round(pf, 4),
-            "recovery": round(net / dd, 4) if dd else (99.0 if net > 0 else 0.0),
-            "monthly_stability": round(pstdev(month_values), 4) if len(month_values) > 1 else 0.0}
+    return {
+        "trades": len(rs), "net_r": round(net, 4),
+        "expectancy_r": round(net / len(rs), 4), "max_dd_r": round(drawdown, 4),
+        "profit_factor": round(pf, 4), "recovery": round(net / drawdown, 4) if drawdown else (99.0 if net > 0 else 0.0),
+        "win_rate": round(wins / len(rs), 4), "max_loss_streak": _max_loss_streak(rs),
+        "monthly_stability": round(pstdev(month_values), 4) if len(month_values) > 1 else 0.0,
+    }
+
 
 def robustness_score(m):
-    # Favor net R and recovery; penalize drawdown and month-to-month dispersion.
-    return (m["net_r"] * 0.35 + m["recovery"] * 2.0 + min(m["profit_factor"], 5.0) * 1.5
-            + m["expectancy_r"] * 10.0 - m["max_dd_r"] * 0.8 - m["monthly_stability"] * 0.25)
+    """Reward net R and expectancy; explicitly penalize drawdown and instability."""
+    return (
+        m["net_r"] * 0.35 + min(m["recovery"], 10.0) * 2.0
+        + min(m["profit_factor"], 5.0) * 1.5 + m["expectancy_r"] * 10.0
+        - m["max_dd_r"] * 0.8 - m["monthly_stability"] * 0.25
+        - max(0, m["max_loss_streak"] - 3) * 0.15
+    )
+
 
 def candidate_grid(strategy, base):
     keys = GRIDS[strategy]
@@ -53,47 +99,93 @@ def candidate_grid(strategy, base):
         candidate.update(dict(zip(names, values)))
         yield candidate
 
-def optimize(strategy: str, base_params: dict, evaluate: Callable[[dict], list[dict]],
-              *, split_time=None, min_train_trades=30, min_test_trades=10):
-    """evaluate(params) returns chronological closed+open rows; only train ranks candidates."""
+
+def _in_window(rows, start_time, end_time):
+    selected = []
+    for row in closed_rows(rows):
+        opened = _timestamp(row, "open")
+        closed = _timestamp(row, "close")
+        # A trade is assigned by its opening timestamp; only completed trades count.
+        if opened >= start_time and (not end_time or opened < end_time) and closed > 0:
+            selected.append(row)
+    return sorted(selected, key=lambda r: (_timestamp(r, "open"), _timestamp(r, "close")))
+
+
+def optimize(
+    strategy: str,
+    base_params: dict,
+    evaluate: Callable[[dict], list[dict]],
+    *,
+    split_time=None,
+    window_start=None,
+    window_end=None,
+    min_train_trades=30,
+    min_test_trades=10,
+):
+    """Replay candidates on 60d; rank on first 30d, validate on untouched recent 30d.
+
+    window_start/split_time/window_end are UTC epoch seconds.  The caller must
+    retain sufficient pre-window candles for indicator warm-up, then this module
+    filters completed trades into the requested evaluation window.
+    """
     if strategy not in GRIDS:
         raise ValueError(f"Unknown strategy: {strategy}")
-    baseline_rows = sorted(closed_rows(evaluate(dict(base_params))), key=lambda r: int(r.get("open") or 0))
-    if split_time is None:
-        baseline_split = int(len(baseline_rows) * 0.70)
-        baseline_train, baseline_test = baseline_rows[:baseline_split], baseline_rows[baseline_split:]
-    else:
-        baseline_train = [r for r in baseline_rows if int(r.get("open") or 0) < int(split_time)]
-        baseline_test = [r for r in baseline_rows if int(r.get("open") or 0) >= int(split_time)]
-    baseline = {"train": metrics(baseline_train), "test": metrics(baseline_test)}
+    if window_start is not None and split_time is None:
+        raise ValueError("split_time is required when window_start is supplied")
+
+    def segments(rows):
+        if window_start is None:
+            closed = sorted(closed_rows(rows), key=lambda r: _timestamp(r, "open"))
+            split = int(len(closed) * 0.70) if split_time is None else None
+            if split is not None:
+                return closed[:split], closed[split:], closed
+            train = [r for r in closed if _timestamp(r, "open") < int(split_time)]
+            test = [r for r in closed if _timestamp(r, "open") >= int(split_time)]
+            return train, test, closed
+        all_window = _in_window(rows, int(window_start), int(window_end or 0))
+        train = [r for r in all_window if _timestamp(r, "open") < int(split_time)]
+        test = [r for r in all_window if _timestamp(r, "open") >= int(split_time)]
+        return train, test, all_window
+
+    baseline_train, baseline_test, baseline_all = segments(evaluate(dict(base_params)))
+    baseline = {
+        "train": metrics(baseline_train), "test": metrics(baseline_test),
+        "window_60d": metrics(baseline_all), "window_30d": metrics(baseline_test),
+    }
     results = []
     for params in candidate_grid(strategy, base_params):
-        rows = evaluate(params)
-        closed = sorted(closed_rows(rows), key=lambda r: int(r.get("open") or 0))
-        if len(closed) < min_train_trades + min_test_trades:
-            continue
-        if split_time is None:
-            split = int(len(closed) * 0.70)
-            train, test = closed[:split], closed[split:]
-        else:
-            train = [r for r in closed if int(r.get("open") or 0) < int(split_time)]
-            test = [r for r in closed if int(r.get("open") or 0) >= int(split_time)]
+        train, test, all_window = segments(evaluate(params))
         if len(train) < min_train_trades or len(test) < min_test_trades:
             continue
-        train_m, test_m = metrics(train), metrics(test)
+        train_m, test_m, all_m = metrics(train), metrics(test), metrics(all_window)
         score = robustness_score(train_m)
-        results.append({"params": params, "train": train_m, "test": test_m, "score": round(score, 4)})
+        results.append({
+            "params": params, "train": train_m, "test": test_m,
+            "window_60d": all_m, "window_30d": test_m, "score": round(score, 4),
+        })
     if not results:
-        return {"status": "insufficient_data", "reason": "Pas assez de trades clôturés pour une validation train/test.", "candidates": 0, "baseline": baseline}
+        return {
+            "status": "insufficient_data",
+            "reason": "Échantillon insuffisant : minimum de trades non atteint sur l'entraînement ou la validation récente.",
+            "candidates": 0, "baseline": baseline,
+        }
     results.sort(key=lambda x: x["score"], reverse=True)
     best = results[0]
-    # Do not publish a proposal if the untouched recent segment rejects the edge.
     if best["test"]["net_r"] <= 0 or best["test"]["expectancy_r"] <= 0:
-        return {"status": "no_robust_candidate", "reason": "Le meilleur candidat d'entraînement ne confirme pas son edge sur la période récente.",
-                "candidates": len(results), "best_train": best["train"], "best_test": best["test"], "baseline": baseline}
-    if (baseline["test"]["trades"] >= min_test_trades
-            and robustness_score(best["test"]) <= robustness_score(baseline["test"])):
-        return {"status": "no_robust_candidate", "reason": "Le candidat ne surpasse pas suffisamment les paramètres actuels sur la validation récente.",
-                "candidates": len(results), "best_train": best["train"], "best_test": best["test"], "baseline": baseline}
-    return {"status": "proposal", "best": best, "candidates": len(results),
-            "baseline": baseline, "alternatives": results[1:4]}
+        return {
+            "status": "no_robust_candidate",
+            "reason": "Le meilleur candidat d'entraînement ne confirme pas son edge sur les 30 jours de validation récents.",
+            "candidates": len(results), "best_train": best["train"],
+            "best_test": best["test"], "baseline": baseline,
+        }
+    if baseline["test"]["trades"] >= min_test_trades and robustness_score(best["test"]) <= robustness_score(baseline["test"]):
+        return {
+            "status": "no_robust_candidate",
+            "reason": "Le candidat ne surpasse pas les paramètres actuels sur la validation récente.",
+            "candidates": len(results), "best_train": best["train"],
+            "best_test": best["test"], "baseline": baseline,
+        }
+    return {
+        "status": "proposal", "best": best, "candidates": len(results),
+        "baseline": baseline, "alternatives": results[1:4],
+    }
