@@ -116,7 +116,7 @@ class OptimizerWindowTests(unittest.TestCase):
         )
         self.assertEqual(result["baseline"]["train"]["trades"], 30)
         self.assertEqual(result["baseline"]["test"]["trades"], 30)
-        self.assertEqual(result["baseline"]["window_60d"]["trades"], 60)
+        self.assertEqual(result["baseline"]["window_60d"]["trades"], 61)  # full 60d sample includes split-crossing trade
 
     def test_trade_closed_after_window_end_is_excluded(self):
         late_close = {"stat": 1, "open": self.end - 60, "close": self.end + 600, "R": 25.0}
