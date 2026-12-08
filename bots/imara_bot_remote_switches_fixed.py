@@ -1012,7 +1012,8 @@ class Engine:
         o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
         wpip = C.pip_override if C.pip_override > 0 else s.point * (10 if (round(-math.log10(s.point)) % 2 == 1) else 1)
         isJPY = "JPY" in s.sym.upper()
-        spread = (float(s.Spread[j]) * s.point) if hasattr(s, "Spread") and j < len(s.Spread) and float(s.Spread[j]) > 0 else C.wk_iSimSpread * s.mintick
+        spread_points = float(s.Spread[j]) if hasattr(s, "Spread") and j < len(s.Spread) and float(s.Spread[j]) > 0 else float(C.wk_iSimSpread)
+        spread = spread_points * s.mintick
         w.dayLocked = w.slToday >= C.wk_iMaxSL or (w.closedToday and C.wk_iOneTrade)   # evalue AVANT le reset de jour (comme le Pine)
         d_ = ldt(tclose, C.wk_iSessTZ); dk = d_.year * 10000 + d_.month * 100 + d_.day
         if dk != w.curDay:
@@ -1083,7 +1084,7 @@ class Engine:
         atrPips = atrPrev / wpip if wpip > 0 else 0.0
         stopPips = max(basePips, math.ceil(atrPips * C.wk_iAtrMult)) if not np.isnan(atrPips) else basePips
         stopDist = stopPips * wpip
-        spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
+        spreadOK = spread_points <= C.wk_iMaxSpread
         # Existing Wick trades are managed above even when the strategy is OFF.
         # This switch gates only the creation of a new Wick entry.
         if s.bot.strat_sim_enabled(4, s.sym) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
