@@ -1,6 +1,6 @@
 import unittest
 from bots.strategy_governor import StrategyGovernor
-from bots.strategy_optimizer import metrics, optimize, robustness_score
+from bots.strategy_optimizer import metrics, optimize, robustness_score, validate_proposal_params
 
 class OptimizerProposalValidationTests(unittest.TestCase):
     def test_valid_grid_proposal_is_accepted(self):
