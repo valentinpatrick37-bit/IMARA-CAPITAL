@@ -26,8 +26,8 @@ import pandas as pd
 import hashlib
 
 from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
-from strategy_optimizer import (optimize as optimize_parameters, metrics as optimizer_metrics,
-                                validate_proposal_params)
+from strategy_optimizer import (optimize as optimize_parameters, optimize_walk_forward,
+                                metrics as optimizer_metrics, validate_proposal_params)
 
 try:
     import MetaTrader5 as mt5
@@ -2466,8 +2466,9 @@ class Bot:
                         engine.update_data(dc,dh,db,dm); engine.process_new()
                         return [r for r in engine.history_rows() if int(r.get("strat",0))==sid]
                     try:
-                        result=optimize_parameters(strat,base,evaluate,
-                            window_start=evaluation_start,split_time=validation_start,window_end=evaluation_end+1,
+                        result=optimize_walk_forward(strat,base,evaluate,
+                            window_start=evaluation_start,window_end=evaluation_end+1,
+                            train_days=30,test_days=10,step_days=10,
                             min_train_trades=int(s.C.optimizer_min_train_trades),
                             min_test_trades=int(s.C.optimizer_min_test_trades))
                     except Exception as ex:
@@ -2481,6 +2482,9 @@ class Bot:
                         "sample_size":best["window_60d"]["trades"],
                         "data_period":{"from":evaluation_start,"to":evaluation_end,"bars":len(dc),
                                        "evaluation_days":60,"training_days":30,"validation_days":30,
+                                        "validation_method":"3-fold rolling walk-forward; 30d train / 10d forward test / 10d step",
+                                        "walk_forward_folds":result.get("folds",0),
+                                        "fold_test_metrics":best.get("fold_test",[]),
                                        "timeframe":s.C.chart_tf,
                                        "window_30d":best["window_30d"],"window_60d":best["window_60d"],
                                        "cost_model":"Spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn %.2f/lot + slippage %.2f points/cote"%(
