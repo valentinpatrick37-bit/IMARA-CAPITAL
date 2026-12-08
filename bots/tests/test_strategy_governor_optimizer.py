@@ -105,6 +105,31 @@ class OptimizerWindowTests(unittest.TestCase):
         self.assertEqual(result["baseline"]["window_60d"]["trades"], 60)
         self.assertAlmostEqual(result["baseline"]["window_60d"]["net_r"], 6.0)
 
+    def test_trades_crossing_split_are_excluded_from_both_segments(self):
+        crossing = {"stat": 1, "open": self.split - 60, "close": self.split + 60, "R": 25.0}
+        def evaluate(_params):
+            return self.rows + [crossing]
+        result = optimize(
+            "ema", {"qualityM5": 70, "tpM5R": 2.0, "pbSLBufferPips": 8.0}, evaluate,
+            window_start=self.start, split_time=self.split, window_end=self.end + 1,
+            min_train_trades=20, min_test_trades=20,
+        )
+        self.assertEqual(result["baseline"]["train"]["trades"], 30)
+        self.assertEqual(result["baseline"]["test"]["trades"], 30)
+        self.assertEqual(result["baseline"]["window_60d"]["trades"], 60)
+
+    def test_trade_closed_after_window_end_is_excluded(self):
+        late_close = {"stat": 1, "open": self.end - 60, "close": self.end + 600, "R": 25.0}
+        def evaluate(_params):
+            return self.rows + [late_close]
+        result = optimize(
+            "ema", {"qualityM5": 70, "tpM5R": 2.0, "pbSLBufferPips": 8.0}, evaluate,
+            window_start=self.start, split_time=self.split, window_end=self.end + 1,
+            min_train_trades=20, min_test_trades=20,
+        )
+        self.assertEqual(result["baseline"]["window_60d"]["trades"], 60)
+        self.assertEqual(result["baseline"]["test"]["trades"], 30)
+
 
 if __name__ == "__main__":
     unittest.main()
