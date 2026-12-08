@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from itertools import product
+import math
 from statistics import pstdev
 from typing import Callable
 
