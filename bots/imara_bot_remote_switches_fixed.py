@@ -911,7 +911,12 @@ class Engine:
     def mk_sig(s, strat, side, t, entry, sl, tp, score, mgmt, info, lotsA=None, lotsB=None):
         d = abs(entry - sl)
         s.sig_counter += 1
-        spread_price = float(getattr(s, "curSpread", 0.0)) * s.point
+        # MT5 spread history is preferred; use the configured simulation
+        # spread when the broker omits/zeros the historical spread field.
+        spread_points = float(getattr(s, "curSpread", 0.0) or 0.0)
+        if spread_points <= 0:
+            spread_points = float(getattr(s.C, "wk_iSimSpread", 0.0) or 0.0)
+        spread_price = max(0.0, spread_points) * s.point
         spread_cost_r = (spread_price / d if d > 0 else 0.0) if strat != 4 else 0.0
         slippage_cost_r = round_turn_slippage_r(getattr(s.C, "optimizer_slippage_points", 0.0), s.point, d)
         commission = float(getattr(s.C, "optimizer_commission_per_lot", 0.0) or 0.0) if strat != 4 else 0.0
@@ -2442,6 +2447,9 @@ class Bot:
                 # Count a symbol as processed only after all required history
                 # and the full 60-day evaluation window have been verified.
                 # Otherwise retry in six hours instead of sleeping 30 days.
+                info=mt5.symbol_info(sym)
+                if info is None:
+                    s.log("Optimiseur %s : symbol_info indisponible."%sym); continue
                 processed_any=True
                 # Fingerprint actual candle content and execution-cost assumptions.
                 # Row count + last timestamp alone can collide after broker history corrections.
@@ -2475,9 +2483,6 @@ class Bot:
                     source_cfg=Cfg(); source_cfg.v.update(s.C.v)
                     active_params=dict(s.strategy_params.get(sym,{}))
                     base={k:active_params.get(k,getattr(source_cfg,k)) for k in keys}
-                    info=mt5.symbol_info(sym)
-                    if info is None:
-                        s.log("Optimiseur %s : symbol_info indisponible."%sym); continue
                     def evaluate(params):
                         local=Cfg(); local.v.update(source_cfg.v)
                         for k,v in active_params.items():
