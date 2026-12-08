@@ -2293,13 +2293,14 @@ class Bot:
                     target_rr={"asian_reint":"arReintRRFixed","asian_brk":"arBrkRRFixed"}.get(strat)
                     if target_rr and target_rr not in params: params[target_rr]=legacy_rr
                 valid={k:v for k,v in params.items() if k in Cfg().defaults and k!="arRRFixed"}
-                s.strategy_params.setdefault(sym,{}).update(valid)
                 E=s.engines.get(sym)
                 sid=STRATEGY_IDS.get(strat)
                 has_open_live=any(x.get("sym")==sym and int(x.get("strat",0) or 0)==sid for x in s.live.values())
                 has_open_sim=bool(E is not None and any(getattr(getattr(x,"sig",None),"strat",None)==sid for x in getattr(E,"openSims",[])))
                 has_open_wick=bool(strat=="wick" and E is not None and E.wk.inTrade)
-                if E is not None and not (has_open_live or has_open_sim or has_open_wick):
+                if has_open_live or has_open_sim or has_open_wick: continue
+                s.strategy_params.setdefault(sym,{}).update(valid)
+                if E is not None:
                     for k,v in valid.items(): E.C.set(k,v)
         except Exception as ex:
             s.log("Lecture controles/parametres strategie: %s"%str(ex)[:140])
