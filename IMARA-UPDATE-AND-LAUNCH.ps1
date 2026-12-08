@@ -22,12 +22,11 @@ function Read-JsonConfig([string]$Path, [string]$Label, [long]$Login, [string]$S
     if ([string]::IsNullOrWhiteSpace([string]$cfg.supabase_url) -or [string]::IsNullOrWhiteSpace([string]$cfg.supabase_service_key) -or [string]::IsNullOrWhiteSpace([string]$cfg.supabase_user_id)) {
         Stop-Run "$Label : configuration Supabase incomplète."
     }
-    $cfg.execute_trades = $false
-    $cfg.rg_trading_on = $false
-    $cfg.rg_kill_switch = $true
-    $cfg.rg_allow_real = $false
-    $cfg.remote_on = $true
-    $cfg.sync_on = $true
+    # Strictly read-only: never rewrite either account configuration.
+    if ($cfg.execute_trades -ne $false) { Stop-Run "$Label : execute_trades doit déjà être false. Configuration laissée intacte." }
+    if ($cfg.rg_trading_on -ne $false) { Stop-Run "$Label : rg_trading_on doit déjà être false. Configuration laissée intacte." }
+    if ($cfg.rg_kill_switch -ne $true) { Stop-Run "$Label : rg_kill_switch doit déjà être true. Configuration laissée intacte." }
+    if ($cfg.rg_allow_real -ne $false) { Stop-Run "$Label : rg_allow_real doit déjà être false. Configuration laissée intacte." }
     return $cfg
 }
 
@@ -77,14 +76,8 @@ foreach ($a in $Accounts) {
     $Prepared += [pscustomobject]@{ Label=$a.Label; Folder=$a.Folder; ConfigPath=$cfgPath; Config=$cfg; StartPath=$startPath }
 }
 
-Write-Host "3/5 - Sauvegarde des paramètres et déploiement du script..." -ForegroundColor Cyan
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+Write-Host "3/5 - Déploiement du script Python uniquement (les deux JSON restent inchangés)..." -ForegroundColor Cyan
 foreach ($a in $Prepared) {
-    $backup = "$($a.ConfigPath).backup-$Stamp"
-    Copy-Item -LiteralPath $a.ConfigPath -Destination $backup -Force
-    $json = $a.Config | ConvertTo-Json -Depth 100
-    [System.IO.File]::WriteAllText($a.ConfigPath, $json, $Utf8NoBom)
     Copy-Item -LiteralPath $Source -Destination (Join-Path $a.Folder "imara_bot.py") -Force
 }
 
@@ -103,6 +96,6 @@ foreach ($a in $Prepared) {
 }
 
 Write-Host ""
-Write-Host "IMARA prêt : deux processus séparés, secrets conservés, fichiers d'état séparés." -ForegroundColor Green
+Write-Host "IMARA prêt : deux processus séparés, JSON de comptes inchangés, secrets conservés, fichiers d'état séparés." -ForegroundColor Green
 Write-Host "AUCUN ORDRE REEL OU DEMO NE PEUT ETRE ENVOYE : execute_trades=false, rg_trading_on=false, kill_switch=true, rg_allow_real=false." -ForegroundColor Yellow
 Write-Host "Vérifier les deux journaux MT5 et la fraîcheur FONDA avant toute activation." -ForegroundColor Yellow
