@@ -2429,7 +2429,6 @@ class Bot:
                 dh=s.fetch(sym,s.C.htfTimeframe,max(1500,bars//ratio+300))
                 db=s.fetch(sym,s.C.wk_iBiasTF,5000); dm=s.fetch(sym,"M15",5000)
                 if dh is None or db is None or dm is None: continue
-                processed_any=True
                 # Evaluate the latest 60 calendar days, using the earlier 30d for
                 # candidate selection and the latest 30d as an untouched holdout.
                 # The full candle frame is retained above the window for indicator warm-up.
@@ -2440,6 +2439,10 @@ class Bot:
                 if available_start > evaluation_start:
                     s.log("Optimiseur %s : historique trop court pour 60 jours (disponible %.1f jours)."%
                           (sym,(evaluation_end-available_start)/86400.0)); continue
+                # Count a symbol as processed only after all required history
+                # and the full 60-day evaluation window have been verified.
+                # Otherwise retry in six hours instead of sleeping 30 days.
+                processed_any=True
                 # Fingerprint actual candle content and execution-cost assumptions.
                 # Row count + last timestamp alone can collide after broker history corrections.
                 hash_cols=[col for col in ("time","open","high","low","close","tick_volume","spread","real_volume") if col in dc.columns]
