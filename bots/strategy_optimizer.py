@@ -137,32 +137,43 @@ def optimize_walk_forward(
             "candidates": 0, "folds": len(folds), "baseline": baseline,
         }
     results.sort(key=lambda item: item["score"], reverse=True)
-    best = results[0]
-    # Require positive out-of-sample expectancy in every fold, not only in aggregate.
-    if any(m["expectancy_r"] <= 0 for m in best["fold_test"]):
+    # Do not stop at the highest in-sample score: it may fail forward testing
+    # while a lower-ranked candidate remains robust. Select the first candidate
+    # in training-rank order that passes every independent out-of-sample gate.
+    ranked_best = results[0]
+    baseline_is_comparable = baseline["test"]["trades"] >= min_test_trades
+    baseline_score = robustness_score(baseline["test"]) if baseline_is_comparable else None
+    best = None
+    rejection_reasons = {
+        "fold_expectancy": 0,
+        "aggregate_expectancy": 0,
+        "baseline_not_beaten": 0,
+    }
+    for candidate in results:
+        if any(m["expectancy_r"] <= 0 for m in candidate["fold_test"]):
+            rejection_reasons["fold_expectancy"] += 1
+            continue
+        if candidate["test"]["net_r"] <= 0 or candidate["test"]["expectancy_r"] <= 0:
+            rejection_reasons["aggregate_expectancy"] += 1
+            continue
+        if baseline_is_comparable and robustness_score(candidate["test"]) <= baseline_score:
+            rejection_reasons["baseline_not_beaten"] += 1
+            continue
+        best = candidate
+        break
+    if best is None:
+        if rejection_reasons["fold_expectancy"]:
+            reason = "Aucun candidat ne conserve une espérance positive dans chaque fenêtre hors échantillon."
+        elif rejection_reasons["aggregate_expectancy"]:
+            reason = "Aucun candidat n'a un rendement agrégé positif hors échantillon."
+        else:
+            reason = "Aucun candidat ne surpasse les paramètres actuels hors échantillon."
         return {
-            "status": "no_robust_candidate",
-            "reason": "Le candidat ne conserve pas une espérance positive dans chaque fenêtre hors échantillon.",
+            "status": "no_robust_candidate", "reason": reason,
             "candidates": len(results), "folds": len(folds),
-            "best_train": best["train"], "best_test": best["test"],
-            "best_fold_test": best["fold_test"], "baseline": baseline,
-        }
-    if best["test"]["net_r"] <= 0 or best["test"]["expectancy_r"] <= 0:
-        return {
-            "status": "no_robust_candidate",
-            "reason": "Le rendement agrégé hors échantillon est nul ou négatif.",
-            "candidates": len(results), "folds": len(folds),
-            "best_train": best["train"], "best_test": best["test"],
-            "best_fold_test": best["fold_test"], "baseline": baseline,
-        }
-    if (baseline["test"]["trades"] >= min_test_trades
-            and robustness_score(best["test"]) <= robustness_score(baseline["test"])):
-        return {
-            "status": "no_robust_candidate",
-            "reason": "Le candidat ne surpasse pas les paramètres actuels hors échantillon.",
-            "candidates": len(results), "folds": len(folds),
-            "best_train": best["train"], "best_test": best["test"],
-            "best_fold_test": best["fold_test"], "baseline": baseline,
+            "best_train": ranked_best["train"], "best_test": ranked_best["test"],
+            "best_fold_test": ranked_best["fold_test"],
+            "rejection_reasons": rejection_reasons, "baseline": baseline,
         }
     return {
         "status": "proposal", "best": best, "candidates": len(results),
