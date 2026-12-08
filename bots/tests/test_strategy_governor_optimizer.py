@@ -167,6 +167,30 @@ class OptimizerWindowTests(unittest.TestCase):
         self.assertEqual(result["best"]["train"]["trades"], 50)
         self.assertEqual(result["baseline"]["train"]["trades"], 50)
 
+    def test_walk_forward_falls_back_to_next_ranked_candidate_after_oos_failure(self):
+        def evaluate(params):
+            quality = params.get("qualityM5", 70)
+            rows = []
+            for row in self.rows:
+                day = int((row["open"] - self.start) // 86400)
+                if quality == 60:
+                    value = 0.50 if day < 30 else -0.50
+                elif quality == 65:
+                    value = 0.30 if day < 30 else 0.20
+                else:
+                    value = 0.10
+                rows.append(dict(row, R=value))
+            return rows
+        result = optimize_walk_forward(
+            "ema", {"qualityM5": 70, "tpM5R": 2.0, "pbSLBufferPips": 8.0},
+            evaluate, window_start=self.start, window_end=self.end,
+            train_days=30, test_days=10, step_days=10,
+            min_train_trades=30, min_test_trades=10,
+        )
+        self.assertEqual(result["status"], "proposal")
+        self.assertEqual(result["best"]["params"]["qualityM5"], 65)
+        self.assertTrue(all(m["expectancy_r"] > 0 for m in result["best"]["fold_test"]))
+
     def test_walk_forward_rejects_candidate_with_negative_final_fold(self):
         def evaluate(_params):
             rows = []
