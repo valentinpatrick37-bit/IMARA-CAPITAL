@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - feature/pair-strategy-risk-eurjpy
   pull_request:
     branches:
       - main
