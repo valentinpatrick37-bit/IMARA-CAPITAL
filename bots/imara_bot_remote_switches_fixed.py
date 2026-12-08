@@ -565,6 +565,9 @@ class Sim:
             if tightened_hit:
                 s._close(2, (s.stop - e) / r * d, t)
                 return
+            if target_hit:
+                s._close(1, s.rr, t)
+                return
         elif s.be:
             trP = e + d * m.trT * r
             tr_hit = (h >= trP) if d == 1 else (l <= trP)
