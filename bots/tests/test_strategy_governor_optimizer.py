@@ -2,6 +2,29 @@ import unittest
 from bots.strategy_governor import StrategyGovernor
 from bots.strategy_optimizer import metrics, optimize, robustness_score
 
+class OptimizerProposalValidationTests(unittest.TestCase):
+    def test_valid_grid_proposal_is_accepted(self):
+        params = {"wk_iScoreMin": 70, "wk_iAtrMult": 0.3, "wk_iTrailR": 1.5}
+        self.assertEqual(validate_proposal_params("wick", params), params)
+
+    def test_out_of_grid_or_injected_parameters_are_rejected(self):
+        self.assertIsNone(validate_proposal_params("wick", {
+            "wk_iScoreMin": 0, "wk_iAtrMult": 0.3, "wk_iTrailR": 1.5,
+        }))
+        self.assertIsNone(validate_proposal_params("wick", {
+            "wk_iScoreMin": 70, "wk_iAtrMult": 0.3, "wk_iTrailR": 1.5,
+            "execute_trades": True,
+        }))
+
+    def test_non_finite_and_boolean_values_are_rejected(self):
+        self.assertIsNone(validate_proposal_params("ema", {
+            "qualityM5": True, "tpM5R": 2.0, "pbSLBufferPips": 8.0,
+        }))
+        self.assertIsNone(validate_proposal_params("ema", {
+            "qualityM5": 70, "tpM5R": float("nan"), "pbSLBufferPips": 8.0,
+        }))
+
+
 class GovernorTests(unittest.TestCase):
     def test_manual_off_overrides_auto(self):
         g = StrategyGovernor()
