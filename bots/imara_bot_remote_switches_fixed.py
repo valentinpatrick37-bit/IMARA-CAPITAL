@@ -541,7 +541,7 @@ class Sim:
 
         # A target gapped through at the open receives the better opening fill.
         target_gapped = (o >= s.tp) if d == 1 else (o <= s.tp)
-        if target_hit and target_gapped and not stop_hit:
+        if target_hit and target_gapped:
             fill = max(o, s.tp) if d == 1 else min(o, s.tp)
             s._close(1, (fill - e) / r * d, t)
             return
