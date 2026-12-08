@@ -2378,7 +2378,7 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
             if candidate_state.upper() in ("OPEN", "CLOSED"):
                 dxy_state = candidate_state
                 break
-    xau_state = str((market_quotes.get("xauusd") or {}).get("market_state") or "unknown")
+    xau_state = str((market_quotes.get("gold") or {}).get("market_state") or "unknown")
     with ThreadPoolExecutor(max_workers=5) as pool:
         f_dxy_h4 = pool.submit(_fetch_one_fonda_h4, "dxy", ["DXY", "USDX"], now, dxy_state)
         f_xau_h4 = pool.submit(_fetch_one_fonda_h4, "xauusd", xauusd_symbols, now, xau_state)
