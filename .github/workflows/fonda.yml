@@ -1,10 +1,10 @@
 name: FONDA auto — moteur central unifié
 
-# Une publication toutes les 30 minutes pour tous les comptes MT5.
+# Une publication toutes les 15 minutes pour tous les comptes MT5.
 # Les trois créneaux Lisbonne restent utilisés pour l'historique des récaps.
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 concurrency:
