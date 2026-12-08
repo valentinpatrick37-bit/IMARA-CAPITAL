@@ -68,6 +68,7 @@ DEFAULT_CONFIG = {
     "market_news_provider": "BiQuote aggregated market news",
     "gb_calendar_countries": "GB",
     "jp_calendar_countries": "JP",
+    "xauusd_symbols": ["XAUUSD"],
     "gbpusd_symbols": ["GBPUSD"],
     "usdjpy_symbols": ["USDJPY"],
 }
@@ -2328,6 +2329,7 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     gb_countries = str(config.get("gb_calendar_countries", "GB"))
     jp_countries = str(config.get("jp_calendar_countries", "JP"))
     fx_symbols = list(config.get("eurusd_symbols") or ["EURUSD"])
+    xauusd_symbols = list(config.get("xauusd_symbols") or ["XAUUSD"])
     gbpusd_symbols = list(config.get("gbpusd_symbols") or ["GBPUSD"])
     usdjpy_symbols = list(config.get("usdjpy_symbols") or ["USDJPY"])
     market_quotes = src.get("market_quotes", {}) or {}
@@ -2357,12 +2359,15 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
             if candidate_state.upper() in ("OPEN", "CLOSED"):
                 dxy_state = candidate_state
                 break
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    xau_state = str((market_quotes.get("xauusd") or {}).get("market_state") or "unknown")
+    with ThreadPoolExecutor(max_workers=5) as pool:
         f_dxy_h4 = pool.submit(_fetch_one_fonda_h4, "dxy", ["DXY", "USDX"], now, dxy_state)
+        f_xau_h4 = pool.submit(_fetch_one_fonda_h4, "xauusd", xauusd_symbols, now, xau_state)
         f_eur_h4 = pool.submit(_fetch_one_fonda_h4, "eurusd", fx_symbols, now, eur_state)
         f_gbp_h4 = pool.submit(_fetch_one_fonda_h4, "gbpusd", gbpusd_symbols, now, gbp_state)
         f_jpy_h4 = pool.submit(_fetch_one_fonda_h4, "usdjpy", usdjpy_symbols, now, jpy_state)
         _, dxy_h4, dxy_h4_errors = f_dxy_h4.result()
+        _, xau_h4, xau_h4_errors = f_xau_h4.result()
         _, eur_h4, eur_h4_errors = f_eur_h4.result()
         _, gbp_h4, gbp_h4_errors = f_gbp_h4.result()
         _, jpy_h4, jpy_h4_errors = f_jpy_h4.result()
@@ -2375,6 +2380,7 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     errors.extend(f"GBPUSD: {e}" for e in gbp_fx_errors[-2:])
     errors.extend(f"USDJPY: {e}" for e in jpy_fx_errors[-2:])
     errors.extend(dxy_h4_errors[-2:])
+    errors.extend(xau_h4_errors[-2:])
     errors.extend(eur_h4_errors[-2:])
     errors.extend(gbp_h4_errors[-2:])
     errors.extend(jpy_h4_errors[-2:])
@@ -2425,25 +2431,26 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     gold_usd = _v13_bucket(usd_pct, 0.5, 0.15)
     spread_b = _v13_bucket(spread_bps, 12.0, 5.0)
     dxy_score = _numeric_value(dxy_h4.get("score")) if dxy_h4.get("available") else None
+    xau_h4_score = _numeric_value(xau_h4.get("score")) if xau_h4.get("available") else None
     eur_h4_score = _numeric_value(eur_h4.get("score")) if eur_h4.get("available") else None
     gbp_h4_score = _numeric_value(gbp_h4.get("score")) if gbp_h4.get("available") else None
     jpy_h4_score = _numeric_value(jpy_h4.get("score")) if jpy_h4.get("available") else None
-    usd_technical = dxy_score if dxy_score is not None else (-eur_h4_score if eur_h4_score is not None else None)
+    # Each tradable instrument uses its own H4 history. DXY remains a separate USD context feed.
     technical_scores = {
-        "usd": usd_technical,
-        "eur": -usd_technical if usd_technical is not None else None,
-        "gold": -dxy_score if dxy_score is not None else None,
-        "xauusd": -dxy_score if dxy_score is not None else None,
-        "eurusd": -usd_technical if usd_technical is not None else None,
+        "usd": dxy_score,
+        "eur": eur_h4_score,
+        "gold": xau_h4_score,
+        "xauusd": xau_h4_score,
+        "eurusd": eur_h4_score,
         "gbpusd": gbp_h4_score,
         "usdjpy": jpy_h4_score,
     }
     technical_details = {
-        "usd": dxy_h4 if dxy_score is not None else eur_h4,
-        "eur": dxy_h4 if dxy_score is not None else eur_h4,
-        "gold": dxy_h4,
-        "xauusd": dxy_h4,
-        "eurusd": dxy_h4 if dxy_score is not None else eur_h4,
+        "usd": dxy_h4,
+        "eur": eur_h4,
+        "gold": xau_h4,
+        "xauusd": xau_h4,
+        "eurusd": eur_h4,
         "gbpusd": gbp_h4,
         "usdjpy": jpy_h4,
     }
@@ -2557,7 +2564,8 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         "ok": True, "engine_version": VERSION, "generated_at_utc": now.isoformat(), "quality": quality,
         "auto_pillars": auto, "details": details, "partial_scores": partial, "coverage_weight_pct": coverage,
         "fonda_technical": {"scores": technical_scores, "details": technical_details,
-                            "engine": "BOT FONDA H4 / EMA20-EMA50 / ATR14", "quality": "FULL" if dxy_score is not None else ("PARTIAL" if eur_h4_score is not None else "NONE")},
+                            "engine": "BOT FONDA H4 / EMA20-EMA50 / ATR14",
+                            "quality": "FULL" if all(v is not None for v in (xau_h4_score, eur_h4_score, gbp_h4_score, jpy_h4_score, dxy_score)) else ("PARTIAL" if any(v is not None for v in (xau_h4_score, eur_h4_score, gbp_h4_score, jpy_h4_score, dxy_score)) else "NONE")},
         "sources": {
             "ecb_yields": ecb_ok, "eu_calendar": eu_cal_ok, "us_calendar_consensus": us_cal_ok,
             "gb_calendar": gb_cal_ok, "jp_calendar": jp_cal_ok,
