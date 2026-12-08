@@ -2,6 +2,38 @@ import unittest
 from bots.strategy_governor import StrategyGovernor
 from bots.strategy_optimizer import metrics, optimize, robustness_score, validate_proposal_params
 
+class OptimizerRiskMetricTests(unittest.TestCase):
+    def test_metrics_include_standardized_equity_drawdown(self):
+        rows = [
+            {"stat": 1, "R": 2.0, "open": 1, "close": 2},
+            {"stat": -1, "R": -1.0, "open": 3, "close": 4},
+            {"stat": -1, "R": -1.0, "open": 5, "close": 6},
+        ]
+        result = metrics(rows)
+        self.assertAlmostEqual(result["max_dd_pct_at_1pct_risk"], 1.99, places=2)
+        self.assertIn("return_pct_at_1pct_risk", result)
+
+    def test_parameter_grid_expanded_to_64_combinations_per_strategy(self):
+        from bots.strategy_optimizer import GRIDS
+        for strategy, grid in GRIDS.items():
+            combinations = 1
+            for values in grid.values():
+                combinations *= len(values)
+            self.assertEqual(combinations, 64, strategy)
+
+    def test_ranking_penalizes_drawdown_and_small_samples(self):
+        base = {
+            "trades": 100, "expectancy_r": 0.2, "recovery": 2.0,
+            "profit_factor": 1.6, "max_dd_r": 4.0,
+            "max_dd_pct_at_1pct_risk": 4.0, "monthly_stability": 1.0,
+            "max_loss_streak": 4,
+        }
+        high_dd = dict(base, max_dd_r=12.0, max_dd_pct_at_1pct_risk=12.0)
+        small_sample = dict(base, trades=10)
+        self.assertGreater(robustness_score(base), robustness_score(high_dd))
+        self.assertGreater(robustness_score(base), robustness_score(small_sample))
+
+
 class OptimizerProposalValidationTests(unittest.TestCase):
     def test_valid_grid_proposal_is_accepted(self):
         params = {"wk_iScoreMin": 70, "wk_iAtrMult": 0.3, "wk_iTrailR": 1.5}
