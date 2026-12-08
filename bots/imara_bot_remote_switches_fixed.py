@@ -2342,8 +2342,8 @@ class Bot:
                     if existing.json(): continue
                     sid=STRATEGY_IDS[strat]
                     keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
-                          "asian_reint":["arMinSweep","arMinRatio","arRRFixed"],
-                          "asian_brk":["arRetestTol","arRetestMax","arRRFixed"],
+                          "asian_reint":["arMinSweep","arMinRatio","arReintRRFixed"],
+                          "asian_brk":["arRetestTol","arRetestMax","arBrkRRFixed"],
                           "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
                     source_cfg=Cfg(); source_cfg.v.update(s.C.v)
                     active_params=dict(s.strategy_params.get(sym,{}))
