@@ -26,7 +26,8 @@ import pandas as pd
 import hashlib
 
 from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
-from strategy_optimizer import optimize as optimize_parameters, metrics as optimizer_metrics
+from strategy_optimizer import (optimize as optimize_parameters, metrics as optimizer_metrics,
+                                validate_proposal_params)
 
 try:
     import MetaTrader5 as mt5
@@ -2531,8 +2532,10 @@ class Bot:
                 has_open_wick=bool(strat=="wick" and E is not None and E.wk.inTrade)
                 if has_open_live or has_open_sim or has_open_wick:
                     continue
-                valid={k:v for k,v in params.items() if k in Cfg().defaults}
-                if not valid: continue
+                valid=validate_proposal_params(strat,params)
+                if valid is None:
+                    s.log("Validation optimiseur : proposition approuvée invalide (%s %s), application bloquée."%(sym,strat))
+                    continue
                 s.strategy_params.setdefault(sym,{}).update(valid)
                 if E is not None:
                     for k,v in valid.items(): E.C.set(k,v)
