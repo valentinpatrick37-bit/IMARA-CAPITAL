@@ -186,7 +186,9 @@ P(G, "arRetestTol", 15.0, "Breakout : tolerance retest (pips)")
 P(G, "arSLBuf", 50.0, "Buffer SL (pips)")
 P(G, "arTpMode", "Fixed RR", "Mode TP", ["Opposite Range", "Range Projection", "Fixed RR"])
 P(G, "arTpMult", 1.0, "Projection du range : multiple")
-P(G, "arRRFixed", 7.0, "RR fixe")
+P(G, "arRRFixed", 7.0, "RR fixe historique (compatibilité)")
+P(G, "arReintRRFixed", 7.0, "RR fixe Asian Reintegration")
+P(G, "arBrkRRFixed", 7.0, "RR fixe Asian Breakout")
 
 G = "10 Asian - BE / Trailing"
 P(G, "arUseBE", True, "Gold/BTC : Activer BE")
@@ -662,10 +664,12 @@ class ArM:
                         d_ = (e_ - sl_) if isL else (sl_ - e_)
                         if d_ > 0:
                             if isL:
-                                tp_ = E.arHigh if tpm == "Opposite Range" else (e_ + (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ + C.arRRFixed * d_)
+                                rr_fixed = C.arReintRRFixed if fk else C.arBrkRRFixed
+                                tp_ = E.arHigh if tpm == "Opposite Range" else (e_ + (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ + rr_fixed * d_)
                                 tp_ = max(tp_, e_ + E.mintick); rr_ = (tp_ - e_) / d_
                             else:
-                                tp_ = E.arLow if tpm == "Opposite Range" else (e_ - (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ - C.arRRFixed * d_)
+                                rr_fixed = C.arReintRRFixed if fk else C.arBrkRRFixed
+                                tp_ = E.arLow if tpm == "Opposite Range" else (e_ - (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ - rr_fixed * d_)
                                 tp_ = min(tp_, e_ - E.mintick); rr_ = (e_ - tp_) / d_
                             slp = d_ / pip; rng = (E.arHigh - E.arLow) / pip
                             sc = E.ar_score(fk, rng, s.swD, s.swR, s.reen, s.rtb, slp, E.cur["adxH"])
@@ -1008,7 +1012,8 @@ class Engine:
         o = s.O[j]; h = s.H[j]; l = s.L[j]; c = s.Cl[j]
         wpip = C.pip_override if C.pip_override > 0 else s.point * (10 if (round(-math.log10(s.point)) % 2 == 1) else 1)
         isJPY = "JPY" in s.sym.upper()
-        spread = (float(s.Spread[j]) * s.point) if hasattr(s, "Spread") and j < len(s.Spread) and float(s.Spread[j]) > 0 else C.wk_iSimSpread * s.mintick
+        spread_points = float(s.Spread[j]) if hasattr(s, "Spread") and j < len(s.Spread) and float(s.Spread[j]) > 0 else float(C.wk_iSimSpread)
+        spread = spread_points * s.mintick
         w.dayLocked = w.slToday >= C.wk_iMaxSL or (w.closedToday and C.wk_iOneTrade)   # evalue AVANT le reset de jour (comme le Pine)
         d_ = ldt(tclose, C.wk_iSessTZ); dk = d_.year * 10000 + d_.month * 100 + d_.day
         if dk != w.curDay:
@@ -1079,7 +1084,7 @@ class Engine:
         atrPips = atrPrev / wpip if wpip > 0 else 0.0
         stopPips = max(basePips, math.ceil(atrPips * C.wk_iAtrMult)) if not np.isnan(atrPips) else basePips
         stopDist = stopPips * wpip
-        spreadOK = C.wk_iSimSpread <= C.wk_iMaxSpread
+        spreadOK = spread_points <= C.wk_iMaxSpread
         # Existing Wick trades are managed above even when the strategy is OFF.
         # This switch gates only the creation of a new Wick entry.
         if s.bot.strat_sim_enabled(4, s.sym) and (not w.inTrade) and sessOK and (not w.dayLocked) and sigDir != 0 and score >= C.wk_iScoreMin and spreadOK and stopDist > 0:
@@ -2279,13 +2284,24 @@ class Bot:
                 headers=headers,timeout=10)
             active.raise_for_status()
             for row in active.json():
-                params=row.get("params") or {}; sym=row.get("symbol")
+                params=dict(row.get("params") or {}); sym=row.get("symbol"); strat=row.get("strategy")
                 if not isinstance(params,dict) or not sym: continue
-                s.strategy_params.setdefault(sym,{}).update({k:v for k,v in params.items() if k in Cfg().defaults})
+                # Backward compatibility: migrate the former shared Asian RR value
+                # into the dedicated key for the stored strategy.
+                if "arRRFixed" in params:
+                    legacy_rr=params.get("arRRFixed")
+                    target_rr={"asian_reint":"arReintRRFixed","asian_brk":"arBrkRRFixed"}.get(strat)
+                    if target_rr and target_rr not in params: params[target_rr]=legacy_rr
+                valid={k:v for k,v in params.items() if k in Cfg().defaults and k!="arRRFixed"}
                 E=s.engines.get(sym)
-                if E is not None and not (row.get("strategy")=="wick" and E.wk.inTrade):
-                    for k,v in params.items():
-                        if k in E.C.defaults: E.C.set(k,v)
+                sid=STRATEGY_IDS.get(strat)
+                has_open_live=any(x.get("sym")==sym and int(x.get("strat",0) or 0)==sid for x in s.live.values())
+                has_open_sim=bool(E is not None and any(getattr(getattr(x,"sig",None),"strat",None)==sid for x in getattr(E,"openSims",[])))
+                has_open_wick=bool(strat=="wick" and E is not None and E.wk.inTrade)
+                if has_open_live or has_open_sim or has_open_wick: continue
+                s.strategy_params.setdefault(sym,{}).update(valid)
+                if E is not None:
+                    for k,v in valid.items(): E.C.set(k,v)
         except Exception as ex:
             s.log("Lecture controles/parametres strategie: %s"%str(ex)[:140])
 
@@ -2338,8 +2354,8 @@ class Bot:
                     if existing.json(): continue
                     sid=STRATEGY_IDS[strat]
                     keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
-                          "asian_reint":["arMinSweep","arMinRatio","arRRFixed"],
-                          "asian_brk":["arRetestTol","arRetestMax","arRRFixed"],
+                          "asian_reint":["arMinSweep","arMinRatio","arReintRRFixed"],
+                          "asian_brk":["arRetestTol","arRetestMax","arBrkRRFixed"],
                           "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
                     source_cfg=Cfg(); source_cfg.v.update(s.C.v)
                     active_params=dict(s.strategy_params.get(sym,{}))
@@ -2411,7 +2427,19 @@ class Bot:
                 sym=p["symbol"]; strat=p["strategy"]; params=p.get("proposed_params") or {}
                 if not isinstance(params,dict) or not params: continue
                 E=s.engines.get(sym)
-                if strat=="wick" and E is not None and (E.wk.inTrade or any(x.get("sym")==sym and x.get("strat")==4 for x in s.live.values())):
+                sid=STRATEGY_IDS.get(strat)
+                # Apply approved parameters only after this pair/strategy has no
+                # live or simulated position still being managed.
+                has_open_live=any(
+                    x.get("sym")==sym and int(x.get("strat",0) or 0)==sid
+                    for x in s.live.values()
+                )
+                has_open_sim=bool(E is not None and any(
+                    getattr(getattr(x,"sig",None),"strat",None)==sid
+                    for x in getattr(E,"openSims",[])
+                ))
+                has_open_wick=bool(strat=="wick" and E is not None and E.wk.inTrade)
+                if has_open_live or has_open_sim or has_open_wick:
                     continue
                 valid={k:v for k,v in params.items() if k in Cfg().defaults}
                 if not valid: continue
