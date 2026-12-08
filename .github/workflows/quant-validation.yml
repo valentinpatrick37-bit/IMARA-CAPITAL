@@ -1,0 +1,52 @@
+name: IMARA Quant Validation
+
+on:
+  push:
+    branches:
+      - feature/quant-optimizer-30-60d
+      - feature/pair-strategy-risk-eurjpy
+  pull_request:
+    branches:
+      - feature/pair-strategy-risk-eurjpy
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  python-optimizer:
+    name: Python replay and optimizer tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install bot CI dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r bots/requirements-ci.txt
+          python -m pip install certifi
+      - name: Compile bot and optimizer
+        run: |
+          python -m py_compile bots/imara_bot_remote_switches_fixed.py bots/strategy_governor.py bots/strategy_optimizer.py
+      - name: Run strategy governor and optimizer tests
+        run: python -m unittest bots.tests.test_strategy_governor_optimizer -v
+      - name: Run RiskGuard tests
+        run: |
+          IMARA_BOT_FILE="$PWD/bots/imara_bot_remote_switches_fixed.py" python bots/test_riskguard.py
+  flutter-validation:
+    name: Flutter analyze and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install Flutter dependencies
+        run: flutter pub get
+      - name: Analyze Flutter app
+        run: flutter analyze --no-fatal-infos
+      - name: Run Flutter tests
+        run: flutter test
