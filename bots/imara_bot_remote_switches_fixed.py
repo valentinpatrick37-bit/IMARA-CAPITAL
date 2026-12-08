@@ -2037,7 +2037,7 @@ class Bot:
         # strat_enabled() in process_new(), and risk_pct() applies the multiplier.
         # This is required for OFF -> PROBATION recovery to ever collect evidence.
         if not s.C.optimizer_all_strategies and s.C.governor_on:
-            return s.strategy_enabled(sym, strat)
+            return s.risk.strategy_enabled(sym, strat)
         if not s.C.optimizer_all_strategies:
             return s.strat_enabled(strat, sym)
         key = {1: "optimizer_ema_on", 2: "optimizer_asian_reint_on", 3: "optimizer_asian_brk_on", 4: "optimizer_wick_on"}.get(strat)
