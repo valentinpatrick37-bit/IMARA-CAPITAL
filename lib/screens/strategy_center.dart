@@ -157,11 +157,17 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final baseline = period['baseline'] is Map ? Map<String,dynamic>.from(period['baseline']) : <String,dynamic>{};
     final baseTrain = baseline['train'] is Map ? Map<String,dynamic>.from(baseline['train']) : <String,dynamic>{};
     final baseTest = baseline['test'] is Map ? Map<String,dynamic>.from(baseline['test']) : <String,dynamic>{};
+    final window30 = period['window_30d'] is Map ? Map<String,dynamic>.from(period['window_30d']) : test;
+    final window60 = period['window_60d'] is Map ? Map<String,dynamic>.from(period['window_60d']) : <String,dynamic>{};
+    final base30 = baseline['window_30d'] is Map ? Map<String,dynamic>.from(baseline['window_30d']) : baseTest;
+    final base60 = baseline['window_60d'] is Map ? Map<String,dynamic>.from(baseline['window_60d']) : <String,dynamic>{};
     final heading = p['symbol'].toString() + ' · ' + strategyLabel(p['strategy']);
-    final trainText = 'Train : ' + fmt(train['net_r']) + 'R · DD ' + fmt(train['max_dd_r']) + 'R · PF ' + fmt(train['profit_factor']);
-    final testText = 'Test optimisé : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · PF ' + fmt(test['profit_factor']);
-    final baselineText = 'Actuel : train ' + fmt(baseTrain['net_r']) + 'R / DD ' + fmt(baseTrain['max_dd_r']) +
-      'R · test ' + fmt(baseTest['net_r']) + 'R / DD ' + fmt(baseTest['max_dd_r']) + 'R';
+    final trainText = 'Entraînement 30j précédents : ' + fmt(train['net_r']) + 'R · DD ' + fmt(train['max_dd_r']) + 'R · PF ' + fmt(train['profit_factor']);
+    final testText = 'Validation 30j récents : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · PF ' + fmt(test['profit_factor']);
+    final window30Text = 'Optimisé · 30 jours : ' + fmt(window30['net_r']) + 'R · DD ' + fmt(window30['max_dd_r']) + 'R · Exp ' + fmt(window30['expectancy_r']) + 'R';
+    final window60Text = 'Optimisé · 60 jours : ' + fmt(window60['net_r']) + 'R · DD ' + fmt(window60['max_dd_r']) + 'R · PF ' + fmt(window60['profit_factor']);
+    final baselineText = 'Paramètres actuels · 30j : ' + fmt(base30['net_r']) + 'R / DD ' + fmt(base30['max_dd_r']) +
+      'R · 60j : ' + fmt(base60['net_r']) + 'R / DD ' + fmt(base60['max_dd_r']) + 'R';
     final paramsText = params.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
     final currentText = current.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
     final status = p['status'].toString();
@@ -175,6 +181,8 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       Text(baselineText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       Text(trainText, style: const TextStyle(fontSize: 12)),
       Text(testText, style: const TextStyle(fontSize: 12)),
+      Text(window30Text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+      Text(window60Text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       const SizedBox(height: 5),
       Text('Actuels : ' + currentText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       Text('Proposés : ' + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
