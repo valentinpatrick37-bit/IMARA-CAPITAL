@@ -2431,7 +2431,16 @@ class Bot:
                 if available_start > evaluation_start:
                     s.log("Optimiseur %s : historique trop court pour 60 jours (disponible %.1f jours)."%
                           (sym,(evaluation_end-available_start)/86400.0)); continue
-                fingerprint="%s|%s|%s|%s|%s|60d"%(aid,broker,sym,len(dc),evaluation_end)
+                # Fingerprint actual candle content and execution-cost assumptions.
+                # Row count + last timestamp alone can collide after broker history corrections.
+                hash_cols=[col for col in ("time","open","high","low","close","tick_volume","spread","real_volume") if col in dc.columns]
+                if not all(col in hash_cols for col in ("time","open","high","low","close")):
+                    s.log("Optimiseur %s : colonnes OHLC/time incomplètes, hash fiable impossible."%sym); continue
+                candle_digest=hashlib.sha256(pd.util.hash_pandas_object(dc[hash_cols],index=True).values.tobytes()).hexdigest()
+                cost_signature="%s|%s|%s|%s|%s"%(s.C.chart_tf,
+                    float(s.C.optimizer_commission_per_lot),float(s.C.optimizer_slippage_points),
+                    float(s.C.wk_iSimSpread),float(getattr(info,"point",0.0)))
+                fingerprint="%s|%s|%s|%s|%s|60d|%s|%s"%(aid,broker,sym,len(dc),evaluation_end,candle_digest,cost_signature)
                 data_hash=hashlib.sha256(fingerprint.encode()).hexdigest()
                 for strat in ("ema","asian_reint","asian_brk","wick"):
                     if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
