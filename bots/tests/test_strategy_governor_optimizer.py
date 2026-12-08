@@ -1,6 +1,22 @@
 import unittest
 from bots.strategy_governor import StrategyGovernor
 from bots.strategy_optimizer import metrics, optimize, robustness_score
+from bots.imara_bot_remote_switches_fixed import resolve_stop_fill
+
+class StopGapExecutionTests(unittest.TestCase):
+    def test_long_gap_through_stop_fills_at_open(self):
+        self.assertEqual(resolve_stop_fill(1, 99.0, 97.0, 101.0, 96.0), 97.0)
+
+    def test_short_gap_through_stop_fills_at_open(self):
+        self.assertEqual(resolve_stop_fill(-1, 101.0, 103.0, 104.0, 99.0), 103.0)
+
+    def test_intrabar_stop_without_gap_fills_at_stop(self):
+        self.assertEqual(resolve_stop_fill(1, 99.0, 100.0, 102.0, 98.0), 99.0)
+        self.assertEqual(resolve_stop_fill(-1, 101.0, 100.0, 102.0, 98.0), 101.0)
+
+    def test_untriggered_stop_returns_none(self):
+        self.assertIsNone(resolve_stop_fill(1, 99.0, 100.0, 102.0, 99.5))
+
 
 class GovernorTests(unittest.TestCase):
     def test_manual_off_overrides_auto(self):
