@@ -2411,7 +2411,19 @@ class Bot:
                 sym=p["symbol"]; strat=p["strategy"]; params=p.get("proposed_params") or {}
                 if not isinstance(params,dict) or not params: continue
                 E=s.engines.get(sym)
-                if strat=="wick" and E is not None and (E.wk.inTrade or any(x.get("sym")==sym and x.get("strat")==4 for x in s.live.values())):
+                sid=STRATEGY_IDS.get(strat)
+                # Apply approved parameters only after this pair/strategy has no
+                # live or simulated position still being managed.
+                has_open_live=any(
+                    x.get("sym")==sym and int(x.get("strat",0) or 0)==sid
+                    for x in s.live.values()
+                )
+                has_open_sim=bool(E is not None and any(
+                    getattr(getattr(x,"sig",None),"strat",None)==sid
+                    for x in getattr(E,"openSims",[])
+                ))
+                has_open_wick=bool(strat=="wick" and E is not None and E.wk.inTrade)
+                if has_open_live or has_open_sim or has_open_wick:
                     continue
                 valid={k:v for k,v in params.items() if k in Cfg().defaults}
                 if not valid: continue
