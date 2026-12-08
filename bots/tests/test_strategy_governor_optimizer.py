@@ -163,6 +163,9 @@ class OptimizerWindowTests(unittest.TestCase):
         self.assertEqual([m["trades"] for m in result["best"]["fold_test"]], [10, 10, 10])
         self.assertTrue(all(m["expectancy_r"] > 0 for m in result["best"]["fold_test"]))
         self.assertEqual(result["best"]["window_60d"]["trades"], 60)
+        # Overlapping training folds must not inflate the aggregate training sample.
+        self.assertEqual(result["best"]["train"]["trades"], 50)
+        self.assertEqual(result["baseline"]["train"]["trades"], 50)
 
     def test_walk_forward_rejects_candidate_with_negative_final_fold(self):
         def evaluate(_params):
