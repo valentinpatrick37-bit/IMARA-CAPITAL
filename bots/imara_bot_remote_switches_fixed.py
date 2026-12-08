@@ -17,6 +17,14 @@ Backtest :       python imara_bot.py --backtest XAUUSD      (rejoue le moteur su
 - Teste d'abord sur un compte DEMO.
 """
 import os, sys, json, math, time, re, threading, queue, argparse, traceback
+
+# Headless Windows consoles may use cp1252 ("charmap"), which cannot encode
+# Telegram/status emojis. Keep UTF-8 logs and never let console encoding stop the bot.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except (AttributeError, OSError, ValueError):
+        pass
 from datetime import datetime, timezone, timedelta
 from functools import lru_cache
 from types import SimpleNamespace
