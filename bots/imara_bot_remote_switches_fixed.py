@@ -501,6 +501,31 @@ def round_turn_slippage_r(points_per_side, point_size, risk_price):
     point = max(0.0, float(point_size or 0.0))
     return (2.0 * points * point) / risk
 
+
+def ohlc_exit_fill(side, open_price, high, low, stop, target=None):
+    """Return (fill_price, reason) for one OHLC bar using executable gap fills.
+
+    Opening gaps are resolved at the open before considering later intrabar
+    extremes. Without an opening gap, ambiguous stop/target touches are
+    resolved stop-first because OHLC data cannot establish tick order.
+    """
+    is_long = int(side) == 1
+    stop_hit = low <= stop if is_long else high >= stop
+    stop_gapped = open_price <= stop if is_long else open_price >= stop
+    if stop_hit and stop_gapped:
+        return (min(open_price, stop) if is_long else max(open_price, stop), "SL")
+
+    target_hit = target is not None and (high >= target if is_long else low <= target)
+    target_gapped = target is not None and (open_price >= target if is_long else open_price <= target)
+    if target_hit and target_gapped:
+        return (max(open_price, target) if is_long else min(open_price, target), "TP")
+
+    if stop_hit:
+        return (stop, "SL")
+    if target_hit:
+        return (target, "TP")
+    return None
+
 def mg(C, kind, fx=False):
     if kind == "ema":
         return SimpleNamespace(useBE=C.useBE, beT=C.beTriggerR, beP=C.beProfitR, useTr=C.useTrail, trT=C.trailTriggerR,
@@ -1079,10 +1104,10 @@ class Engine:
             hitSL = lo <= w.sl if isBuy else hi >= w.sl
             hitTP = w.tp is not None and (hi >= w.tp if isBuy else lo <= w.tp)
             ex = None; why = ""
-            if hitSL:
-                ex = min(op, w.sl) if isBuy else max(op, w.sl); why = ["SL", "BE", "LOCK", "TRAIL"][w.stage]
-            elif hitTP:
-                ex = max(op, w.tp) if isBuy else min(op, w.tp); why = "TP"
+            gap_or_touch = ohlc_exit_fill(w.dir, op, hi, lo, w.sl, w.tp)
+            if gap_or_touch is not None:
+                ex, exit_kind = gap_or_touch
+                why = (["SL", "BE", "LOCK", "TRAIL"][w.stage] if exit_kind == "SL" else "TP")
             elif C.wk_iMaxBars > 0 and s.bidx - w.bar >= C.wk_iMaxBars:
                 ex = cl; why = "TIME"
             if ex is None:
