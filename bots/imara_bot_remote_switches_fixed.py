@@ -1935,6 +1935,7 @@ class Bot:
         return 1.0
 
     def get_engine(s, sym):
+        C = s.C
         if sym not in s.engines:
             if not mt5.symbol_select(sym, True): raise RuntimeError("Symbole introuvable chez le broker : %s" % sym)
             E = Engine(s, sym)
