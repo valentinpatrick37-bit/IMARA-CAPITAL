@@ -18,6 +18,27 @@ GRIDS = {
 }
 STRAT_ID = {"ema": 1, "asian_reint": 2, "asian_brk": 3, "wick": 4}
 
+def validate_proposal_params(strategy: str, params: dict) -> dict | None:
+    """Accept only the exact, finite parameter grid emitted for this strategy.
+
+    Optimizer proposals are user-reviewable in the app, so the bot must not
+    trust the JSON payload merely because its keys exist in the config schema.
+    """
+    grid = GRIDS.get(strategy)
+    if not isinstance(params, dict) or not grid or set(params) != set(grid):
+        return None
+    validated = {}
+    for key, allowed in grid.items():
+        value = params.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        number = float(value)
+        if not math.isfinite(number) or not any(number == float(candidate) for candidate in allowed):
+            return None
+        validated[key] = int(number) if all(isinstance(candidate, int) for candidate in allowed) else number
+    return validated
+
+
 
 def _timestamp(row, field):
     try:
