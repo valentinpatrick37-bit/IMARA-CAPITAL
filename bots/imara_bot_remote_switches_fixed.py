@@ -186,7 +186,9 @@ P(G, "arRetestTol", 15.0, "Breakout : tolerance retest (pips)")
 P(G, "arSLBuf", 50.0, "Buffer SL (pips)")
 P(G, "arTpMode", "Fixed RR", "Mode TP", ["Opposite Range", "Range Projection", "Fixed RR"])
 P(G, "arTpMult", 1.0, "Projection du range : multiple")
-P(G, "arRRFixed", 7.0, "RR fixe")
+P(G, "arRRFixed", 7.0, "RR fixe historique (compatibilité)")
+P(G, "arReintRRFixed", 7.0, "RR fixe Asian Reintegration")
+P(G, "arBrkRRFixed", 7.0, "RR fixe Asian Breakout")
 
 G = "10 Asian - BE / Trailing"
 P(G, "arUseBE", True, "Gold/BTC : Activer BE")
@@ -662,10 +664,12 @@ class ArM:
                         d_ = (e_ - sl_) if isL else (sl_ - e_)
                         if d_ > 0:
                             if isL:
-                                tp_ = E.arHigh if tpm == "Opposite Range" else (e_ + (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ + C.arRRFixed * d_)
+                                rr_fixed = C.arReintRRFixed if fk else C.arBrkRRFixed
+                                tp_ = E.arHigh if tpm == "Opposite Range" else (e_ + (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ + rr_fixed * d_)
                                 tp_ = max(tp_, e_ + E.mintick); rr_ = (tp_ - e_) / d_
                             else:
-                                tp_ = E.arLow if tpm == "Opposite Range" else (e_ - (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ - C.arRRFixed * d_)
+                                rr_fixed = C.arReintRRFixed if fk else C.arBrkRRFixed
+                                tp_ = E.arLow if tpm == "Opposite Range" else (e_ - (E.arHigh - E.arLow) * C.arTpMult if tpm == "Range Projection" else e_ - rr_fixed * d_)
                                 tp_ = min(tp_, e_ - E.mintick); rr_ = (e_ - tp_) / d_
                             slp = d_ / pip; rng = (E.arHigh - E.arLow) / pip
                             sc = E.ar_score(fk, rng, s.swD, s.swR, s.reen, s.rtb, slp, E.cur["adxH"])
