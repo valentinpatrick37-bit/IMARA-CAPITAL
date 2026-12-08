@@ -2404,6 +2404,8 @@ class Bot:
         s.optimizer_thread.start()
 
     def run_optimizer(s):
+        completed=False
+        processed_any=False
         try:
             cfg=s._sb_cfg()
             if not cfg:
@@ -2421,6 +2423,7 @@ class Bot:
                 dh=s.fetch(sym,s.C.htfTimeframe,max(1500,bars//ratio+300))
                 db=s.fetch(sym,s.C.wk_iBiasTF,5000); dm=s.fetch(sym,"M15",5000)
                 if dh is None or db is None or dm is None: continue
+                processed_any=True
                 # Evaluate the latest 60 calendar days, using the earlier 30d for
                 # candidate selection and the latest 30d as an untouched holdout.
                 # The full candle frame is retained above the window for indicator warm-up.
@@ -2446,11 +2449,15 @@ class Bot:
                     if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
                     recent=(datetime.now(timezone.utc)-timedelta(days=int(s.C.optimizer_refresh_days))).isoformat()
                     existing=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
-                        params={"select":"id","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,
-                                "created_at":"gte."+recent,"status":"in.(pending,accepted,applied,rejected)","limit":"1"},
+                        params={"select":"id,data_hash,status","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,
+                                "created_at":"gte."+recent,"status":"in.(pending,accepted,applied,rejected)","limit":"20"},
                         headers=headers,timeout=10)
                     existing.raise_for_status()
-                    if existing.json(): continue
+                    # A rejected proposal blocks only the exact same market-data /
+                    # cost fingerprint. Fresh candles or changed cost assumptions
+                    # must be allowed to generate a genuinely new candidate.
+                    if any(row.get("data_hash")==data_hash for row in existing.json()):
+                        continue
                     sid=STRATEGY_IDS[strat]
                     keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
                           "asian_reint":["arMinSweep","arMinRatio","arReintRRFixed"],
@@ -2511,11 +2518,15 @@ class Bot:
                         "metadata":{"proposal":best,"data_hash":data_hash},
                         "dedupe_key":"optimizer|%s|%s|%s"%(sym,strat,data_hash)}
                     requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+            completed=processed_any
         except Exception as ex:
             s.log("Optimiseur : %s"%(str(ex)[:220]))
         finally:
             s.optimizer_busy=False
-            s.optimizer_last_run=time.time()
+            # Retry transient setup/data failures in six hours instead of
+            # suppressing optimization for the full 30-day refresh interval.
+            refresh=max(1,int(s.C.optimizer_refresh_days))*86400
+            s.optimizer_last_run=time.time() if completed else time.time()-max(0,refresh-6*3600)
 
     def poll_optimizer_approvals(s):
         cfg=s._sb_cfg()
