@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 # The production bot imports sibling modules by filename.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from imara_bot_remote_switches_fixed import Sim
+from imara_bot_remote_switches_fixed import Sim, round_turn_slippage_r
 
 
 class SimReplayFillTests(unittest.TestCase):
@@ -48,6 +48,13 @@ class SimReplayFillTests(unittest.TestCase):
         sim.manage(o=97.5, h=100.0, l=97.0, t=11)
         self.assertEqual(sim.stat, -1)
         self.assertAlmostEqual(sim.R, -2.5)
+
+    def test_slippage_is_charged_on_entry_and_exit(self):
+        # 2 broker points per side, 0.00001 price per point, 0.001 stop distance.
+        self.assertAlmostEqual(round_turn_slippage_r(2.0, 0.00001, 0.001), 0.04)
+
+    def test_slippage_zero_disables_execution_cost(self):
+        self.assertEqual(round_turn_slippage_r(0.0, 0.00001, 0.001), 0.0)
 
 
 if __name__ == "__main__":
