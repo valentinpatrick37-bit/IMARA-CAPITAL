@@ -12,10 +12,10 @@ from statistics import pstdev
 from typing import Callable
 
 GRIDS = {
-    "ema": {"qualityM5": [65, 70, 75], "tpM5R": [1.5, 2.0, 2.5], "pbSLBufferPips": [5.0, 8.0, 10.0]},
-    "asian_reint": {"arMinSweep": [5.0, 10.0, 15.0], "arMinRatio": [1.2, 1.5, 2.0], "arReintRRFixed": [2.0, 3.0, 4.0]},
-    "asian_brk": {"arRetestTol": [10.0, 15.0, 20.0], "arRetestMax": [10, 15, 20], "arBrkRRFixed": [2.0, 3.0, 4.0]},
-    "wick": {"wk_iScoreMin": [65, 70, 75], "wk_iAtrMult": [0.2, 0.3, 0.4], "wk_iTrailR": [1.0, 1.5, 2.0]},
+    "ema": {"qualityM5": [60, 65, 70, 75], "tpM5R": [1.5, 2.0, 2.5, 3.0], "pbSLBufferPips": [5.0, 8.0, 10.0, 12.0]},
+    "asian_reint": {"arMinSweep": [5.0, 10.0, 15.0, 20.0], "arMinRatio": [1.2, 1.5, 2.0, 2.5], "arReintRRFixed": [1.5, 2.0, 3.0, 4.0]},
+    "asian_brk": {"arRetestTol": [8.0, 12.0, 16.0, 20.0], "arRetestMax": [8, 12, 16, 20], "arBrkRRFixed": [1.5, 2.0, 3.0, 4.0]},
+    "wick": {"wk_iScoreMin": [60, 65, 70, 75], "wk_iAtrMult": [0.2, 0.3, 0.4, 0.5], "wk_iTrailR": [1.0, 1.5, 2.0, 2.5]},
 }
 STRAT_ID = {"ema": 1, "asian_reint": 2, "asian_brk": 3, "wick": 4}
 
@@ -79,12 +79,20 @@ def metrics(rows):
             "win_rate": 0.0, "max_loss_streak": 0, "monthly_stability": 0.0,
         }
     equity = peak = drawdown = gross_profit = gross_loss = 0.0
+    # Standardized fractional-equity curve: 1% risk per 1R, independent of
+    # account settings. This makes candidates comparable without changing risk.
+    pct_equity = pct_peak = 100.0
+    pct_drawdown = 0.0
     months = {}
     wins = 0
     for row, value in zip(rows, rs):
         equity += value
         peak = max(peak, equity)
         drawdown = max(drawdown, peak - equity)
+        pct_equity *= max(0.0, 1.0 + value * 0.01)
+        pct_peak = max(pct_peak, pct_equity)
+        if pct_peak > 0:
+            pct_drawdown = max(pct_drawdown, (pct_peak - pct_equity) / pct_peak * 100.0)
         gross_profit += max(0.0, value)
         gross_loss += abs(min(0.0, value))
         wins += value > 0
@@ -97,6 +105,8 @@ def metrics(rows):
     return {
         "trades": len(rs), "net_r": round(net, 4),
         "expectancy_r": round(net / len(rs), 4), "max_dd_r": round(drawdown, 4),
+        "max_dd_pct_at_1pct_risk": round(pct_drawdown, 4),
+        "return_pct_at_1pct_risk": round(pct_equity - 100.0, 4),
         "profit_factor": round(pf, 4), "recovery": round(net / drawdown, 4) if drawdown else (99.0 if net > 0 else 0.0),
         "win_rate": round(wins / len(rs), 4), "max_loss_streak": _max_loss_streak(rs),
         "monthly_stability": round(pstdev(month_values), 4) if len(month_values) > 1 else 0.0,
@@ -104,13 +114,19 @@ def metrics(rows):
 
 
 def robustness_score(m):
-    """Reward net R and expectancy; explicitly penalize drawdown and instability."""
-    return (
-        m["net_r"] * 0.35 + min(m["recovery"], 10.0) * 2.0
-        + min(m["profit_factor"], 5.0) * 1.5 + m["expectancy_r"] * 10.0
-        - m["max_dd_r"] * 0.8 - m["monthly_stability"] * 0.25
-        - max(0, m["max_loss_streak"] - 3) * 0.15
-    )
+    """Bounded risk-adjusted ranking; sample size tempers small-sample winners."""
+    sample_factor = math.sqrt(m["trades"] / (m["trades"] + 30.0)) if m["trades"] else 0.0
+    expectancy = max(-2.0, min(2.0, m["expectancy_r"]))
+    recovery = min(max(0.0, m["recovery"]), 5.0)
+    profit_factor = min(max(0.0, m["profit_factor"]), 3.0)
+    dd_penalty = min(m["max_dd_r"], 30.0) * 0.8
+    pct_dd_penalty = min(m.get("max_dd_pct_at_1pct_risk", 0.0), 50.0) * 0.12
+    stability_penalty = min(m["monthly_stability"], 20.0) * 0.25
+    streak_penalty = max(0, m["max_loss_streak"] - 3) * 0.35
+    return round(sample_factor * (
+        expectancy * 8.0 + recovery * 2.0 + profit_factor * 1.5
+        - dd_penalty - pct_dd_penalty - stability_penalty - streak_penalty
+    ), 6)
 
 
 def candidate_grid(strategy, base):
