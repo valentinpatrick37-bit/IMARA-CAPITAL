@@ -1200,8 +1200,9 @@ class Fonda:
     """Consommateur du FONDA central. Aucun score n'est calculé depuis les symboles MT5 du broker."""
     def __init__(s, bot):
         s.bot = bot; s.C = bot.C
-        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "usd": "INDISPONIBLE"}
-        s.sc = {"gold": None, "eur": None, "usd": None, "xauusd": None, "eurusd": None}
+        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "gbp": "INDISPONIBLE", "jpy": "INDISPONIBLE", "usd": "INDISPONIBLE"}
+        s.sc = {"gold": None, "eur": None, "gbp": None, "jpy": None, "usd": None,
+                "xauusd": None, "eurusd": None, "gbpusd": None, "usdjpy": None}
         s.upd = 0.0; s.src = "Supabase FONDA indisponible"
         s.events = []; s.ev_upd = 0.0; s.recap_done = set()
         s.available = False; s.quality = "NONE"; s.error = "FONDA central non chargé"
@@ -1209,9 +1210,12 @@ class Fonda:
         s.rows = {}
 
     def asset(s, sym):
-        up = sym.upper()
+        """Map broker symbols (including suffixes) to centrally scored FONDA assets."""
+        up = str(sym or "").upper()
         if any(k in up for k in ("XAU", "GOLD")): return "gold"
         if "EURUSD" in up: return "eur"
+        if "GBPUSD" in up: return "gbp"
+        if "USDJPY" in up: return "jpy"
         return None
 
     def direction(s, sym):
@@ -1262,8 +1266,9 @@ class Fonda:
     def refresh(s):
         old = dict(s.st); s.upd = time.time()
         s.available = False; s.quality = "NONE"; s.error = None
-        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "usd": "INDISPONIBLE"}
-        s.sc = {"gold": None, "eur": None, "usd": None, "xauusd": None, "eurusd": None}
+        s.st = {"gold": "INDISPONIBLE", "eur": "INDISPONIBLE", "gbp": "INDISPONIBLE", "jpy": "INDISPONIBLE", "usd": "INDISPONIBLE"}
+        s.sc = {"gold": None, "eur": None, "gbp": None, "jpy": None, "usd": None,
+                "xauusd": None, "eurusd": None, "gbpusd": None, "usdjpy": None}
         s.rows = {}; s.age_min = None
         try:
             url, key, uid, headers = s._cfg()
@@ -1290,7 +1295,7 @@ class Fonda:
             latest = {}
             for row in rows:
                 symbol = str(row.get("symbol") or "").upper()
-                if symbol in ("XAUUSD", "EURUSD") and symbol not in latest:
+                if symbol in ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY") and symbol not in latest:
                     latest[symbol] = row
 
             now = time.time()
@@ -1302,10 +1307,13 @@ class Fonda:
                 final_score = s._score(row.get("final_score"))
                 fusion_quality = str(row.get("fusion_quality") or "NONE").upper()
                 if final_score is None or fusion_quality == "NONE": continue
-                asset = "gold" if symbol == "XAUUSD" else "eur"
+                asset, score_key = {
+                    "XAUUSD": ("gold", "xauusd"), "EURUSD": ("eur", "eurusd"),
+                    "GBPUSD": ("gbp", "gbpusd"), "USDJPY": ("jpy", "usdjpy"),
+                }[symbol]
                 s.rows[symbol] = row
                 s.sc[asset] = final_score
-                s.sc["xauusd" if symbol == "XAUUSD" else "eurusd"] = final_score
+                s.sc[score_key] = final_score
                 # Le seuil vient des paramètres globaux de l'app, relus ci-dessus.
                 s.st[asset] = s._label(final_score)
                 s.age_min = age if s.age_min is None else min(s.age_min, age)
@@ -1349,8 +1357,8 @@ class Fonda:
             s.bot.log("FONDA central : %s" % s.error)
 
         if s.st != old and s.C.tg_ev_fonda and s.bot.started:
-            s.bot.tg("📊 FONDA CENTRAL mis à jour\nOR : %s | EURUSD : %s | USD : %s\nQualité : %s | Source : %s" %
-                     (s.st["gold"], s.st["eur"], s.st["usd"], s.quality, s.src))
+            s.bot.tg("📊 FONDA CENTRAL mis à jour\nOR : %s | EURUSD : %s | GBPUSD : %s | USDJPY : %s | USD : %s\nQualité : %s | Source : %s" %
+                     (s.st["gold"], s.st["eur"], s.st["gbp"], s.st["jpy"], s.st["usd"], s.quality, s.src))
 
     def load_news(s):
         C = s.C; ev = []; now = datetime.now(timezone.utc)
