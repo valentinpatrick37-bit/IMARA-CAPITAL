@@ -2315,8 +2315,17 @@ class Bot:
                 dh=s.fetch(sym,s.C.htfTimeframe,max(1500,bars//ratio+300))
                 db=s.fetch(sym,s.C.wk_iBiasTF,5000); dm=s.fetch(sym,"M15",5000)
                 if dh is None or db is None or dm is None: continue
-                cutoff=int(dc["time"].iloc[int(len(dc)*0.70)])
-                fingerprint="%s|%s|%s|%s|%s"%(aid,broker,sym,len(dc),int(dc["time"].iloc[-1]))
+                # Evaluate the latest 60 calendar days, using the earlier 30d for
+                # candidate selection and the latest 30d as an untouched holdout.
+                # The full candle frame is retained above the window for indicator warm-up.
+                evaluation_end=int(dc["time"].iloc[-1])
+                validation_start=evaluation_end-30*86400
+                evaluation_start=evaluation_end-60*86400
+                available_start=int(dc["time"].iloc[0])
+                if available_start > evaluation_start:
+                    s.log("Optimiseur %s : historique trop court pour 60 jours (disponible %.1f jours)."%
+                          (sym,(evaluation_end-available_start)/86400.0)); continue
+                fingerprint="%s|%s|%s|%s|%s|60d"%(aid,broker,sym,len(dc),evaluation_end)
                 data_hash=hashlib.sha256(fingerprint.encode()).hexdigest()
                 for strat in ("ema","asian_reint","asian_brk","wick"):
                     if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
@@ -2351,7 +2360,8 @@ class Bot:
                         engine.update_data(dc,dh,db,dm); engine.process_new()
                         return [r for r in engine.history_rows() if int(r.get("strat",0))==sid]
                     try:
-                        result=optimize_parameters(strat,base,evaluate,split_time=cutoff,
+                        result=optimize_parameters(strat,base,evaluate,
+                            window_start=evaluation_start,split_time=validation_start,window_end=evaluation_end+1,
                             min_train_trades=int(s.C.optimizer_min_train_trades),
                             min_test_trades=int(s.C.optimizer_min_test_trades))
                     except Exception as ex:
@@ -2362,9 +2372,12 @@ class Bot:
                     proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
                         "status":"pending","current_params":base,"proposed_params":best["params"],
                         "train_metrics":best["train"],"test_metrics":best["test"],
-                        "sample_size":best["train"]["trades"]+best["test"]["trades"],
-                        "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc),
-                                       "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
+                        "sample_size":best["window_60d"]["trades"],
+                        "data_period":{"from":evaluation_start,"to":evaluation_end,"bars":len(dc),
+                                       "evaluation_days":60,"training_days":30,"validation_days":30,
+                                       "timeframe":s.C.chart_tf,
+                                       "window_30d":best["window_30d"],"window_60d":best["window_60d"],
+                                       "cost_model":"Spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configurée %.2f/lot"%float(s.C.optimizer_commission_per_lot),
                                        "baseline":result.get("baseline",{})},
                         "data_hash":data_hash}
                     pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
