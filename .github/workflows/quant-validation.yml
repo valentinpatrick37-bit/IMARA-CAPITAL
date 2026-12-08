@@ -32,6 +32,8 @@ jobs:
           python -m py_compile bots/imara_bot_remote_switches_fixed.py bots/strategy_governor.py bots/strategy_optimizer.py
       - name: Run strategy governor and optimizer tests
         run: python -m unittest bots.tests.test_strategy_governor_optimizer -v
+      - name: Run OHLC replay fill tests
+        run: python -m unittest bots.tests.test_sim_replay_fills -v
       - name: Run RiskGuard tests
         run: |
           IMARA_BOT_FILE="$PWD/bots/imara_bot_remote_switches_fixed.py" python bots/test_riskguard.py
