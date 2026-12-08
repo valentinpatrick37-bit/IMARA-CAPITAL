@@ -2320,6 +2320,25 @@ def _v13_slot(config: dict[str, Any], now: datetime) -> tuple[str, int, str]:
     return chosen[0], chosen[1], local.date().isoformat()
 
 
+def _build_fonda_technical_mapping(
+    dxy_h4: dict[str, Any], xau_h4: dict[str, Any], eur_h4: dict[str, Any],
+    gbp_h4: dict[str, Any], jpy_h4: dict[str, Any],
+) -> tuple[dict[str, float | None], dict[str, dict[str, Any]], str]:
+    """Map each tradable instrument to its own H4 score; keep DXY as USD context."""
+    feeds = {
+        "usd": dxy_h4, "eur": eur_h4, "gold": xau_h4, "xauusd": xau_h4,
+        "eurusd": eur_h4, "gbpusd": gbp_h4, "usdjpy": jpy_h4,
+    }
+    scores = {
+        key: (_numeric_value(feed.get("score")) if feed.get("available") else None)
+        for key, feed in feeds.items()
+    }
+    required = (dxy_h4, xau_h4, eur_h4, gbp_h4, jpy_h4)
+    available = sum(1 for feed in required if feed.get("available") and _numeric_value(feed.get("score")) is not None)
+    quality = "FULL" if available == len(required) else ("PARTIAL" if available else "NONE")
+    return scores, feeds, quality
+
+
 def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any], now: datetime) -> dict[str, Any]:
     from concurrent.futures import ThreadPoolExecutor
     half_life = float(config.get("surprise_half_life_hours", 48))
@@ -2430,30 +2449,9 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     gold_real = _v13_bucket(real_bps, 15.0, 6.0)
     gold_usd = _v13_bucket(usd_pct, 0.5, 0.15)
     spread_b = _v13_bucket(spread_bps, 12.0, 5.0)
-    dxy_score = _numeric_value(dxy_h4.get("score")) if dxy_h4.get("available") else None
-    xau_h4_score = _numeric_value(xau_h4.get("score")) if xau_h4.get("available") else None
-    eur_h4_score = _numeric_value(eur_h4.get("score")) if eur_h4.get("available") else None
-    gbp_h4_score = _numeric_value(gbp_h4.get("score")) if gbp_h4.get("available") else None
-    jpy_h4_score = _numeric_value(jpy_h4.get("score")) if jpy_h4.get("available") else None
-    # Each tradable instrument uses its own H4 history. DXY remains a separate USD context feed.
-    technical_scores = {
-        "usd": dxy_score,
-        "eur": eur_h4_score,
-        "gold": xau_h4_score,
-        "xauusd": xau_h4_score,
-        "eurusd": eur_h4_score,
-        "gbpusd": gbp_h4_score,
-        "usdjpy": jpy_h4_score,
-    }
-    technical_details = {
-        "usd": dxy_h4,
-        "eur": eur_h4,
-        "gold": xau_h4,
-        "xauusd": xau_h4,
-        "eurusd": eur_h4,
-        "gbpusd": gbp_h4,
-        "usdjpy": jpy_h4,
-    }
+    technical_scores, technical_details, technical_quality = _build_fonda_technical_mapping(
+        dxy_h4, xau_h4, eur_h4, gbp_h4, jpy_h4,
+    )
 
     auto: dict[str, dict[str, int | None]] = {
         "usd": {
@@ -2565,7 +2563,7 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         "auto_pillars": auto, "details": details, "partial_scores": partial, "coverage_weight_pct": coverage,
         "fonda_technical": {"scores": technical_scores, "details": technical_details,
                             "engine": "BOT FONDA H4 / EMA20-EMA50 / ATR14",
-                            "quality": "FULL" if all(v is not None for v in (xau_h4_score, eur_h4_score, gbp_h4_score, jpy_h4_score, dxy_score)) else ("PARTIAL" if any(v is not None for v in (xau_h4_score, eur_h4_score, gbp_h4_score, jpy_h4_score, dxy_score)) else "NONE")},
+                            "quality": technical_quality},
         "sources": {
             "ecb_yields": ecb_ok, "eu_calendar": eu_cal_ok, "us_calendar_consensus": us_cal_ok,
             "gb_calendar": gb_cal_ok, "jp_calendar": jp_cal_ok,
