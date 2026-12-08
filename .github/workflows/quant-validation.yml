@@ -1,5 +1,10 @@
 name: IMARA Quant Validation
 
+# Keep only the newest validation for this branch to conserve Actions minutes.
+concurrency:
+  group: imara-quant-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
