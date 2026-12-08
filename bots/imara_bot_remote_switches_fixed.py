@@ -518,17 +518,21 @@ class Sim:
     def _close(s, stat, R, t):
         s.stat = stat; s.R = R - s.cost_r; s.closeT = t
 
-    def manage(s, h, l, t):
+    def manage(s, o, h, l, t):
         if s.stat != 0 or s.risk <= 0:
             return
         d = s.dir; m = s.m; e = s.entry; r = s.risk
         trig = e + d * m.beT * r
-        slHit = (l <= s.stop) if d == 1 else (h >= s.stop)
+        # Conservative OHLC execution: stop has priority if SL and TP are both
+        # touched in one candle. A gap through the stop fills at the opening price
+        # (worse than the stop); TP limits are credited at target, never improved.
+        slHit = (o <= s.stop or l <= s.stop) if d == 1 else (o >= s.stop or h >= s.stop)
+        slFill = min(o, s.stop) if d == 1 else max(o, s.stop)
         tpHit = (h >= s.tp) if d == 1 else (l <= s.tp)
         trigHit = (h >= trig) if d == 1 else (l <= trig)
         if not s.be:
             if slHit:
-                s._close(-1, -1.0, t)
+                s._close(-1, ((slFill - e) / r * d), t)
             elif m.useBE and trigHit:
                 s.stop = e + d * m.beP * r
                 s.be = True
@@ -538,7 +542,7 @@ class Sim:
             trP = e + d * m.trT * r
             trHit = (h >= trP) if d == 1 else (l <= trP)
             if slHit:
-                s._close(2, (s.stop - e) / r * d, t)
+                s._close(2, ((slFill - e) / r * d), t)
             elif m.useTr and not s.trail and trHit and s.rr > m.trT:
                 new = e + d * m.trP * r
                 s.stop = max(s.stop, new) if d == 1 else min(s.stop, new)
@@ -963,7 +967,7 @@ class Engine:
         # ---------------- gestion des sims (avant les nouveaux signaux) ----------------
         for sm in s.openSims:
             if sm.sig.t < t:
-                sm.manage(h, l, t)
+                sm.manage(o, h, l, t)
         s.openSims = [x for x in s.openSims if x.stat == 0]
 
         qf = s.quoteUSD if s.wickAuto else 1.0
