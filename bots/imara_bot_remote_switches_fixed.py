@@ -1316,7 +1316,7 @@ class Fonda:
                 s.sc[score_key] = final_score
                 # Le seuil vient des paramètres globaux de l'app, relus ci-dessus.
                 s.st[asset] = s._label(final_score)
-                s.age_min = age if s.age_min is None else min(s.age_min, age)
+                s.age_min = age if s.age_min is None else max(s.age_min, age)
 
             auto_rows = s._get("fonda_auto", {
                 "select": "final_scores,final_quality,generated_at,engine_version",
@@ -1426,10 +1426,13 @@ class Fonda:
         gate = "ON" if s.gate_enabled else "OFF"
         text = (
             "📊 RECAP FONDA CENTRAL (source commune app + tous les comptes)\n"
-            "OR : %s (score %s) | EURUSD : %s (%s) | USD macro : %s (%s)\n"
-            "Qualité : %s | Fraîcheur : %s | Gate : %s | Source : %s\n"
+            "XAUUSD : %s (%s) | EURUSD : %s (%s)\n"
+            "GBPUSD : %s (%s) | USDJPY : %s (%s)\n"
+            "USD macro : %s (%s)\n"
+            "Qualité : %s | Fraîcheur max : %s | Gate : %s | Source : %s\n"
         ) % (
             s.st["gold"], z("gold"), s.st["eur"], z("eur"),
+            s.st["gbp"], z("gbpusd"), s.st["jpy"], z("usdjpy"),
             s.st["usd"], z("usd"), s.quality,
             ("%.0f min" % s.age_min) if s.age_min is not None else "inconnue",
             gate, s.src,
