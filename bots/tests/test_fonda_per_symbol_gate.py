@@ -1,8 +1,11 @@
+import sys
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
-from bots.imara_bot_remote_switches_fixed import Fonda
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from imara_bot_remote_switches_fixed import Fonda
 
 
 class DummyBot:
