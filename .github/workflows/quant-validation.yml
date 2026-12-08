@@ -36,6 +36,8 @@ jobs:
         run: python -m unittest bots.tests.test_sim_replay_fills -v
       - name: Run FONDA per-symbol gate tests
         run: python -m unittest bots.tests.test_fonda_per_symbol_gate -v
+      - name: Run unified FONDA engine regression tests
+        run: python -m unittest discover -s tests -p 'test_fonda*.py' -v
       - name: Run RiskGuard tests
         run: |
           IMARA_BOT_FILE="$PWD/bots/imara_bot_remote_switches_fixed.py" python bots/test_riskguard.py
