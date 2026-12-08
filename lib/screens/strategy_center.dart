@@ -170,9 +170,15 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final base30 = baseline['window_30d'] is Map ? Map<String,dynamic>.from(baseline['window_30d']) : baseTest;
     final base60 = baseline['window_60d'] is Map ? Map<String,dynamic>.from(baseline['window_60d']) : <String,dynamic>{};
     final heading = p['symbol'].toString() + ' · ' + strategyLabel(p['strategy']);
-    final trainText = 'Entraînement 30j précédents : ' + fmt(train['net_r']) + 'R · DD ' + fmt(train['max_dd_r']) + 'R · PF ' + fmt(train['profit_factor']);
-    final testText = 'Validation 30j récents : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · PF ' + fmt(test['profit_factor']);
-    final window30Text = 'Optimisé · 30 jours : ' + fmt(window30['net_r']) + 'R · DD ' + fmt(window30['max_dd_r']) + 'R · Exp ' + fmt(window30['expectancy_r']) + 'R';
+    final folds = period['fold_test_metrics'] is List
+        ? (period['fold_test_metrics'] as List).whereType<Map>().map((m) => Map<String,dynamic>.from(m)).toList()
+        : <Map<String,dynamic>>[];
+    final foldText = folds.isEmpty ? '' : 'Validations successives : ' + folds.asMap().entries.map((e) =>
+        'F' + (e.key + 1).toString() + ' ' + fmt(e.value['net_r']) + 'R / DD ' + fmt(e.value['max_dd_r']) + 'R').join(' · ');
+    final methodText = (period['validation_method'] ?? '').toString();
+    final trainText = 'Entraînement walk-forward (trades uniques) : ' + fmt(train['net_r']) + 'R · DD ' + fmt(train['max_dd_r']) + 'R · PF ' + fmt(train['profit_factor']);
+    final testText = 'Validation hors échantillon · 30j : ' + fmt(test['net_r']) + 'R · DD ' + fmt(test['max_dd_r']) + 'R · DD equity@1% ' + fmt(test['max_dd_pct_at_1pct_risk']) + '% · PF ' + fmt(test['profit_factor']);
+    final window30Text = 'Optimisé · 30 jours : ' + fmt(window30['net_r']) + 'R · DD ' + fmt(window30['max_dd_r']) + 'R · DD equity@1% ' + fmt(window30['max_dd_pct_at_1pct_risk']) + '% · Exp ' + fmt(window30['expectancy_r']) + 'R';
     final window60Text = 'Optimisé · 60 jours : ' + fmt(window60['net_r']) + 'R · DD ' + fmt(window60['max_dd_r']) + 'R · PF ' + fmt(window60['profit_factor']);
     final baselineText = 'Paramètres actuels · 30j : ' + fmt(base30['net_r']) + 'R / DD ' + fmt(base30['max_dd_r']) +
       'R · 60j : ' + fmt(base60['net_r']) + 'R / DD ' + fmt(base60['max_dd_r']) + 'R';
@@ -187,8 +193,10 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         style: const TextStyle(color: Palette.muted, fontSize: 11)),
       if (period['cost_model'] != null) Text(period['cost_model'].toString(), style: const TextStyle(color: Palette.muted, fontSize: 10)),
       Text(baselineText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      if (methodText.isNotEmpty) Text('Validation : ' + methodText, style: const TextStyle(color: Palette.muted, fontSize: 10)),
       Text(trainText, style: const TextStyle(fontSize: 12)),
       Text(testText, style: const TextStyle(fontSize: 12)),
+      if (foldText.isNotEmpty) Text(foldText, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
       Text(window30Text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       Text(window60Text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       const SizedBox(height: 5),
