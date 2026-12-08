@@ -640,11 +640,13 @@ class Sim:
 
     def label(s):
         if s.stat == 0: return "OPEN"
-        if s.R > 0:
-            tag = ("SUIVEUR" if s.fo else "TRAIL") if s.stat == 2 else ""
-            return (tag + " " if tag else "") + "+" + f2(s.R) + "R"
-        if s.R < 0: return f2(s.R) + "R"
-        return "BE"
+        if s.fo: tag = "SUIVEUR"
+        elif s.trail: tag = "TRAIL"
+        elif s.be: tag = "BE"
+        else: tag = ""
+        if s.R > 0: return (tag + " " if tag else "") + "+" + f2(s.R) + "R"
+        if s.R < 0: return (tag + " " if tag else "") + f2(s.R) + "R"
+        return tag or "BE"
 
 def wick_target(C, d, e, r, ref, cur_sl, stage, m15atr):
     """Palier de gestion Wick (BE -> lock -> trailing ATR M15). Retourne (nouveau SL ou None, nouveau stage)."""
@@ -662,11 +664,20 @@ def wick_target(C, d, e, r, ref, cur_sl, stage, m15atr):
     return None, stage
 
 def stats(rows):
-    n = len(rows); w = b = l = o = 0; net = 0.0; eq = pk = dd = 0.0; gp = gl = 0.0; ls = ms = 0
+    n = len(rows); w = b = l = o = 0
+    be_exit = lock_exit = trail_exit = follow_exit = 0
+    net = 0.0; eq = pk = dd = 0.0; gp = gl = 0.0; ls = ms = 0
     for r in rows:
         st = r["stat"]
         if st == 0: o += 1; continue
         R = float(r.get("R", -1.0))
+        why = str(r.get("why", "")).upper()
+        # Management exit classification is independent from the final R outcome.
+        # This prevents profitable BE/lock/trailing exits from being mislabeled as wins only.
+        if "SUIVEUR" in why or "FOLLOW" in why: follow_exit += 1
+        elif "TRAIL" in why: trail_exit += 1
+        elif "LOCK" in why: lock_exit += 1
+        elif "BE" in why: be_exit += 1
         net += R; eq += R; pk = max(pk, eq); dd = max(dd, pk - eq)
         if R > 0:
             w += 1; gp += R; ls = 0
@@ -675,12 +686,17 @@ def stats(rows):
         else:
             b += 1; ls = 0
     cl = w + b + l
-    return dict(n=n, w=w, be=b, l=l, open=o, wr=(100.0 * w / cl if cl else 0.0), net=net, dd=dd,
+    managed = be_exit + lock_exit + trail_exit + follow_exit
+    return dict(n=n, w=w, be=b, be_exit=be_exit, lock_exit=lock_exit, trail_exit=trail_exit,
+                follow_exit=follow_exit, managed_exits=managed, l=l, open=o,
+                wr=(100.0 * w / cl if cl else 0.0), net=net, dd=dd,
                 pf=(gp / gl if gl > 0 else float("nan")), avg=(net / cl if cl else 0.0), ls=ms)
 
 def stats_txt(st):
-    return "%d trades | W %d | BE/Trail %d | L %d | Open %d | WR %.1f%% | Net %sR | MaxDD -%sR | PF %s | R/trade %s | LS %d" % (
-        st["n"], st["w"], st["be"], st["l"], st["open"], st["wr"], f2(st["net"]), f2(st["dd"]),
+    return ("%d trades | W %d | BE exact %d | BE exits %d | Lock %d | Trail %d | Follow %d | "
+            "L %d | Open %d | WR %.1f%% | Net %sR | MaxDD -%sR | PF %s | R/trade %s | LS %d") % (
+        st["n"], st["w"], st["be"], st["be_exit"], st["lock_exit"], st["trail_exit"], st["follow_exit"],
+        st["l"], st["open"], st["wr"], f2(st["net"]), f2(st["dd"]),
         "-" if np.isnan(st["pf"]) else f2(st["pf"]), f2(st["avg"]), st["ls"])
 
 # =====================================================================================
