@@ -62,7 +62,7 @@ foreach ($item in $loaded) {
     $stderr = Join-Path $item.Dir "imara_stderr.log"
     if (Test-Path $stdout) { Remove-Item $stdout -Force }
     if (Test-Path $stderr) { Remove-Item $stderr -Force }
-    $proc = Start-Process -FilePath $python.Source -ArgumentList @("imara_bot.py","--headless","--params","imara_params.json") -WorkingDirectory $item.Dir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    $proc = Start-Process -FilePath $python.Source -ArgumentList @("-u","imara_bot.py","--headless","--params","imara_params.json") -WorkingDirectory $item.Dir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
     $started += [pscustomobject]@{ Name=$name; Process=$proc; Dir=$item.Dir }
     Write-Host ("DÉMARRAGE OBSERVATEUR : {0} | PID={1}" -f $name,$proc.Id) -ForegroundColor Cyan
 }
