@@ -8,8 +8,8 @@ or live order was changed. The two local account JSON files remain untouched by 
 deployment script. The script now reads and validates their safety flags and aborts if
 they are not already safe.
 
-The working branch is \`feature/pair-strategy-risk-eurjpy\`. Do not merge this branch to
-\`main\` as part of this audit.
+The working branch is `feature/pair-strategy-risk-eurjpy`. Do not merge this branch to
+`main` as part of this audit.
 
 ## Completed remotely
 
@@ -17,7 +17,7 @@ The working branch is \`feature/pair-strategy-risk-eurjpy\`. Do not merge this b
 - FONDA per-symbol consumer support for XAUUSD, EURUSD, GBPUSD and USDJPY merged in PR #29.
 - Python replay/optimizer and Flutter validation have passed on the working branch.
 - The two-command local update/deploy script is present at repository root.
-- Deployment script is read-only for both \`imara_params.json\` files: it verifies login,
+- Deployment script is read-only for both `imara_params.json` files: it verifies login,
   server, account UUID, required secrets and pre-existing safe execution flags; it does not
   rewrite or back up either JSON file.
 - FONDA Telegram recap now includes all four instruments and reports the oldest score age
@@ -26,8 +26,8 @@ The working branch is \`feature/pair-strategy-risk-eurjpy\`. Do not merge this b
 
 ## FONDA interpretation and current data
 
-Important distinction: \`fonda_auto.final_scores\` is the macro pillar output on a
--100..+100 scale. \`fonda_scores.final_score\` is the fused instrument score on a
+Important distinction: `fonda_auto.final_scores` is the macro pillar output on a
+-100..+100 scale. `fonda_scores.final_score` is the fused instrument score on a
 -1..+1 scale. They are different stages, not duplicate fields that must match.
 
 Latest observed publication:
@@ -54,7 +54,7 @@ depending on fresh FONDA data.
 
 - RLS is enabled on accounts, app_settings, FONDA tables, mt5_account_policies, trades,
   strategy_states, strategy_optimizer_proposals, strategy_shadow_trades and strategy_events.
-- User-facing policies inspected are scoped to \`auth.uid() = user_id\`; optimizer proposal
+- User-facing policies inspected are scoped to `auth.uid() = user_id`; optimizer proposal
   review only allows a pending proposal to become accepted or rejected.
 - The two account policies were inspected but intentionally not modified.
 - Operational tables currently contain zero rows for strategy states, optimizer proposals,
@@ -87,4 +87,4 @@ depending on fresh FONDA data.
 - No changes to risk limits, symbol allowlists, strategy allowlists, or account policies.
 - No enabling of real/demo execution.
 - No Supabase backfill of unknown historical risk fields.
-- No merge into \`main\`.
+- No merge into `main`.
