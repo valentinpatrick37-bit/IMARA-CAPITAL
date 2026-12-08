@@ -1,6 +1,6 @@
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,7 +22,7 @@ class DummyBot:
 
 
 class FondaPerSymbolGateTests(unittest.TestCase):
-    def make_fonda(self, symbols):
+    def make_fonda(self, symbols, ages=None):
         bot = DummyBot()
         fonda = Fonda(bot)
         now = datetime.now(timezone.utc).isoformat()
@@ -32,7 +32,7 @@ class FondaPerSymbolGateTests(unittest.TestCase):
                 "final_score": score,
                 "fusion_quality": "PARTIAL",
                 "engine_version": "test",
-                "created_at": now,
+                "created_at": (datetime.now(timezone.utc) - timedelta(minutes=(ages or {}).get(symbol, 0))).isoformat(),
             }
             for symbol, score in symbols.items()
         ]
@@ -79,6 +79,20 @@ class FondaPerSymbolGateTests(unittest.TestCase):
         allowed, reason = fonda.allows("GBPUSD", 1)
         self.assertFalse(allowed)
         self.assertIn("sans score exploitable", reason)
+
+    def test_recap_includes_all_four_instruments_and_reports_oldest_score_age(self):
+        fonda = self.make_fonda(
+            {"XAUUSD": 0.10, "EURUSD": -0.80, "GBPUSD": -0.75, "USDJPY": 0.70},
+            {"XAUUSD": 2, "EURUSD": 10, "GBPUSD": 5, "USDJPY": 7},
+        )
+
+        self.assertAlmostEqual(fonda.age_min, 10.0, delta=0.2)
+        recap = fonda.recap_text()
+        self.assertIn("XAUUSD", recap)
+        self.assertIn("EURUSD", recap)
+        self.assertIn("GBPUSD", recap)
+        self.assertIn("USDJPY", recap)
+        self.assertIn("Fraîcheur max", recap)
 
     def test_symbols_without_a_central_fonda_mapping_remain_unmapped(self):
         fonda = self.make_fonda({"XAUUSD": 0.10})
