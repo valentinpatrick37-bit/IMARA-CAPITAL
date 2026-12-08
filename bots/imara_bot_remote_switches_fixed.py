@@ -352,7 +352,8 @@ P(G, "optimizer_history_bars", 25000, "Historique MT5 utilise par l'optimiseur (
 P(G, "optimizer_min_train_trades", 30, "Trades minimum dans l'echantillon d'entrainement")
 P(G, "optimizer_min_test_trades", 10, "Trades minimum dans la validation recente")
 P(G, "optimizer_refresh_days", 30, "Recalcul si les donnees ont change ou apres N jours")
-P(G, "optimizer_commission_per_lot", 0.0, "Commission aller-retour par lot dans la devise du compte (0 si spread seul)")
+P(G, "optimizer_commission_per_lot", 0.0, "Commission aller-retour par lot dans la devise du compte")
+P(G, "optimizer_slippage_points", 0.0, "Slippage estime par cote, en points broker (0 = desactive)")
 P(G, "governor_on", True, "Gouverneur automatique ACTIVE / WATCH / OFF / PROBATION")
 P(G, "governor_watch_trades", 12, "Trades negatifs avant passage en surveillance")
 P(G, "governor_off_trades", 25, "Trades minimum avant suspension automatique")
@@ -489,6 +490,16 @@ def f2(x):
         return "%.2f" % x
     except Exception:
         return str(x)
+
+
+def round_turn_slippage_r(points_per_side, point_size, risk_price):
+    """Convert configurable per-side execution slippage into round-turn R."""
+    risk = float(risk_price or 0.0)
+    if risk <= 0:
+        return 0.0
+    points = max(0.0, float(points_per_side or 0.0))
+    point = max(0.0, float(point_size or 0.0))
+    return (2.0 * points * point) / risk
 
 def mg(C, kind, fx=False):
     if kind == "ema":
@@ -876,12 +887,13 @@ class Engine:
         s.sig_counter += 1
         spread_price = float(getattr(s, "curSpread", 0.0)) * s.point
         spread_cost_r = (spread_price / d if d > 0 else 0.0) if strat != 4 else 0.0
+        slippage_cost_r = round_turn_slippage_r(getattr(s.C, "optimizer_slippage_points", 0.0), s.point, d)
         commission = float(getattr(s.C, "optimizer_commission_per_lot", 0.0) or 0.0) if strat != 4 else 0.0
         risk_money = float(s.C.accAEquity) * float(s.C.accARisk) / 100.0
         commission_r = (commission * float(lotsA or 0.0) / risk_money) if risk_money > 0 else 0.0
         return SimpleNamespace(id=s.sig_counter, sym=s.sym, strat=strat, side=side, t=t, entry=entry, sl=sl, tp=tp,
                                rr=(abs(tp - entry) / d if (tp and d > 0) else 0.0), slPips=d / s.pip, score=score, mgmt=mgmt,
-                               info=info, lotA=lotsA, lotB=lotsB, cost_r=spread_cost_r + commission_r, fresh=False)
+                               info=info, lotA=lotsA, lotB=lotsB, cost_r=spread_cost_r + commission_r + (slippage_cost_r if strat != 4 else 0.0), fresh=False)
 
     # =====================================================================
     #  UNE BOUGIE CLOTUREE
@@ -1082,7 +1094,8 @@ class Engine:
                 commission = float(getattr(C, "optimizer_commission_per_lot", 0.0) or 0.0)
                 risk_money = float(C.accAEquity) * float(C.accARisk) / 100.0
                 commission_r = (commission * float(getattr(w, "lotsA", 0.0) or 0.0) / risk_money) if risk_money > 0 else 0.0
-                rr -= commission_r
+                slippage_r = round_turn_slippage_r(getattr(C, "optimizer_slippage_points", 0.0), s.mintick, w.risk)
+                rr -= commission_r + slippage_r
                 w.closedToday = True
                 if rr < -slLossThr: w.slToday += 1
                 s.wk_trades.append(dict(id=len(s.wk_trades) + 1, sym=s.sym, strat=4, open=w.tTime, close=t, side=w.dir, stat=(1 if rr > 0.05 else -1 if rr < -0.05 else 2),
@@ -2433,7 +2446,8 @@ class Bot:
                                        "evaluation_days":60,"training_days":30,"validation_days":30,
                                        "timeframe":s.C.chart_tf,
                                        "window_30d":best["window_30d"],"window_60d":best["window_60d"],
-                                       "cost_model":"Spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configurée %.2f/lot"%float(s.C.optimizer_commission_per_lot),
+                                       "cost_model":"Spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn %.2f/lot + slippage %.2f points/cote"%(
+                                            float(s.C.optimizer_commission_per_lot),float(s.C.optimizer_slippage_points)),
                                        "baseline":result.get("baseline",{})},
                         "data_hash":data_hash}
                     pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
