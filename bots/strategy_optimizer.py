@@ -12,8 +12,8 @@ from typing import Callable
 
 GRIDS = {
     "ema": {"qualityM5": [65, 70, 75], "tpM5R": [1.5, 2.0, 2.5], "pbSLBufferPips": [5.0, 8.0, 10.0]},
-    "asian_reint": {"arMinSweep": [5.0, 10.0, 15.0], "arMinRatio": [1.2, 1.5, 2.0], "arRRFixed": [2.0, 3.0, 4.0]},
-    "asian_brk": {"arRetestTol": [10.0, 15.0, 20.0], "arRetestMax": [10, 15, 20], "arRRFixed": [2.0, 3.0, 4.0]},
+    "asian_reint": {"arMinSweep": [5.0, 10.0, 15.0], "arMinRatio": [1.2, 1.5, 2.0], "arReintRRFixed": [2.0, 3.0, 4.0]},
+    "asian_brk": {"arRetestTol": [10.0, 15.0, 20.0], "arRetestMax": [10, 15, 20], "arBrkRRFixed": [2.0, 3.0, 4.0]},
     "wick": {"wk_iScoreMin": [65, 70, 75], "wk_iAtrMult": [0.2, 0.3, 0.4], "wk_iTrailR": [1.0, 1.5, 2.0]},
 }
 STRAT_ID = {"ema": 1, "asian_reint": 2, "asian_brk": 3, "wick": 4}
