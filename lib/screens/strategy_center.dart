@@ -65,7 +65,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         Repo.sb.from('mt5_account_policies').select('allowed_symbols').eq('account_id', selected).maybeSingle(),
       ]);
       if (!mounted) return;
-      final savedStates = List<Map<String,dynamic>>.from(result[0]);
+      final savedStates = asRows(result[0]);
       final policy = result[5] is Map ? Map<String,dynamic>.from(result[5] as Map) : <String,dynamic>{};
       final symbols = policy['allowed_symbols'] is List
           ? List<String>.from(policy['allowed_symbols'])
@@ -82,16 +82,25 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       setState(() {
         accounts = eligible; accountId = selected;
         states = displayStates;
-        proposals = List<Map<String,dynamic>>.from(result[1]);
-        events = List<Map<String,dynamic>>.from(result[2]);
-        controls = List<Map<String,dynamic>>.from(result[3]);
-        shadowTrades = List<Map<String,dynamic>>.from(result[4]);
+        proposals = asRows(result[1]);
+        events = asRows(result[2]);
+        controls = asRows(result[3]);
+        shadowTrades = asRows(result[4]);
         loading = false;
       });
     } catch (e) { if (mounted) setState(() { error = '$e'; loading = false; }); }
   }
 
   String fmt(dynamic v) => v is num ? v.toStringAsFixed(2) : '-';
+  String strategyLabel(dynamic value) => switch (value?.toString()) {
+    'ema' => 'EMA Pullback',
+    'asian_reint' => 'Asian Reintegration',
+    'asian_brk' => 'Asian Breakout',
+    'wick' => 'Wick Impulse',
+    _ => value?.toString() ?? 'Stratégie',
+  };
+  List<Map<String,dynamic>> asRows(dynamic value) => (value as List)
+      .map((item) => Map<String,dynamic>.from(item as Map)).toList();
   String modeFor(Map<String,dynamic> row) {
     final exact = controls.where((c) => c['symbol'] == row['symbol'] && c['strategy'] == row['strategy']);
     if (exact.isNotEmpty) return (exact.first['manual_mode'] ?? 'AUTO').toString();
@@ -155,7 +164,6 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final current = p['current_params'] is Map ? Map<String,dynamic>.from(p['current_params']) : <String,dynamic>{};
     final period = p['data_period'] is Map ? Map<String,dynamic>.from(p['data_period']) : <String,dynamic>{};
     final baseline = period['baseline'] is Map ? Map<String,dynamic>.from(period['baseline']) : <String,dynamic>{};
-    final baseTrain = baseline['train'] is Map ? Map<String,dynamic>.from(baseline['train']) : <String,dynamic>{};
     final baseTest = baseline['test'] is Map ? Map<String,dynamic>.from(baseline['test']) : <String,dynamic>{};
     final window30 = period['window_30d'] is Map ? Map<String,dynamic>.from(period['window_30d']) : test;
     final window60 = period['window_60d'] is Map ? Map<String,dynamic>.from(period['window_60d']) : <String,dynamic>{};
