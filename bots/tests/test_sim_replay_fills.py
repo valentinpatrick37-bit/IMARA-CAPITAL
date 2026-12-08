@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 # The production bot imports sibling modules by filename.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from imara_bot_remote_switches_fixed import Sim, round_turn_slippage_r
+from imara_bot_remote_switches_fixed import Sim, ohlc_exit_fill, round_turn_slippage_r
 
 
 class SimReplayFillTests(unittest.TestCase):
@@ -48,6 +48,19 @@ class SimReplayFillTests(unittest.TestCase):
         sim.manage(o=97.5, h=100.0, l=97.0, t=11)
         self.assertEqual(sim.stat, -1)
         self.assertAlmostEqual(sim.R, -2.5)
+
+
+    def test_wick_long_target_gap_precedes_later_stop_touch(self):
+        self.assertEqual(ohlc_exit_fill(1, 103.0, 104.0, 98.0, 99.0, 102.0), (103.0, "TP"))
+
+    def test_wick_short_target_gap_precedes_later_stop_touch(self):
+        self.assertEqual(ohlc_exit_fill(-1, 97.0, 102.0, 96.0, 101.0, 98.0), (97.0, "TP"))
+
+    def test_wick_stop_gap_fills_at_adverse_open(self):
+        self.assertEqual(ohlc_exit_fill(1, 97.5, 100.0, 97.0, 99.0, 102.0), (97.5, "SL"))
+
+    def test_wick_ambiguous_intrabar_touch_is_stop_first(self):
+        self.assertEqual(ohlc_exit_fill(1, 100.0, 103.0, 98.0, 99.0, 102.0), (99.0, "SL"))
 
     def test_slippage_is_charged_on_entry_and_exit(self):
         # 2 broker points per side, 0.00001 price per point, 0.001 stop distance.
