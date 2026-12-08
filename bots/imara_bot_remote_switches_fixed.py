@@ -611,6 +611,37 @@ class Sim:
         if s.R < 0: return f2(s.R) + "R"
         return "BE"
 
+def ohlc_exit_fill(side, o, h, l, stop, target):
+    """Resolve a stop/target exit from OHLC with opening-gap priority.
+
+    Prices must already be expressed on the executable exit side (bid for
+    longs, ask for shorts). Returns (fill_price, reason), or (None, None).
+    """
+    if side == 1:
+        stop_hit = l <= stop
+        target_hit = target is not None and h >= target
+        if stop_hit and o <= stop:
+            return min(o, stop), "SL"
+        if target_hit and o >= target:
+            return max(o, target), "TP"
+        if stop_hit:
+            return stop, "SL"
+        if target_hit:
+            return target, "TP"
+    else:
+        stop_hit = h >= stop
+        target_hit = target is not None and l <= target
+        if stop_hit and o >= stop:
+            return max(o, stop), "SL"
+        if target_hit and o <= target:
+            return min(o, target), "TP"
+        if stop_hit:
+            return stop, "SL"
+        if target_hit:
+            return target, "TP"
+    return None, None
+
+
 def wick_target(C, d, e, r, ref, cur_sl, stage, m15atr):
     """Palier de gestion Wick (BE -> lock -> trailing ATR M15). Retourne (nouveau SL ou None, nouveau stage)."""
     rn = (ref - e) / r * d
@@ -1076,14 +1107,9 @@ class Engine:
             favR = (hi - w.entry) / w.risk if isBuy else (w.entry - lo) / w.risk
             advR = (lo - w.entry) / w.risk if isBuy else (w.entry - hi) / w.risk
             w.mfe = max(w.mfe, favR); w.mae = min(w.mae, advR)
-            hitSL = lo <= w.sl if isBuy else hi >= w.sl
-            hitTP = w.tp is not None and (hi >= w.tp if isBuy else lo <= w.tp)
-            ex = None; why = ""
-            if hitSL:
-                ex = min(op, w.sl) if isBuy else max(op, w.sl); why = ["SL", "BE", "LOCK", "TRAIL"][w.stage]
-            elif hitTP:
-                ex = max(op, w.tp) if isBuy else min(op, w.tp); why = "TP"
-            elif C.wk_iMaxBars > 0 and s.bidx - w.bar >= C.wk_iMaxBars:
+            ex, exit_reason = ohlc_exit_fill(w.dir, op, hi, lo, w.sl, w.tp)
+            why = (["SL", "BE", "LOCK", "TRAIL"][w.stage] if exit_reason == "SL" else exit_reason or "")
+            if ex is None and C.wk_iMaxBars > 0 and s.bidx - w.bar >= C.wk_iMaxBars:
                 ex = cl; why = "TIME"
             if ex is None:
                 ref = cl if C.wk_iMgmt == "Close" else (hi if isBuy else lo)
