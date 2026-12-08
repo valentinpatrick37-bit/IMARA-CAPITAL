@@ -19,6 +19,133 @@ GRIDS = {
 }
 STRAT_ID = {"ema": 1, "asian_reint": 2, "asian_brk": 3, "wick": 4}
 
+
+def optimize_walk_forward(
+    strategy: str,
+    base_params: dict,
+    evaluate: Callable[[dict], list[dict]],
+    *,
+    window_start: int,
+    window_end: int,
+    train_days: int = 30,
+    test_days: int = 10,
+    step_days: int = 10,
+    min_train_trades: int = 30,
+    min_test_trades: int = 10,
+):
+    """Rolling-origin walk-forward search; every candidate is replayed once.
+
+    With the default 60-day window this creates three folds:
+    train days 0-30/test 30-40, train 10-40/test 40-50,
+    and train 20-50/test 50-60. Test folds do not overlap.
+    """
+    if strategy not in GRIDS:
+        raise ValueError(f"Unknown strategy: {strategy}")
+    if train_days <= 0 or test_days <= 0 or step_days <= 0:
+        raise ValueError("walk-forward day lengths must be positive")
+    duration = int(window_end) - int(window_start)
+    if duration < (train_days + test_days) * 86400:
+        raise ValueError("history window is too short for one walk-forward fold")
+
+    folds = []
+    train_start = int(window_start)
+    while train_start + (train_days + test_days) * 86400 <= int(window_end):
+        train_end = train_start + train_days * 86400
+        test_end = train_end + test_days * 86400
+        folds.append((train_start, train_end, test_end))
+        train_start += step_days * 86400
+    if not folds:
+        raise ValueError("no complete walk-forward folds")
+
+    def within(rows, start, end):
+        return [r for r in closed_rows(rows)
+                if _timestamp(r, "open") >= start
+                and _timestamp(r, "open") < end
+                and _timestamp(r, "close") < end
+                and _timestamp(r, "close") > 0]
+
+    baseline_rows = evaluate(dict(base_params))
+    baseline_train = []
+    baseline_test = []
+    baseline_fold_train = []
+    baseline_fold_test = []
+    for a, b, d in folds:
+        tr, te = within(baseline_rows, a, b), within(baseline_rows, b, d)
+        baseline_fold_train.append(metrics(tr))
+        baseline_fold_test.append(metrics(te))
+        baseline_train.extend(tr)
+        baseline_test.extend(te)
+    baseline = {
+        "train": metrics(baseline_train),
+        "test": metrics(baseline_test),
+        "fold_train": baseline_fold_train,
+        "fold_test": baseline_fold_test,
+        "window": metrics(within(baseline_rows, int(window_start), int(window_end))),
+    }
+
+    results = []
+    for params in candidate_grid(strategy, base_params):
+        rows = evaluate(params)
+        train_rows, test_rows = [], []
+        fold_train, fold_test = [], []
+        for a, b, d in folds:
+            tr, te = within(rows, a, b), within(rows, b, d)
+            fold_train.append(metrics(tr))
+            fold_test.append(metrics(te))
+            train_rows.extend(tr)
+            test_rows.extend(te)
+        if len(train_rows) < min_train_trades:
+            continue
+        if any(m["trades"] < min_test_trades for m in fold_test):
+            continue
+        train_m, test_m = metrics(train_rows), metrics(test_rows)
+        score = sum(robustness_score(m) for m in fold_train) / len(fold_train)
+        results.append({
+            "params": params, "train": train_m, "test": test_m,
+            "fold_train": fold_train, "fold_test": fold_test,
+            "window": metrics(within(rows, int(window_start), int(window_end))),
+            "score": round(score, 6),
+        })
+
+    if not results:
+        return {
+            "status": "insufficient_data",
+            "reason": "Échantillon insuffisant sur au moins une fenêtre walk-forward.",
+            "candidates": 0, "folds": len(folds), "baseline": baseline,
+        }
+    results.sort(key=lambda item: item["score"], reverse=True)
+    best = results[0]
+    # Require positive out-of-sample expectancy in every fold, not only in aggregate.
+    if any(m["expectancy_r"] <= 0 for m in best["fold_test"]):
+        return {
+            "status": "no_robust_candidate",
+            "reason": "Le candidat ne conserve pas une espérance positive dans chaque fenêtre hors échantillon.",
+            "candidates": len(results), "folds": len(folds),
+            "best_train": best["train"], "best_test": best["test"],
+            "best_fold_test": best["fold_test"], "baseline": baseline,
+        }
+    if best["test"]["net_r"] <= 0 or best["test"]["expectancy_r"] <= 0:
+        return {
+            "status": "no_robust_candidate",
+            "reason": "Le rendement agrégé hors échantillon est nul ou négatif.",
+            "candidates": len(results), "folds": len(folds),
+            "best_train": best["train"], "best_test": best["test"],
+            "best_fold_test": best["fold_test"], "baseline": baseline,
+        }
+    if (baseline["test"]["trades"] >= min_test_trades
+            and robustness_score(best["test"]) <= robustness_score(baseline["test"])):
+        return {
+            "status": "no_robust_candidate",
+            "reason": "Le candidat ne surpasse pas les paramètres actuels hors échantillon.",
+            "candidates": len(results), "folds": len(folds),
+            "best_train": best["train"], "best_test": best["test"],
+            "best_fold_test": best["fold_test"], "baseline": baseline,
+        }
+    return {
+        "status": "proposal", "best": best, "candidates": len(results),
+        "folds": len(folds), "baseline": baseline, "alternatives": results[1:4],
+    }
+
 def validate_proposal_params(strategy: str, params: dict) -> dict | None:
     """Accept only the exact, finite parameter grid emitted for this strategy.
 
