@@ -81,6 +81,8 @@ def optimize_walk_forward(
         "fold_train": baseline_fold_train,
         "fold_test": baseline_fold_test,
         "window": metrics(within(baseline_rows, int(window_start), int(window_end))),
+        "window_60d": metrics(within(baseline_rows, int(window_start), int(window_end))),
+        "window_30d": metrics(baseline_test),
     }
 
     results = []
@@ -104,6 +106,8 @@ def optimize_walk_forward(
             "params": params, "train": train_m, "test": test_m,
             "fold_train": fold_train, "fold_test": fold_test,
             "window": metrics(within(rows, int(window_start), int(window_end))),
+            "window_60d": metrics(within(rows, int(window_start), int(window_end))),
+            "window_30d": test_m,
             "score": round(score, 6),
         })
 
