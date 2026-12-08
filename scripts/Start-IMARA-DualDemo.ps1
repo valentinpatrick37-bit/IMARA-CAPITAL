@@ -37,7 +37,8 @@ foreach ($p in $profiles) {
         $secure = $null
     }
     $cfg.execute_trades = $false
-    $cfg.observer_mode = $true
+    if ($cfg.PSObject.Properties.Name -notcontains "observer_mode") { $cfg | Add-Member -NotePropertyName observer_mode -NotePropertyValue $true }
+    else { $cfg.observer_mode = $true }
     $cfg.rg_on = $true
     $cfg.rg_trading_on = $false
     $cfg.rg_kill_switch = $true
