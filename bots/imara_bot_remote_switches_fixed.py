@@ -2309,6 +2309,8 @@ class Bot:
     def optimizer_start(s):
         if not s.C.optimizer_on or s.optimizer_busy or mt5 is None: return
         if s.optimizer_thread and s.optimizer_thread.is_alive(): return
+        refresh_seconds=max(1,int(s.C.optimizer_refresh_days))*86400
+        if s.optimizer_last_run and (time.time()-s.optimizer_last_run)<refresh_seconds: return
         s.optimizer_busy=True
         s.optimizer_thread=threading.Thread(target=s.run_optimizer,daemon=True)
         s.optimizer_thread.start()
@@ -2516,6 +2518,7 @@ class Bot:
                                     s.handle(E, sigs, now)
                                     s.update_governor(E, bootstrap=True)
                     s.remote_tick()
+                    s.optimizer_start()
                     if time.time() - s.strategy_control_poll_t >= 30:
                         s.strategy_control_poll_t = time.time()
                         s._apply_remote_strategy_controls()
