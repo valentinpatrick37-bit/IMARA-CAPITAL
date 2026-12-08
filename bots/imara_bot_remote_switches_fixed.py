@@ -59,6 +59,7 @@ P(G, "server_utc_offset_h", 99.0, "Decalage heure serveur broker vs UTC en heure
 P(G, "pip_override", 0.0, "Taille d'un pip en prix (0 = auto : XAU 0.1, XAG 0.01, forex point*10)")
 P(G, "history_bars", 4000, "Bougies chargees au demarrage (warm-up + historique)")
 P(G, "execute_trades", True, "Envoyer les ordres sur MT5 (False = signaux + Telegram seulement)")
+P(G, "observer_mode", False, "Mode observation strict : interdit tout ordre et toute modification de stop")
 P(G, "magic", 26111901, "Magic number")
 P(G, "deviation", 30, "Deviation max (points)")
 P(G, "max_pos_per_strat", 1, "Positions ouvertes max par strategie et par symbole")
@@ -1884,10 +1885,20 @@ class Bot:
         if not mt5.initialize(**kw):
             raise RuntimeError("mt5.initialize a echoue : %s" % (mt5.last_error(),))
         s.acct = mt5.account_info()
+        if s.acct is None:
+            raise RuntimeError("Connexion MT5 sans account_info : arrêt de sécurité.")
+        if C.mt5_login and int(s.acct.login) != int(C.mt5_login):
+            raise RuntimeError("Compte MT5 inattendu : login reçu %s, attendu %s." % (s.acct.login, C.mt5_login))
+        if C.mt5_server and str(s.acct.server) != str(C.mt5_server):
+            raise RuntimeError("Serveur MT5 inattendu : reçu %s, attendu %s." % (s.acct.server, C.mt5_server))
+        is_demo = s.acct.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO
         s.log("MT5 connecte : compte %s | %s | equity %.2f %s | %s" % (s.acct.login, s.acct.server, s.acct.equity, s.acct.currency,
-              "DEMO" if s.acct.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO else "REEL !!!"))
-        if s.acct.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
-            s.log("ATTENTION : ce n'est PAS un compte demo.")
+              "DEMO" if is_demo else "REEL/CONTEST"))
+        if C.observer_mode and not is_demo:
+            mt5.shutdown()
+            raise RuntimeError("OBSERVATION REFUSEE : le compte connecte n'est pas DEMO.")
+        if C.observer_mode:
+            s.log("MODE OBSERVATION STRICT ACTIF : envoi d'ordres et modifications SL/TP interdits.")
 
     def server_offset(s, sym):
         C = s.C
@@ -1994,7 +2005,11 @@ class Bot:
         return round(lots, 2 if step >= 0.01 else 4)
 
     def send_order(s, sym, side, lots, sl, tp, comment):
-        C = s.C; info = mt5.symbol_info(sym); tk = mt5.symbol_info_tick(sym)
+        C = s.C
+        if C.observer_mode or not C.execute_trades:
+            s.log("ORDRE BLOQUE PAR LE MODE OBSERVATION (%s)." % sym)
+            return None
+        info = mt5.symbol_info(sym); tk = mt5.symbol_info_tick(sym)
         req = dict(action=mt5.TRADE_ACTION_DEAL, symbol=sym, volume=lots, type=mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL,
                    price=tk.ask if side == 1 else tk.bid, sl=round(sl, info.digits), tp=round(tp, info.digits) if tp else 0.0,
                    deviation=int(C.deviation), magic=int(C.magic), comment=comment[:31], type_time=mt5.ORDER_TIME_GTC)
@@ -2007,6 +2022,9 @@ class Bot:
         return r
 
     def modify_sl(s, p, new_sl):
+        if s.C.observer_mode:
+            s.log("MODIFICATION SL/TP BLOQUEE PAR LE MODE OBSERVATION (ticket %s)." % p.ticket)
+            return False
         info = mt5.symbol_info(p.symbol)
         r = mt5.order_send(dict(action=mt5.TRADE_ACTION_SLTP, position=p.ticket, symbol=p.symbol, sl=round(new_sl, info.digits), tp=p.tp, magic=int(s.C.magic)))
         ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
