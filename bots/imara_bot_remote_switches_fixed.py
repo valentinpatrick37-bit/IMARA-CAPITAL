@@ -518,33 +518,65 @@ class Sim:
     def _close(s, stat, R, t):
         s.stat = stat; s.R = R - s.cost_r; s.closeT = t
 
-    def manage(s, h, l, t):
+    def manage(s, o, h, l, t):
+        """Manage a closed OHLC bar conservatively, including opening gaps.
+
+        If a stop/target is crossed at the bar open, the open is the executable
+        fill (not the requested level). If intrabar ordering is ambiguous, the
+        adverse stop is evaluated before the target. Newly tightened stops are
+        also checked against the same bar's adverse extreme.
+        """
         if s.stat != 0 or s.risk <= 0:
             return
         d = s.dir; m = s.m; e = s.entry; r = s.risk
+        stop_hit = (l <= s.stop) if d == 1 else (h >= s.stop)
+        target_hit = (h >= s.tp) if d == 1 else (l <= s.tp)
+
+        # Opening gaps through an existing protective stop are filled at open.
+        stop_gapped = (o <= s.stop) if d == 1 else (o >= s.stop)
+        if stop_hit and stop_gapped:
+            fill = min(o, s.stop) if d == 1 else max(o, s.stop)
+            s._close(-1, (fill - e) / r * d, t)
+            return
+
+        # A target gapped through at the open receives the better opening fill.
+        target_gapped = (o >= s.tp) if d == 1 else (o <= s.tp)
+        if target_hit and target_gapped and not stop_hit:
+            fill = max(o, s.tp) if d == 1 else min(o, s.tp)
+            s._close(1, (fill - e) / r * d, t)
+            return
+
         trig = e + d * m.beT * r
-        slHit = (l <= s.stop) if d == 1 else (h >= s.stop)
-        tpHit = (h >= s.tp) if d == 1 else (l <= s.tp)
-        trigHit = (h >= trig) if d == 1 else (l <= trig)
-        if not s.be:
-            if slHit:
-                s._close(-1, -1.0, t)
-            elif m.useBE and trigHit:
-                s.stop = e + d * m.beP * r
-                s.be = True
-            elif tpHit:
-                s._close(1, s.rr, t)
-        else:
-            trP = e + d * m.trT * r
-            trHit = (h >= trP) if d == 1 else (l <= trP)
-            if slHit:
+        trig_hit = (h >= trig) if d == 1 else (l <= trig)
+        if stop_hit:
+            s._close(-1, (s.stop - e) / r * d, t)
+            return
+        if target_hit and not (m.useBE and not s.be and trig_hit):
+            s._close(1, s.rr, t)
+            return
+
+        # OHLC cannot reveal whether price retraced after triggering BE/trailing.
+        # For a conservative replay, assume a newly tightened stop was hit if
+        # the same candle's adverse extreme crossed it.
+        if not s.be and m.useBE and trig_hit:
+            s.stop = e + d * m.beP * r
+            s.be = True
+            tightened_hit = (l <= s.stop) if d == 1 else (h >= s.stop)
+            if tightened_hit:
                 s._close(2, (s.stop - e) / r * d, t)
-            elif m.useTr and not s.trail and trHit and s.rr > m.trT:
+                return
+        elif s.be:
+            trP = e + d * m.trT * r
+            tr_hit = (h >= trP) if d == 1 else (l <= trP)
+            if m.useTr and not s.trail and tr_hit and s.rr > m.trT:
                 new = e + d * m.trP * r
                 s.stop = max(s.stop, new) if d == 1 else min(s.stop, new)
                 s.trail = True
-            elif tpHit:
-                s._close(1, s.rr, t)
+                tightened_hit = (l <= s.stop) if d == 1 else (h >= s.stop)
+                if tightened_hit:
+                    s._close(2, (s.stop - e) / r * d, t)
+                    return
+
         if s.stat == 0 and m.useFo and m.foS > 0:
             fav = (h - e) / r if d == 1 else (e - l) / r
             if fav >= m.foT:
@@ -553,6 +585,9 @@ class Sim:
                 best = max(s.stop, ns) if d == 1 else min(s.stop, ns)
                 if best != s.stop:
                     s.stop = best; s.be = True; s.fo = True
+                    tightened_hit = (l <= s.stop) if d == 1 else (h >= s.stop)
+                    if tightened_hit:
+                        s._close(2, (s.stop - e) / r * d, t)
 
     def label(s):
         if s.stat == 0: return "OPEN"
@@ -963,7 +998,7 @@ class Engine:
         # ---------------- gestion des sims (avant les nouveaux signaux) ----------------
         for sm in s.openSims:
             if sm.sig.t < t:
-                sm.manage(h, l, t)
+                sm.manage(o, h, l, t)
         s.openSims = [x for x in s.openSims if x.stat == 0]
 
         qf = s.quoteUSD if s.wickAuto else 1.0
