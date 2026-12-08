@@ -64,6 +64,19 @@ def optimize_walk_forward(
                 and _timestamp(r, "close") < end
                 and _timestamp(r, "close") > 0]
 
+    def unique_trades(rows):
+        # Training windows overlap by design. Deduplicate before reporting the
+        # aggregate training sample so a trade is never counted multiple times.
+        seen, unique = set(), []
+        for row in sorted(rows, key=lambda r: (_timestamp(r, "close"), _timestamp(r, "open"))):
+            key = (str(row.get("id", "")), _timestamp(row, "open"),
+                   _timestamp(row, "close"), int(row.get("side", 0) or 0),
+                   round(float(row.get("R", 0.0)), 8))
+            if key not in seen:
+                seen.add(key)
+                unique.append(row)
+        return unique
+
     baseline_rows = evaluate(dict(base_params))
     baseline_train = []
     baseline_test = []
@@ -75,6 +88,8 @@ def optimize_walk_forward(
         baseline_fold_test.append(metrics(te))
         baseline_train.extend(tr)
         baseline_test.extend(te)
+    baseline_train = unique_trades(baseline_train)
+    baseline_test = unique_trades(baseline_test)
     baseline = {
         "train": metrics(baseline_train),
         "test": metrics(baseline_test),
@@ -99,6 +114,10 @@ def optimize_walk_forward(
         if len(train_rows) < min_train_trades:
             continue
         if any(m["trades"] < min_test_trades for m in fold_test):
+            continue
+        train_rows = unique_trades(train_rows)
+        test_rows = unique_trades(test_rows)
+        if len(train_rows) < min_train_trades:
             continue
         train_m, test_m = metrics(train_rows), metrics(test_rows)
         score = sum(robustness_score(m) for m in fold_train) / len(fold_train)
