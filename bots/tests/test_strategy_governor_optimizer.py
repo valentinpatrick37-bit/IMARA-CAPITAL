@@ -1,6 +1,7 @@
 import unittest
 from bots.strategy_governor import StrategyGovernor
-from bots.strategy_optimizer import metrics, optimize, robustness_score, validate_proposal_params
+from bots.strategy_optimizer import (metrics, optimize, optimize_walk_forward,
+                                     robustness_score, validate_proposal_params)
 
 class OptimizerRiskMetricTests(unittest.TestCase):
     def test_metrics_include_standardized_equity_drawdown(self):
@@ -146,6 +147,38 @@ class OptimizerWindowTests(unittest.TestCase):
         self.assertEqual(best["test"]["trades"], 30)
         self.assertEqual(best["window_60d"]["trades"], 60)
         self.assertGreater(best["window_30d"]["net_r"], result["baseline"]["window_30d"]["net_r"])
+
+    def test_walk_forward_uses_three_non_overlapping_forward_test_folds(self):
+        def evaluate(params):
+            uplift = 0.10 if params.get("qualityM5") != 70 else 0.0
+            return [dict(row, R=row["R"] + uplift) for row in self.rows]
+        result = optimize_walk_forward(
+            "ema", {"qualityM5": 70, "tpM5R": 2.0, "pbSLBufferPips": 8.0},
+            evaluate, window_start=self.start, window_end=self.end,
+            train_days=30, test_days=10, step_days=10,
+            min_train_trades=30, min_test_trades=10,
+        )
+        self.assertEqual(result["status"], "proposal")
+        self.assertEqual(result["folds"], 3)
+        self.assertEqual([m["trades"] for m in result["best"]["fold_test"]], [10, 10, 10])
+        self.assertTrue(all(m["expectancy_r"] > 0 for m in result["best"]["fold_test"]))
+        self.assertEqual(result["best"]["window_60d"]["trades"], 60)
+
+    def test_walk_forward_rejects_candidate_with_negative_final_fold(self):
+        def evaluate(_params):
+            rows = []
+            for row in self.rows:
+                value = -0.5 if row["open"] >= self.start + 50 * 86400 else 0.2
+                rows.append(dict(row, R=value))
+            return rows
+        result = optimize_walk_forward(
+            "ema", {"qualityM5": 70, "tpM5R": 2.0, "pbSLBufferPips": 8.0},
+            evaluate, window_start=self.start, window_end=self.end,
+            train_days=30, test_days=10, step_days=10,
+            min_train_trades=30, min_test_trades=10,
+        )
+        self.assertEqual(result["status"], "no_robust_candidate")
+        self.assertIn("chaque fenêtre", result["reason"])
 
     def test_trades_outside_window_are_excluded(self):
         def evaluate(_params):
