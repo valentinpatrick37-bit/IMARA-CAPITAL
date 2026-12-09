@@ -70,7 +70,7 @@ class Repo {
     policy['max_open_risk_pct'] ??= row?['max_open_risk_pct'] ?? 2.0;
     // The production schema stores the complete account policy in JSONB.
     // Do not query a non-existent relational allowed_symbols column.
-    policy['allowed_symbols'] ??= ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'];
+    policy['allowed_symbols'] ??= ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
     return policy;
   }
 
