@@ -198,7 +198,7 @@ class _DashboardTabState extends State<DashboardTab> {
       final color = switch (direction) {
         'BULL' => Palette.green,
         'BEAR' => Palette.red,
-        'NEUTRAL' => Palette.muted,
+        'NEUTRE' => Palette.muted,
         _ => Palette.amber,
       };
       return Expanded(
