@@ -364,12 +364,44 @@ P(G, "optimizer_min_test_trades", 10, "Trades minimum dans la validation recente
 P(G, "optimizer_refresh_days", 30, "Recalcul si les donnees ont change ou apres N jours")
 P(G, "optimizer_commission_per_lot", 0.0, "Commission aller-retour par lot dans la devise du compte")
 P(G, "optimizer_slippage_points", 0.0, "Slippage estime par cote, en points broker (0 = desactive)")
+P(G, "optimizer_cost_profiles_json", '{"FivePercentOnline-Real":{"XAUUSD":{"commission_per_lot_round_turn":7.3582,"commission_source":"MT5 deals 60d; 10 closed positions","commission_confidence":"medium"},"EURUSD":{"commission_per_lot_round_turn":4.0,"commission_source":"MT5 deals 60d; 35 closed positions","commission_confidence":"high"},"GBPUSD":{"commission_per_lot_round_turn":4.0,"commission_source":"MT5 deals 60d; 1 closed position","commission_confidence":"low"},"EURJPY":{"commission_per_lot_round_turn":4.0,"commission_source":"MT5 deals 60d; 2 closed positions","commission_confidence":"low"}}}', "Commission aller-retour par broker et symbole; absence = optimisation bloquee")
 P(G, "governor_on", True, "Gouverneur automatique ACTIVE / WATCH / OFF / PROBATION")
 P(G, "governor_watch_trades", 12, "Trades negatifs avant passage en surveillance")
 P(G, "governor_off_trades", 25, "Trades minimum avant suspension automatique")
 P(G, "governor_reactivate_trades", 20, "Trades fantomes positifs avant probation")
 P(G, "governor_probation_trades", 10, "Trades en probation avant retour ACTIVE")
 
+
+
+def optimizer_cost_profile(C, broker, symbol):
+    """Return a verified broker/symbol cost profile; never silently assume zero commission."""
+    raw = getattr(C, "optimizer_cost_profiles_json", "")
+    try:
+        profiles = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(profiles, dict):
+        return None
+    broker_profiles = profiles.get(str(broker or ""), {})
+    if not isinstance(broker_profiles, dict):
+        return None
+    profile = broker_profiles.get(str(symbol or ""))
+    if not isinstance(profile, dict):
+        return None
+    commission = profile.get("commission_per_lot_round_turn")
+    if commission is None:
+        return None
+    try:
+        commission = float(commission)
+    except (TypeError, ValueError):
+        return None
+    if commission < 0:
+        return None
+    return {
+        "commission_per_lot_round_turn": commission,
+        "commission_source": str(profile.get("commission_source", "user configured")),
+        "commission_confidence": str(profile.get("commission_confidence", "unverified")),
+    }
 
 
 def _cast(default, v):
@@ -944,7 +976,8 @@ class Engine:
         spread_price = max(0.0, spread_points) * s.point
         spread_cost_r = (spread_price / d if d > 0 else 0.0) if strat != 4 else 0.0
         slippage_cost_r = round_turn_slippage_r(getattr(s.C, "optimizer_slippage_points", 0.0), s.point, d)
-        commission = float(getattr(s.C, "optimizer_commission_per_lot", 0.0) or 0.0) if strat != 4 else 0.0
+        cost_profile = optimizer_cost_profile(s.C, getattr(getattr(s.bot, "acct", None), "server", ""), s.sym)
+        commission = float(cost_profile["commission_per_lot_round_turn"]) if (strat != 4 and cost_profile) else 0.0
         risk_money = float(s.C.accAEquity) * float(s.C.accARisk) / 100.0
         commission_r = (commission * float(lotsA or 0.0) / risk_money) if risk_money > 0 else 0.0
         return SimpleNamespace(id=s.sig_counter, sym=s.sym, strat=strat, side=side, t=t, entry=entry, sl=sl, tp=tp,
@@ -1147,7 +1180,8 @@ class Engine:
                 if nsl is not None: w.sl = nsl
             else:
                 rr = ((ex - w.entry) if isBuy else (w.entry - ex)) / w.risk
-                commission = float(getattr(C, "optimizer_commission_per_lot", 0.0) or 0.0)
+                cost_profile = optimizer_cost_profile(C, getattr(getattr(s.bot, "acct", None), "server", ""), s.sym)
+                commission = float(cost_profile["commission_per_lot_round_turn"]) if cost_profile else 0.0
                 risk_money = float(C.accAEquity) * float(C.accARisk) / 100.0
                 commission_r = (commission * float(getattr(w, "lotsA", 0.0) or 0.0) / risk_money) if risk_money > 0 else 0.0
                 slippage_r = round_turn_slippage_r(getattr(C, "optimizer_slippage_points", 0.0), s.mintick, w.risk)
@@ -2504,6 +2538,9 @@ class Bot:
                 info=mt5.symbol_info(sym)
                 if info is None:
                     s.log("Optimiseur %s : symbol_info indisponible."%sym); continue
+                cost_profile=optimizer_cost_profile(s.C,broker,sym)
+                if cost_profile is None:
+                    s.log("Optimiseur %s : profil de commission absent pour le broker %s; optimisation bloquee pour eviter un cout nul fictif."%(sym,broker)); continue
                 processed_any=True
                 # Fingerprint actual candle content and execution-cost assumptions.
                 # Row count + last timestamp alone can collide after broker history corrections.
@@ -2511,9 +2548,9 @@ class Bot:
                 if not all(col in hash_cols for col in ("time","open","high","low","close")):
                     s.log("Optimiseur %s : colonnes OHLC/time incomplètes, hash fiable impossible."%sym); continue
                 candle_digest=hashlib.sha256(pd.util.hash_pandas_object(dc[hash_cols],index=True).values.tobytes()).hexdigest()
-                cost_signature="%s|%s|%s|%s|%s"%(s.C.chart_tf,
-                    float(s.C.optimizer_commission_per_lot),float(s.C.optimizer_slippage_points),
-                    float(s.C.wk_iSimSpread),float(getattr(info,"point",0.0)))
+                cost_signature="%s|%s|%s|%s|%s|%s"%(s.C.chart_tf,
+                    json.dumps(cost_profile,sort_keys=True),float(s.C.optimizer_slippage_points),
+                    float(s.C.wk_iSimSpread),float(getattr(info,"point",0.0)),broker)
                 fingerprint="%s|%s|%s|%s|%s|60d|%s|%s"%(aid,broker,sym,len(dc),evaluation_end,candle_digest,cost_signature)
                 data_hash=hashlib.sha256(fingerprint.encode()).hexdigest()
                 for strat in ("ema","asian_reint","asian_brk","wick"):
@@ -2587,8 +2624,8 @@ class Bot:
                                         "fold_test_metrics":best.get("fold_test",[]),
                                        "timeframe":s.C.chart_tf,
                                        "window_30d":best["window_30d"],"window_60d":best["window_60d"],
-                                       "cost_model":"Spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn %.2f/lot + slippage %.2f points/cote"%(
-                                            float(s.C.optimizer_commission_per_lot),float(s.C.optimizer_slippage_points)),
+                                       "cost_model":"Spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn par broker/symbole (%.4f/lot; %s; confiance %s) + slippage %.2f points/cote"%(
+                                            float(cost_profile["commission_per_lot_round_turn"]),cost_profile["commission_source"],cost_profile["commission_confidence"],float(s.C.optimizer_slippage_points)),
                                        "baseline":result.get("baseline",{})},
                         "data_hash":data_hash}
                     if cfg:
