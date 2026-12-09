@@ -230,7 +230,7 @@ def validate_proposal_params(strategy: str, params: dict) -> dict | None:
     combined = {**entry_grid, **exit_grid}
     if strategy not in ("asian_reint", "asian_brk"):
         valid_key_sets = (set(entry_grid), set(combined))
-    if set(params) not in valid_key_sets:
+    if not params or not set(params).issubset(set(combined)):
         return None
     validated = {}
     for key, value in params.items():
@@ -354,7 +354,8 @@ def candidate_grid(strategy, base, management_grid=None):
             candidate = dict(base)
             candidate[key] = value
             if strategy == "wick":
-                if not (candidate["wk_iBETrig"] < candidate["wk_iLockAt"] < candidate["wk_iTrailR"]):
+                if not (candidate["wk_iBETrig"] < candidate["wk_iLockAt"]
+                        and candidate["wk_iBETrig"] < candidate["wk_iTrailR"]):
                     continue
                 if not (candidate["wk_iBELock"] <= candidate["wk_iLockR"] < candidate["wk_iLockAt"]):
                     continue
