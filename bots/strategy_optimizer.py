@@ -15,7 +15,7 @@ GRIDS = {
     "ema": {"qualityM5": [60, 65, 70, 75], "tpM5R": [1.5, 2.0, 2.5, 3.0], "pbSLBufferPips": [5.0, 8.0, 10.0, 12.0]},
     "asian_reint": {"arMinSweep": [5.0, 10.0, 15.0, 20.0], "arMinRatio": [1.2, 1.5, 2.0, 2.5], "arReintRRFixed": [1.5, 2.0, 3.0, 4.0]},
     "asian_brk": {"arRetestTol": [8.0, 12.0, 16.0, 20.0], "arRetestMax": [8, 12, 16, 20], "arBrkRRFixed": [1.5, 2.0, 3.0, 4.0]},
-    "wick": {"wk_iScoreMin": [60, 65, 70, 75], "wk_iAtrMult": [0.2, 0.3, 0.4, 0.5], "wk_iTrailR": [1.0, 1.5, 2.0, 2.5]},
+    "wick": {"wk_iScoreMin": [60, 65, 70, 75], "wk_iAtrMult": [0.2, 0.3, 0.4, 0.5]},
 }
 STRAT_ID = {"ema": 1, "asian_reint": 2, "asian_brk": 3, "wick": 4}
 # Exit parameters are perturbed one at a time around the current configuration.
@@ -44,7 +44,7 @@ EXIT_GRIDS = {
         "wk_iBELock": [0.0, 0.1, 0.25, 0.4],
         "wk_iLockAt": [1.5, 2.0, 2.5, 3.0],
         "wk_iLockR": [0.5, 0.75, 1.0, 1.25],
-        "wk_iTrailR": [1.5, 2.0, 2.5, 3.0],
+        "wk_iTrailR": [1.0, 1.5, 2.0, 2.5, 3.0],
         "wk_iTrailMult": [1.0, 1.25, 1.5, 1.75],
         "wk_iTpR": [0.0, 2.0, 3.0, 4.0],
         "wk_iMaxBars": [0, 12, 24, 36],
