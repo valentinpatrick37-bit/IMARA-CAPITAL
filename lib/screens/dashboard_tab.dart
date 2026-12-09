@@ -194,7 +194,7 @@ class _DashboardTabState extends State<DashboardTab> {
     Widget bias(String name, Map<String, dynamic>? row) {
       final raw = toD(row?['final_score']);
       final score = raw == null ? null : raw * 100.0;
-      final direction = '${row?['bias'] ?? 'UNAVAILABLE'}'.toUpperCase();
+      final direction = score == null ? 'UNAVAILABLE' : biasLabel(score, thr).toUpperCase();
       final color = switch (direction) {
         'BULL' => Palette.green,
         'BEAR' => Palette.red,
