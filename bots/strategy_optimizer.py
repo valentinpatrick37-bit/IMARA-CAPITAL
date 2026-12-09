@@ -221,14 +221,16 @@ def validate_proposal_params(strategy: str, params: dict) -> dict | None:
     if strategy == "ema":
         exit_grid = EXIT_GRIDS["ema"]
     elif strategy in ("asian_reint", "asian_brk"):
-        exit_grid = {
-            **{"ar" + k: v for k, v in EXIT_GRIDS["asian"].items()},
-            **{"arFx" + k: v for k, v in EXIT_GRIDS["asian"].items()},
-        }
+        gold_grid = {"ar" + k: v for k, v in EXIT_GRIDS["asian"].items()}
+        forex_grid = {"arFx" + k: v for k, v in EXIT_GRIDS["asian"].items()}
+        valid_key_sets = (set(entry_grid), set(entry_grid) | set(gold_grid), set(entry_grid) | set(forex_grid))
+        exit_grid = {**gold_grid, **forex_grid}
     else:
         exit_grid = EXIT_GRIDS["wick"]
     combined = {**entry_grid, **exit_grid}
-    if set(params) not in (set(entry_grid), set(combined)):
+    if strategy not in ("asian_reint", "asian_brk"):
+        valid_key_sets = (set(entry_grid), set(combined))
+    if set(params) not in valid_key_sets:
         return None
     validated = {}
     for key, value in params.items():
