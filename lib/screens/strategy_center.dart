@@ -71,7 +71,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       final policy = rawPolicy is Map ? Map<String,dynamic>.from(rawPolicy) : <String,dynamic>{};
       final symbols = policy['allowed_symbols'] is List
           ? List<String>.from(policy['allowed_symbols'])
-          : <String>['XAUUSD','EURUSD','GBPUSD','USDJPY'];
+          : <String>['XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY'];
       final displayStates = savedStates.isNotEmpty ? savedStates : [
         for (final symbol in symbols)
           for (final strategy in ['ema','asian_reint','asian_brk','wick'])
