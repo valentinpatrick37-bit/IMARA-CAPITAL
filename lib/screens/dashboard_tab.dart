@@ -18,6 +18,7 @@ class _DashboardTabState extends State<DashboardTab> {
   Rows accounts = [];
   Rows signals = [];
   Rows reports = [];
+  Rows fusedScores = [];
   Rows events = [];
   Map<String, dynamic> settings = {};
 
@@ -45,6 +46,7 @@ class _DashboardTabState extends State<DashboardTab> {
         Repo.fondaReports(limit: 30),
         Repo.settings(),
         Repo.upcomingEvents(),
+        Repo.fondaScores(limit: 20),
       ]);
       if (!mounted) return;
       setState(() {
@@ -54,6 +56,7 @@ class _DashboardTabState extends State<DashboardTab> {
         reports = r[3] as Rows;
         settings = r[4] as Map<String, dynamic>;
         events = r[5] as Rows;
+        fusedScores = r[6] as Rows;
         loading = false;
         error = null;
       });
@@ -170,51 +173,88 @@ class _DashboardTabState extends State<DashboardTab> {
     return widgets;
   }
 
+  Map<String, dynamic>? _latestFusion(String symbol) {
+    for (final row in fusedScores) {
+      if (row['symbol'] != symbol || row['source_bot'] != 'FONDA-IMARA-UNIFIED') continue;
+      final created = DateTime.tryParse('${row['created_at'] ?? ''}')?.toUtc();
+      if (created == null) continue;
+      final age = DateTime.now().toUtc().difference(created);
+      if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) continue;
+      return row;
+    }
+    return null;
+  }
+
   List<Widget> _fondaPanel() {
     final thr = toD(settings['gate_threshold']) ?? 30.0;
     final gateOn = settings['gate_enabled'] == true;
-    if (reports.isEmpty) {
-      return [
-        const SectionTitle('Fonda'),
-        const EmptyBox(
-          icon: Icons.account_balance_outlined,
-          title: 'Aucun recap fonda',
-          text: 'Remplis ton premier recap dans l’onglet Fonda.',
+    final gold = _latestFusion('XAUUSD');
+    final eurusd = _latestFusion('EURUSD');
+
+    Widget bias(String name, Map<String, dynamic>? row) {
+      final raw = toD(row?['final_score']);
+      final score = raw == null ? null : raw * 100.0;
+      final direction = score == null ? 'UNAVAILABLE' : biasLabel(score, thr).toUpperCase();
+      final color = switch (direction) {
+        'BULL' => Palette.green,
+        'BEAR' => Palette.red,
+        'NEUTRE' => Palette.muted,
+        _ => Palette.amber,
+      };
+      return Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(name, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
+            const SizedBox(height: 4),
+            Text(
+              direction == 'UNAVAILABLE' ? 'INDISPONIBLE' : direction,
+              style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 22),
+            ),
+            Text(
+              score == null ? '— / 100' : '${score.toStringAsFixed(1)} / 100',
+              style: const TextStyle(color: Palette.muted),
+            ),
+            Text(
+              'Macro ${(toD(row?['macro_coverage_pct']) ?? 0).toStringAsFixed(0)}% · ${row?['fusion_quality'] ?? '—'}',
+              style: const TextStyle(color: Palette.muted, fontSize: 10),
+            ),
+          ],
         ),
-      ];
+      );
     }
-    final latest = reports.first;
-    final sc = latest['scores'] is Map ? Map<String, dynamic>.from(latest['scores'] as Map) : <String, dynamic>{};
-    final gold = toD(sc['xauusd']) ?? 0.0;
-    final eu = toD(sc['eurusd']) ?? 0.0;
-    Widget bias(String name, double b) => Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
-              const SizedBox(height: 4),
-              Text(biasLabel(b, thr),
-                  style: TextStyle(color: rColor(b.abs() >= thr ? b : 0.0), fontWeight: FontWeight.w900, fontSize: 22)),
-              Text('${b.toStringAsFixed(0)}/100', style: const TextStyle(color: Palette.muted)),
-            ],
-          ),
-        );
+
+    final latestTime = [
+      gold?['created_at'],
+      eurusd?['created_at'],
+    ].whereType<String>().map((v) => DateTime.tryParse(v)).whereType<DateTime>().toList()
+      ..sort((a, b) => b.compareTo(a));
+    final updated = latestTime.isEmpty ? 'Aucun score récent' : latestTime.first.toLocal().toString();
+
     return [
-      const SectionTitle('Fonda'),
+      const SectionTitle('FONDA final · 60% macro / 40% technique H4'),
       Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(children: [bias('XAUUSD', gold), bias('EURUSD', eu)]),
+            Row(children: [bias('XAUUSD', gold), bias('EURUSD', eurusd)]),
             const SizedBox(height: 12),
             Row(
               children: [
                 Pill(gateOn ? 'GATE ON · seuil ${thr.round()}' : 'GATE OFF', gateOn ? Palette.gold : Palette.muted),
                 const SizedBox(width: 8),
-                Text('${latest['report_date']} · ${latest['slot']}',
-                    style: const TextStyle(color: Palette.muted, fontSize: 12)),
+                Expanded(
+                  child: Text(updated, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+                ),
               ],
             ),
+            if (gold == null || eurusd == null) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Un score final est absent ou périmé. Aucune direction neutre artificielle n’est affichée.',
+                style: TextStyle(color: Palette.amber, fontSize: 11),
+              ),
+            ],
           ],
         ),
       ),

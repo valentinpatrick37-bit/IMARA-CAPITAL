@@ -62,11 +62,13 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         Repo.sb.from('strategy_events').select().eq('account_id', selected).order('created_at', ascending: false).limit(30),
         Repo.sb.from('strategy_controls').select().eq('account_id', selected),
         Repo.sb.from('strategy_shadow_trades').select().eq('account_id', selected).order('close_time', ascending: false).limit(100),
-        Repo.sb.from('mt5_account_policies').select('allowed_symbols').eq('account_id', selected).maybeSingle(),
+        Repo.sb.from('mt5_account_policies').select('policy').eq('account_id', selected).maybeSingle(),
       ]);
       if (!mounted) return;
       final savedStates = asRows(result[0]);
-      final policy = result[5] is Map ? Map<String,dynamic>.from(result[5] as Map) : <String,dynamic>{};
+      final policyRow = result[5] is Map ? Map<String,dynamic>.from(result[5] as Map) : <String,dynamic>{};
+      final rawPolicy = policyRow['policy'];
+      final policy = rawPolicy is Map ? Map<String,dynamic>.from(rawPolicy) : <String,dynamic>{};
       final symbols = policy['allowed_symbols'] is List
           ? List<String>.from(policy['allowed_symbols'])
           : <String>['XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY'];
