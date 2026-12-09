@@ -2575,7 +2575,7 @@ class Bot:
                         s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
                     best=result["best"]
                     proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
-                        "status":"pending","current_params":base,"proposed_params":best["params"],
+                        "status":"pending","current_params":base,"proposed_params":{k:v for k,v in best["params"].items() if base.get(k)!=v},
                         "train_metrics":best["train"],"test_metrics":best["test"],
                         "sample_size":best["window_60d"]["trades"],
                         "data_period":{"from":evaluation_start,"to":evaluation_end,"bars":len(dc),
