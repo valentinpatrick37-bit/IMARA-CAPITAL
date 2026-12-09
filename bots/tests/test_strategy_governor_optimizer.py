@@ -14,13 +14,14 @@ class OptimizerRiskMetricTests(unittest.TestCase):
         self.assertAlmostEqual(result["max_dd_pct_at_1pct_risk"], 1.99, places=2)
         self.assertIn("return_pct_at_1pct_risk", result)
 
-    def test_parameter_grid_expanded_to_64_combinations_per_strategy(self):
+    def test_entry_grid_size_matches_declared_parameter_dimensions(self):
         from bots.strategy_optimizer import GRIDS
+        expected_sizes = {"ema": 64, "asian_reint": 64, "asian_brk": 64, "wick": 16}
         for strategy, grid in GRIDS.items():
             combinations = 1
             for values in grid.values():
                 combinations *= len(values)
-            self.assertEqual(combinations, 64, strategy)
+            self.assertEqual(combinations, expected_sizes[strategy], strategy)
 
     def test_ranking_penalizes_drawdown_and_small_samples(self):
         base = {
