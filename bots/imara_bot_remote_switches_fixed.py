@@ -34,7 +34,7 @@ import pandas as pd
 import hashlib
 
 from strategy_governor import StrategyGovernor, STRATEGY_IDS, latest_trade_key
-from strategy_optimizer import (optimize as optimize_parameters, optimize_walk_forward,
+from strategy_optimizer import (EXIT_GRIDS, optimize as optimize_parameters, optimize_walk_forward,
                                 metrics as optimizer_metrics, validate_proposal_params)
 
 try:
@@ -2535,10 +2535,18 @@ class Bot:
                         if any(row.get("data_hash")==data_hash for row in existing.json()):
                             continue
                     sid=STRATEGY_IDS[strat]
-                    keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
-                          "asian_reint":["arMinSweep","arMinRatio","arReintRRFixed"],
-                          "asian_brk":["arRetestTol","arRetestMax","arBrkRRFixed"],
-                          "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
+                    entry_keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
+                                "asian_reint":["arMinSweep","arMinRatio","arReintRRFixed"],
+                                "asian_brk":["arRetestTol","arRetestMax","arBrkRRFixed"],
+                                "wick":["wk_iScoreMin","wk_iAtrMult","wk_iTrailR"]}[strat]
+                    if strat=="ema":
+                        management_grid=EXIT_GRIDS["ema"]
+                    elif strat in ("asian_reint","asian_brk"):
+                        prefix="arFx" if is_forex(sym) else "ar"
+                        management_grid={prefix+k:v for k,v in EXIT_GRIDS["asian"].items()}
+                    else:
+                        management_grid=EXIT_GRIDS["wick"]
+                    keys=entry_keys+list(management_grid)
                     source_cfg=Cfg(); source_cfg.v.update(s.C.v)
                     active_params=dict(s.strategy_params.get(sym,{}))
                     base={k:active_params.get(k,getattr(source_cfg,k)) for k in keys}
@@ -2559,7 +2567,8 @@ class Bot:
                             window_start=evaluation_start,window_end=evaluation_end+1,
                             train_days=30,test_days=10,step_days=10,
                             min_train_trades=int(s.C.optimizer_min_train_trades),
-                            min_test_trades=int(s.C.optimizer_min_test_trades))
+                            min_test_trades=int(s.C.optimizer_min_test_trades),
+                            management_grid=management_grid)
                     except Exception as ex:
                         s.log("Optimiseur %s %s : erreur de simulation : %s"%(sym,strat,str(ex)[:140])); continue
                     if result.get("status")!="proposal":
