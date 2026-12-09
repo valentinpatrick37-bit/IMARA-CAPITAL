@@ -2461,13 +2461,24 @@ class Bot:
         completed=False
         processed_any=False
         try:
+            # Le calcul de l'optimiseur est local et ne depend pas de Supabase.
+            # Supabase sert uniquement a publier les propositions dans l'application.
             cfg=s._sb_cfg()
-            if not cfg:
-                s.log("Optimiseur : historique MT5 disponible, mais Supabase non configure ; aucune proposition app ne peut etre publiee.")
-                return
-            url,key,uid,aid,headers=cfg
+            if cfg:
+                url,key,uid,aid,headers=cfg
+            else:
+                url=key=uid=headers=None
+                account=s.acct
+                aid="LOCAL-%s-%s"%(getattr(account,"login","unknown"),getattr(account,"server","unknown"))
             account=s.acct
             broker=str(getattr(account,"server","") or "")
+            local_path=os.path.join(os.getcwd(),"imara_optimizer_proposals.json")
+            try:
+                with open(local_path,"r",encoding="utf-8") as fh:
+                    local_proposals=json.load(fh)
+                if not isinstance(local_proposals,list): local_proposals=[]
+            except (OSError,ValueError,TypeError):
+                local_proposals=[]
             for sym in [x.strip() for x in s.C.symbols.split(",") if x.strip()]:
                 bars=int(max(5000,min(50000,s.C.optimizer_history_bars)))
                 dc=s.fetch(sym,s.C.chart_tf,bars)
@@ -2507,17 +2518,22 @@ class Bot:
                 data_hash=hashlib.sha256(fingerprint.encode()).hexdigest()
                 for strat in ("ema","asian_reint","asian_brk","wick"):
                     if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
-                    recent=(datetime.now(timezone.utc)-timedelta(days=int(s.C.optimizer_refresh_days))).isoformat()
-                    existing=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
-                        params={"select":"id,data_hash,status","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,
-                                "created_at":"gte."+recent,"status":"in.(pending,accepted,applied,rejected)","limit":"20"},
-                        headers=headers,timeout=10)
-                    existing.raise_for_status()
-                    # A rejected proposal blocks only the exact same market-data /
-                    # cost fingerprint. Fresh candles or changed cost assumptions
-                    # must be allowed to generate a genuinely new candidate.
-                    if any(row.get("data_hash")==data_hash for row in existing.json()):
+                    # Avoid repeating an identical proposal locally or remotely.
+                    if any(row.get("data_hash")==data_hash and row.get("symbol")==sym
+                           and row.get("strategy")==strat for row in local_proposals):
                         continue
+                    if cfg:
+                        recent=(datetime.now(timezone.utc)-timedelta(days=int(s.C.optimizer_refresh_days))).isoformat()
+                        existing=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
+                            params={"select":"id,data_hash,status","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,
+                                    "created_at":"gte."+recent,"status":"in.(pending,accepted,applied,rejected)","limit":"20"},
+                            headers=headers,timeout=10)
+                        existing.raise_for_status()
+                        # A rejected proposal blocks only the exact same market-data /
+                        # cost fingerprint. Fresh candles or changed cost assumptions
+                        # must be allowed to generate a genuinely new candidate.
+                        if any(row.get("data_hash")==data_hash for row in existing.json()):
+                            continue
                     sid=STRATEGY_IDS[strat]
                     keys={"ema":["qualityM5","tpM5R","pbSLBufferPips"],
                           "asian_reint":["arMinSweep","arMinRatio","arReintRRFixed"],
@@ -2564,17 +2580,28 @@ class Bot:
                                             float(s.C.optimizer_commission_per_lot),float(s.C.optimizer_slippage_points)),
                                        "baseline":result.get("baseline",{})},
                         "data_hash":data_hash}
-                    pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
-                        headers=dict(headers,Prefer="return=representation"),timeout=15)
-                    pr.raise_for_status()
-                    s.log("Optimiseur %s %s : proposition publiee | train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
-                        (sym,strat,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
-                    ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
-                        "event_type":"OPTIMIZER_PROPOSAL","title":"Optimisation disponible · %s %s"%(sym,strat),
-                        "message":"Nouvelle proposition de paramètres à examiner dans IMARA.",
-                        "metadata":{"proposal":best,"data_hash":data_hash},
-                        "dedupe_key":"optimizer|%s|%s|%s"%(sym,strat,data_hash)}
-                    requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                    if cfg:
+                        pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
+                            headers=dict(headers,Prefer="return=representation"),timeout=15)
+                        pr.raise_for_status()
+                        s.log("Optimiseur %s %s : proposition publiee dans IMARA | train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
+                            (sym,strat,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
+                        ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                            "event_type":"OPTIMIZER_PROPOSAL","title":"Optimisation disponible · %s %s"%(sym,strat),
+                            "message":"Nouvelle proposition de paramètres à examiner dans IMARA.",
+                            "metadata":{"proposal":best,"data_hash":data_hash},
+                            "dedupe_key":"optimizer|%s|%s|%s"%(sym,strat,data_hash)}
+                        requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                    else:
+                        proposal["status"]="local_review"
+                        proposal["user_id"]=None
+                        local_proposals.append(proposal)
+                        tmp_path=local_path+".tmp"
+                        with open(tmp_path,"w",encoding="utf-8") as fh:
+                            json.dump(local_proposals,fh,ensure_ascii=False,indent=2)
+                        os.replace(tmp_path,local_path)
+                        s.log("Optimiseur %s %s : proposition locale sauvegardee | train %.2fR / DD %.2fR | test %.2fR / DD %.2fR | %s"%
+                            (sym,strat,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"],local_path))
             completed=processed_any
         except Exception as ex:
             s.log("Optimiseur : %s"%(str(ex)[:220]))
