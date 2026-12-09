@@ -18,6 +18,38 @@ GRIDS = {
     "wick": {"wk_iScoreMin": [60, 65, 70, 75], "wk_iAtrMult": [0.2, 0.3, 0.4, 0.5], "wk_iTrailR": [1.0, 1.5, 2.0, 2.5]},
 }
 STRAT_ID = {"ema": 1, "asian_reint": 2, "asian_brk": 3, "wick": 4}
+# Exit parameters are perturbed one at a time around the current configuration.
+# This bounds replay cost and reduces the risk of fitting a large Cartesian grid.
+EXIT_GRIDS = {
+    "ema": {
+        "beTriggerR": [0.5, 0.75, 1.0, 1.25, 1.5],
+        "beProfitR": [0.0, 0.1, 0.25, 0.4],
+        "trailTriggerR": [1.5, 2.0, 2.5, 3.0],
+        "trailProfitR": [0.5, 0.75, 1.0, 1.25],
+        "followStartR": [2.5, 3.0, 3.5, 4.0],
+        "followStepR": [0.5, 1.0, 1.5],
+        "followLagR": [0.5, 0.75, 1.0, 1.25],
+    },
+    "asian": {
+        "BeTrigR": [0.5, 0.75, 1.0, 1.25, 1.5],
+        "BeProfitR": [0.0, 0.1, 0.25, 0.4],
+        "TrailTrigR": [1.5, 2.0, 2.5, 3.0],
+        "TrailProfitR": [0.5, 0.75, 1.0, 1.25],
+        "FollowStartR": [2.5, 3.0, 3.5, 4.0],
+        "FollowStepR": [0.5, 1.0, 1.5],
+        "FollowLagR": [0.5, 0.75, 1.0, 1.25],
+    },
+    "wick": {
+        "wk_iBETrig": [0.5, 0.7, 0.9, 1.1],
+        "wk_iBELock": [0.0, 0.1, 0.25, 0.4],
+        "wk_iLockAt": [1.5, 2.0, 2.5, 3.0],
+        "wk_iLockR": [0.5, 0.75, 1.0, 1.25],
+        "wk_iTrailR": [1.5, 2.0, 2.5, 3.0],
+        "wk_iTrailMult": [1.0, 1.25, 1.5, 1.75],
+        "wk_iTpR": [0.0, 2.0, 3.0, 4.0],
+        "wk_iMaxBars": [0, 12, 24, 36],
+    },
+}
 
 
 def optimize_walk_forward(
