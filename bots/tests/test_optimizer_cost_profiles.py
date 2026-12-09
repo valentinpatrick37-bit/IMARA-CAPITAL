@@ -1,6 +1,14 @@
 import json
+import os
+import sys
 import unittest
 from types import SimpleNamespace
+
+# The bot uses sibling-module imports when launched from the bots directory.
+# Add that directory explicitly when unittest imports the package from repo root.
+BOTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if BOTS_DIR not in sys.path:
+    sys.path.insert(0, BOTS_DIR)
 
 from bots.imara_bot_remote_switches_fixed import Cfg, optimizer_cost_profile
 
