@@ -64,6 +64,7 @@ def optimize_walk_forward(
     step_days: int = 10,
     min_train_trades: int = 30,
     min_test_trades: int = 10,
+    management_grid: dict | None = None,
 ):
     """Rolling-origin walk-forward search; every candidate is replayed once.
 
@@ -133,7 +134,7 @@ def optimize_walk_forward(
     }
 
     results = []
-    for params in candidate_grid(strategy, base_params):
+    for params in candidate_grid(strategy, base_params, management_grid=management_grid):
         rows = evaluate(params)
         train_rows, test_rows = [], []
         fold_train, fold_test = [], []
@@ -213,18 +214,26 @@ def optimize_walk_forward(
     }
 
 def validate_proposal_params(strategy: str, params: dict) -> dict | None:
-    """Accept only the exact, finite parameter grid emitted for this strategy.
-
-    Optimizer proposals are user-reviewable in the app, so the bot must not
-    trust the JSON payload merely because its keys exist in the config schema.
-    """
-    grid = GRIDS.get(strategy)
-    if not isinstance(params, dict) or not grid or set(params) != set(grid):
+    """Validate legacy entry-only or complete entry+management proposals."""
+    entry_grid = GRIDS.get(strategy)
+    if not isinstance(params, dict) or not entry_grid:
+        return None
+    if strategy == "ema":
+        exit_grid = EXIT_GRIDS["ema"]
+    elif strategy in ("asian_reint", "asian_brk"):
+        exit_grid = {
+            **{"ar" + k: v for k, v in EXIT_GRIDS["asian"].items()},
+            **{"arFx" + k: v for k, v in EXIT_GRIDS["asian"].items()},
+        }
+    else:
+        exit_grid = EXIT_GRIDS["wick"]
+    combined = {**entry_grid, **exit_grid}
+    if set(params) not in (set(entry_grid), set(combined)):
         return None
     validated = {}
-    for key, allowed in grid.items():
-        value = params.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+    for key, value in params.items():
+        allowed = combined.get(key)
+        if allowed is None or isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         number = float(value)
         if not math.isfinite(number) or not any(number == float(candidate) for candidate in allowed):
@@ -322,13 +331,35 @@ def robustness_score(m):
     ), 6)
 
 
-def candidate_grid(strategy, base):
+def candidate_grid(strategy, base, management_grid=None):
+    """Entry Cartesian grid plus one-factor exit perturbations around baseline."""
     keys = GRIDS[strategy]
     names = list(keys)
+    seen = set()
     for values in product(*(keys[name] for name in names)):
         candidate = dict(base)
         candidate.update(dict(zip(names, values)))
-        yield candidate
+        signature = tuple(sorted(candidate.items()))
+        if signature not in seen:
+            seen.add(signature)
+            yield candidate
+    for key, values in (management_grid or {}).items():
+        if key not in base:
+            continue
+        for value in values:
+            if value == base[key]:
+                continue
+            candidate = dict(base)
+            candidate[key] = value
+            if strategy == "wick":
+                if not (candidate["wk_iBETrig"] < candidate["wk_iLockAt"] < candidate["wk_iTrailR"]):
+                    continue
+                if not (candidate["wk_iBELock"] <= candidate["wk_iLockR"] < candidate["wk_iLockAt"]):
+                    continue
+            signature = tuple(sorted(candidate.items()))
+            if signature not in seen:
+                seen.add(signature)
+                yield candidate
 
 
 def _in_window(rows, start_time, end_time):
