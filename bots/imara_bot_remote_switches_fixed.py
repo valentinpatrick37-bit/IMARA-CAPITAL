@@ -2582,6 +2582,8 @@ class Bot:
                                        "evaluation_days":60,"training_days":30,"validation_days":30,
                                         "validation_method":"3-fold rolling walk-forward; 30d train / 10d forward test / 10d step",
                                         "walk_forward_folds":result.get("folds",0),
+                                        "candidate_count":result.get("candidates",0),
+                                        "management_search":"one_parameter_at_a_time",
                                         "fold_test_metrics":best.get("fold_test",[]),
                                        "timeframe":s.C.chart_tf,
                                        "window_30d":best["window_30d"],"window_60d":best["window_60d"],
