@@ -2519,8 +2519,8 @@ class Bot:
                 for strat in ("ema","asian_reint","asian_brk","wick"):
                     if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
                     # Avoid repeating an identical proposal locally or remotely.
-                    if any(row.get("data_hash")==data_hash and row.get("symbol")==sym
-                           and row.get("strategy")==strat for row in local_proposals):
+                    if (not cfg and any(row.get("data_hash")==data_hash and row.get("symbol")==sym
+                                             and row.get("strategy")==strat for row in local_proposals)):
                         continue
                     if cfg:
                         recent=(datetime.now(timezone.utc)-timedelta(days=int(s.C.optimizer_refresh_days))).isoformat()
