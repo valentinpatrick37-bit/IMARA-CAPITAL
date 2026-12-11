@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - feature/pair-strategy-risk-eurjpy
+      - fix/android-startup-bootstrap-20261211
   pull_request:
     branches:
       - main
@@ -139,19 +140,43 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
+
           gradle = Path('android/app/build.gradle.kts')
-          text = gradle.read_text()
-          text = text.replace('targetCompatibility = JavaVersion.VERSION_17', 'targetCompatibility = JavaVersion.VERSION_17\n            isCoreLibraryDesugaringEnabled = true')
+          text = gradle.read_text(encoding='utf-8')
+
+          # Flutter 3.50 may generate a Kotlin compilerOptions block without
+          # applying the Kotlin Gradle plugin in this app module. Remove that
+          # incompatible generated block; Java 17 compile options remain.
+          text = re.sub(
+              r'(?ms)^kotlin\\s*\\{\\s*compilerOptions\\s*\\{.*?^\\}\\s*\\r?\\n',
+              '',
+              text,
+          )
+
+          if 'isCoreLibraryDesugaringEnabled = true' not in text:
+              text = text.replace(
+                  'targetCompatibility = JavaVersion.VERSION_17',
+                  'targetCompatibility = JavaVersion.VERSION_17\\n        isCoreLibraryDesugaringEnabled = true',
+                  1,
+              )
+
           if 'coreLibraryDesugaring(' not in text:
-              text += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
-          gradle.write_text(text)
+              text += '\\n\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\\n}\\n'
+
+          gradle.write_text(text, encoding='utf-8')
+          print(gradle.read_text(encoding='utf-8'))
+
           manifest = Path('android/app/src/main/AndroidManifest.xml')
-          m = manifest.read_text()
+          m = manifest.read_text(encoding='utf-8')
           for permission in ['android.permission.POST_NOTIFICATIONS', 'android.permission.VIBRATE']:
               if permission not in m:
-                  m = m.replace('<application', '<uses-permission android:name="' + permission + '"/>\n    <application', 1)
+                  m = m.replace(
+                      '<application',
+                      '<uses-permission android:name="' + permission + '"/>\\n    <application',
+                      1,
+                  )
           m = re.sub(r'android:label="[^"]*"', 'android:label="IMARA Capital"', m, count=1)
-          manifest.write_text(m)
+          manifest.write_text(m, encoding='utf-8')
           PY
       # 10. Install Flutter dependencies
       - name: Install Flutter dependencies
@@ -162,24 +187,42 @@ jobs:
 
       - name: Flutter tests
         run: flutter test
-      # 11. Build release APK
+      # 11. Build a debug APK with the same Supabase configuration.
+      - name: Build Debug APK
+        run: |
+          flutter build apk --debug \
+            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
+
+      - name: Verify Debug APK
+        run: |
+          test -f build/app/outputs/flutter-apk/app-debug.apk
+          ls -lh build/app/outputs/flutter-apk/app-debug.apk
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IMARA-Capital-Android-Debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 12. Build the optimized release APK.
       - name: Build Release APK
         run: |
           flutter build apk --release \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
 
-      # 12. Verify generated APK
-      - name: Verify APK
+      - name: Verify Release APK
         run: |
           test -f build/app/outputs/flutter-apk/app-release.apk
           ls -lh build/app/outputs/flutter-apk/app-release.apk
 
-      # 13. Upload APK
-      - name: Upload APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: IMARA-Capital-Android-APK
+          name: IMARA-Capital-Android-Release
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
