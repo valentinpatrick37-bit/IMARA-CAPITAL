@@ -144,11 +144,10 @@ jobs:
           gradle = Path('android/app/build.gradle.kts')
           text = gradle.read_text(encoding='utf-8')
 
-          # Flutter 3.50 may generate a Kotlin compilerOptions block without
-          # applying the Kotlin Gradle plugin in this app module. Remove that
-          # incompatible generated block; Java 17 compile options remain.
+          # Flutter 3.50 can generate a compilerOptions block without the
+          # Kotlin Gradle plugin applied to this app module.
           text = re.sub(
-              r'(?ms)^kotlin\\s*\\{\\s*compilerOptions\\s*\\{.*?^\\}\\s*\\r?\\n',
+              r'(?ms)^kotlin\s*\{\s*compilerOptions\s*\{.*?^\}\s*\r?\n',
               '',
               text,
           )
@@ -156,12 +155,12 @@ jobs:
           if 'isCoreLibraryDesugaringEnabled = true' not in text:
               text = text.replace(
                   'targetCompatibility = JavaVersion.VERSION_17',
-                  'targetCompatibility = JavaVersion.VERSION_17\\n        isCoreLibraryDesugaringEnabled = true',
+                  'targetCompatibility = JavaVersion.VERSION_17\n        isCoreLibraryDesugaringEnabled = true',
                   1,
               )
 
           if 'coreLibraryDesugaring(' not in text:
-              text += '\\n\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\\n}\\n'
+              text += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
 
           gradle.write_text(text, encoding='utf-8')
           print(gradle.read_text(encoding='utf-8'))
@@ -172,7 +171,7 @@ jobs:
               if permission not in m:
                   m = m.replace(
                       '<application',
-                      '<uses-permission android:name="' + permission + '"/>\\n    <application',
+                      '<uses-permission android:name="' + permission + '"/>\n    <application',
                       1,
                   )
           m = re.sub(r'android:label="[^"]*"', 'android:label="IMARA Capital"', m, count=1)
