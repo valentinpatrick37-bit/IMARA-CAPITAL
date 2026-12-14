@@ -300,13 +300,15 @@ class _FondaTabState extends State<FondaTab> {
     );
   }
 
-  Map<String, dynamic>? _latestFusion(String symbol) {
+  Map<String, dynamic>? _latestFusion(String symbol, {bool allowStale = false}) {
     for (final row in fusedScores) {
       if (row['symbol'] == symbol && row['source_bot'] == 'FONDA-IMARA-UNIFIED') {
         final created = DateTime.tryParse('${row['created_at'] ?? ''}')?.toUtc();
         if (created == null) continue;
         final age = DateTime.now().toUtc().difference(created);
-        if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) continue;
+        if (age < const Duration(minutes: -2) ||
+            (!allowStale && age > const Duration(minutes: 45)) ||
+            (allowStale && age > const Duration(days: 1))) continue;
         return row;
       }
     }
@@ -378,7 +380,7 @@ class _FondaTabState extends State<FondaTab> {
   Widget _fusionSection() {
     final latest = <String, Map<String, dynamic>>{};
     for (final symbol in ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY']) {
-      final row = _latestFusion(symbol);
+      final row = _latestFusion(symbol, allowStale: true);
       if (row != null) latest[symbol] = row;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
