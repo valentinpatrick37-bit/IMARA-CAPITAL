@@ -25,15 +25,17 @@ class _LiveTabState extends State<LiveTab> {
   void initState() {
     super.initState();
     _init();
-    refreshTick.addListener(_loadEvents);
+    refreshTick.addListener(_refreshAll);
+    // Realtime is the fast path; polling is the recovery path if the socket
+    // drops, the phone sleeps, or the JWT is refreshed in the background.
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) { setState(() {}); _loadEvents(); }
+      if (mounted) _refreshAll();
     });
   }
 
   @override
   void dispose() {
-    refreshTick.removeListener(_loadEvents);
+    refreshTick.removeListener(_refreshAll);
     _timer?.cancel();
     _sub?.cancel();
     super.dispose();
@@ -48,24 +50,51 @@ class _LiveTabState extends State<LiveTab> {
           .eq('user_id', Repo.uid)
           .listen(
         (rows) {
-          if (mounted) setState(() { _positions = List<Map<String, dynamic>>.from(rows); _loading = false; _error = null; });
+          if (mounted) setState(() {
+            _positions = List<Map<String, dynamic>>.from(rows);
+            _loading = false;
+            _error = null;
+          });
         },
         onError: (e) {
-          if (mounted) setState(() { _error = '$e'; _loading = false; });
+          if (mounted) setState(() { _error = 'Realtime indisponible : $e'; _loading = false; });
         },
       );
-      await _loadEvents();
+      await _refreshAll();
     } catch (e) {
       if (mounted) setState(() { _error = '$e'; _loading = false; });
     }
     if (mounted && _loading) setState(() => _loading = false);
   }
 
+  Future<void> _refreshAll() async {
+    await Future.wait([_loadPositions(), _loadEvents()]);
+  }
+
+  Future<void> _loadPositions() async {
+    try {
+      final r = await Repo.sb
+          .from('live_positions')
+          .select()
+          .eq('user_id', Repo.uid)
+          .order('updated_at', ascending: false);
+      if (mounted) setState(() {
+        _positions = List<Map<String, dynamic>>.from(r);
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _error = 'Lecture des positions impossible : $e'; _loading = false; });
+    }
+  }
+
   Future<void> _loadEvents() async {
     try {
       final r = await Repo.sb.from('trade_events').select().order('created_at', ascending: false).limit(30);
       if (mounted) setState(() => _events = List<Map<String, dynamic>>.from(r));
-    } catch (_) {}
+    } catch (e) {
+      if (mounted && _positions.isEmpty) setState(() => _error = 'Événements indisponibles : $e');
+    }
   }
 
   double? _d(dynamic v) => v == null ? null : (v is num ? v.toDouble() : double.tryParse('$v'));
@@ -137,7 +166,7 @@ class _LiveTabState extends State<LiveTab> {
         final evs = _events.where((e) => sel == null || e['account_id'] == sel).take(15).toList();
         final total = pos.fold<double>(0, (s, p) => s + (_d(p['profit']) ?? 0));
         return RefreshIndicator(
-          onRefresh: _loadEvents,
+          onRefresh: _refreshAll,
           child: ListView(padding: const EdgeInsets.all(16), children: [
             AccountPicker(accounts: _accounts),
             if (_error != null)
