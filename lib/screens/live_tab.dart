@@ -27,7 +27,7 @@ class _LiveTabState extends State<LiveTab> {
     _init();
     refreshTick.addListener(_loadEvents);
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) { setState(() {}); _loadEvents(); }
+      if (mounted) { _loadPositions(); _loadEvents(); }
     });
   }
 
@@ -42,6 +42,7 @@ class _LiveTabState extends State<LiveTab> {
   Future<void> _init() async {
     try {
       _accounts = await Repo.accounts();
+      await _loadPositions();
       _sub = Repo.sb
           .from('live_positions')
           .stream(primaryKey: ['account_id', 'ticket'])
@@ -52,6 +53,7 @@ class _LiveTabState extends State<LiveTab> {
         },
         onError: (e) {
           if (mounted) setState(() { _error = '$e'; _loading = false; });
+          _loadPositions();
         },
       );
       await _loadEvents();
@@ -59,6 +61,27 @@ class _LiveTabState extends State<LiveTab> {
       if (mounted) setState(() { _error = '$e'; _loading = false; });
     }
     if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  /// Snapshot REST périodique : garde l'écran à jour même si Realtime se déconnecte.
+  Future<void> _loadPositions() async {
+    try {
+      final rows = await Repo.sb
+          .from('live_positions')
+          .select()
+          .eq('user_id', Repo.uid)
+          .order('updated_at', ascending: false);
+      if (mounted) setState(() {
+        _positions = List<Map<String, dynamic>>.from(rows);
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted && _positions.isEmpty) setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _loadEvents() async {
@@ -137,7 +160,7 @@ class _LiveTabState extends State<LiveTab> {
         final evs = _events.where((e) => sel == null || e['account_id'] == sel).take(15).toList();
         final total = pos.fold<double>(0, (s, p) => s + (_d(p['profit']) ?? 0));
         return RefreshIndicator(
-          onRefresh: _loadEvents,
+          onRefresh: () async { await _loadPositions(); await _loadEvents(); },
           child: ListView(padding: const EdgeInsets.all(16), children: [
             AccountPicker(accounts: _accounts),
             if (_error != null)
