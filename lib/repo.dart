@@ -211,9 +211,14 @@ class Repo {
 
   // ---------- Scores FONDA fusionnés macro / technique ----------
   static Future<Rows> fondaScores({int limit = 20}) async {
+    // Filter the shared FONDA source in Supabase BEFORE applying the limit.
+    // Otherwise rows from account-specific/other producers can push the
+    // central scores outside the latest 20 rows and make the UI show
+    // "FONDA final indisponible" even while the central rows still exist.
     final r = await sb
         .from('fonda_scores')
         .select()
+        .eq('source_bot', 'FONDA-IMARA-UNIFIED')
         .order('created_at', ascending: false)
         .limit(limit);
     return List<Map<String, dynamic>>.from(r);
