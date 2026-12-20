@@ -2288,7 +2288,7 @@ class Bot:
         url,key,uid,aid,headers=cfg
         closed=sorted([r for r in rows if int(r.get("stat",0))!=0 and int(r.get("close") or 0)>0],
                       key=lambda r:(int(r.get("close") or 0),int(r.get("open") or 0),str(r.get("id",""))))
-        scope=sym+"|"+strat
+        scope=sym+"|"+strat+"|LEGACY"
         last=s.shadow_published.get(scope,"")
         def trade_key(r):
             close=int(r.get("close") or 0); opened=int(r.get("open") or 0)
@@ -2302,7 +2302,7 @@ class Bot:
             net=float(r.get("R",0.0))
             payload.append({
                 "account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
-                "trade_key":trade_key(r),
+                "mode":"LEGACY","trade_key":trade_key(r),
                 "open_time":datetime.fromtimestamp(int(r.get("open") or 0),timezone.utc).isoformat(),
                 "close_time":datetime.fromtimestamp(int(r.get("close") or 0),timezone.utc).isoformat(),
                 "side":"BUY" if int(r.get("side",1))>0 else "SELL",
@@ -2311,7 +2311,7 @@ class Bot:
                 "net_r":net,"score":r.get("score"),
                 "metadata":{"why":r.get("why"),"mfe":r.get("mfe"),"id":r.get("id")}
             })
-        requests.post(url+"/rest/v1/strategy_shadow_trades?on_conflict=account_id,symbol,strategy,trade_key",
+        requests.post(url+"/rest/v1/strategy_shadow_trades?on_conflict=account_id,symbol,strategy,mode,trade_key",
             json=payload,headers=dict(headers,Prefer="resolution=ignore-duplicates,return=minimal"),timeout=15).raise_for_status()
         s.shadow_published[scope]=trade_key(new_rows[-1])
         s.save_state()
