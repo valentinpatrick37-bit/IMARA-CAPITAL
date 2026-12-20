@@ -1912,9 +1912,26 @@ class Bot:
         if not mt5.initialize(**kw):
             raise RuntimeError("mt5.initialize a echoue : %s" % (mt5.last_error(),))
         s.acct = mt5.account_info()
+        if s.acct is None:
+            mt5.shutdown()
+            raise RuntimeError("Compte MT5 illisible : connexion refusee (fail-closed).")
+        expected_login = int(getattr(C, "expected_mt5_login", 0) or 0)
+        expected_server = str(getattr(C, "expected_mt5_server", "") or "").strip()
+        is_real = s.acct.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO
+        # A real account may only be used when explicitly enabled AND bound to
+        # its exact MT5 login and server. Missing identity is a hard stop.
+        if is_real and bool(getattr(C, "rg_allow_real", False)) and (not expected_login or not expected_server):
+            mt5.shutdown()
+            raise RuntimeError("SECURITE : compte reel autorise mais expected_mt5_login/server absent. Connexion refusee.")
+        if expected_login and int(s.acct.login) != expected_login:
+            mt5.shutdown()
+            raise RuntimeError("MAUVAIS COMPTE MT5 : login %s au lieu de %s. Aucun ordre ne sera envoye." % (s.acct.login, expected_login))
+        if expected_server and str(s.acct.server).strip().casefold() != expected_server.casefold():
+            mt5.shutdown()
+            raise RuntimeError("MAUVAIS SERVEUR MT5 : %s au lieu de %s. Aucun ordre ne sera envoye." % (s.acct.server, expected_server))
         s.log("MT5 connecte : compte %s | %s | equity %.2f %s | %s" % (s.acct.login, s.acct.server, s.acct.equity, s.acct.currency,
-              "DEMO" if s.acct.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO else "REEL !!!"))
-        if s.acct.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
+              "DEMO" if not is_real else "REEL !!!"))
+        if is_real:
             s.log("ATTENTION : ce n'est PAS un compte demo.")
 
     def server_offset(s, sym):
