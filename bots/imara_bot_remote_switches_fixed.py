@@ -364,7 +364,7 @@ P(G, "rg_day_tz", "Europe/Lisbon", "Fuseau du reset de la journee (a aligner sur
 P(G, "rg_day_reset_hour", 0, "Heure locale (0-23) du reset de la journee")
 P(G, "sync_on", True, "Publier positions ouvertes + evenements de trade vers l'app (tables Supabase live_positions / trade_events). Necessite rg_account_id + cles Supabase")
 P(G, "sync_interval", 5, "Intervalle de publication des positions vers l'app (secondes, min 2)")
-P(G, "sync_history_days", 90, "Fenêtre historique MT5 pour TradeSync (jours)")
+P(G, "sync_history_days", 365, "Fenêtre historique MT5 pour TradeSync (jours, maximum 365)")
 P(G, "sync_history_refresh_s", 300, "Fréquence de synchronisation de l'historique MT5 (secondes)")
 P(G, "rg_hwm_manual", 0.0, "Plus haut d'equity de depart (0 = auto : equity au 1er demarrage). A renseigner si le compte est deja en drawdown")
 
