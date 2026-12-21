@@ -90,8 +90,33 @@ class Repo {
   }
 
   // ---------- Trades réels ----------
-  static Future<Rows> trades() async {
-    final r = await sb.from('trades').select().order('close_time', ascending: false).limit(2000);
+  static Future<Rows> trades({int months = 12}) async {
+    final cutoff = DateTime.now().toUtc().subtract(Duration(days: months * 31)).toIso8601String();
+    final r = await sb
+        .from('trades')
+        .select()
+        .or('close_time.gte.$cutoff,open_time.gte.$cutoff')
+        .order('close_time', ascending: false)
+        .limit(5000);
+    return List<Map<String, dynamic>>.from(r);
+  }
+
+  /// Historique des simulations Shadow, isolé par compte, mode et fenêtre temporelle.
+  static Future<Rows> shadowTrades({
+    required String mode,
+    required int months,
+    String? accountId,
+  }) async {
+    final cutoff = DateTime.now().toUtc().subtract(Duration(days: months * 31));
+    var query = sb
+        .from('strategy_shadow_trades')
+        .select('id,account_id,symbol,strategy,mode,open_time,close_time,side,status,net_r,broker')
+        .eq('mode', mode)
+        .gte('close_time', cutoff.toIso8601String());
+    if (accountId != null && accountId.isNotEmpty) {
+      query = query.eq('account_id', accountId);
+    }
+    final r = await query.order('close_time', ascending: false).limit(5000);
     return List<Map<String, dynamic>>.from(r);
   }
 

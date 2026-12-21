@@ -16,6 +16,8 @@ class _TradesTabState extends State<TradesTab> {
   bool loading = true;
   String? error;
   Rows trades = [];
+  Rows shadowRows = [];
+  int historyMonths = 3;
   Rows openPositions = [];
   Rows dailyPnl = [];
   Rows signals = [];
@@ -45,7 +47,10 @@ class _TradesTabState extends State<TradesTab> {
   Future<void> load() async {
     try {
       final r = await Future.wait<dynamic>([
-        Repo.trades(), Repo.signals(), Repo.accounts(), Repo.openPositions(), Repo.dailyPnl()
+        Repo.trades(months: historyMonths), Repo.signals(), Repo.accounts(), Repo.openPositions(), Repo.dailyPnl(),
+        historySource.startsWith('shadow_')
+            ? Repo.shadowTrades(mode: historySource == 'shadow_raw' ? 'RAW' : 'LIVE-MIRROR', months: historyMonths)
+            : Future.value(<Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       setState(() {
@@ -54,6 +59,7 @@ class _TradesTabState extends State<TradesTab> {
         accounts = r[2] as Rows;
         openPositions = r[3] as Rows;
         dailyPnl = r[4] as Rows;
+        shadowRows = r[5] as Rows;
         loading = false;
         error = null;
       });
@@ -119,10 +125,24 @@ class _TradesTabState extends State<TradesTab> {
                               ButtonSegment(value: 'live', label: Text('Live')),
                               ButtonSegment(value: 'backfill', label: Text('Backfill')),
                               ButtonSegment(value: 'all', label: Text('All')),
+                              ButtonSegment(value: 'shadow_raw', label: Text('Shadow RAW')),
+                              ButtonSegment(value: 'shadow_live', label: Text('Shadow LIVE')),
                             ],
                             selected: {historySource},
-                            onSelectionChanged: (s) => setState(() => historySource = s.first),
+                            onSelectionChanged: (s) { setState(() => historySource = s.first); load(); },
                           ),
+                        ],
+                        if (seg == 0) ...[
+                          const SizedBox(height: 8),
+                          Row(children: [
+                            const Text('Période', style: TextStyle(color: Palette.muted)),
+                            const SizedBox(width: 10),
+                            DropdownButton<int>(
+                              value: historyMonths,
+                              items: const [3, 6, 9, 12].map((m) => DropdownMenuItem(value: m, child: Text('$m mois'))).toList(),
+                              onChanged: (m) { if (m != null) { setState(() => historyMonths = m); load(); } },
+                            ),
+                          ]),
                         ],
                         ..._body(acc),
                       ],
@@ -139,6 +159,11 @@ class _TradesTabState extends State<TradesTab> {
       return [_pnlCalendar(rows)];
     }
 
+    if (historySource.startsWith('shadow_')) {
+      final rows = shadowRows.where((t) => acc == null || t['account_id'] == acc).toList();
+      if (rows.isEmpty) return [const EmptyBox(icon: Icons.query_stats, title: 'Aucun trade Shadow', text: 'Les simulations apparaîtront après publication par le bot et application de la migration Supabase.')];
+      return [Panel(padding: const EdgeInsets.all(12), child: Text('${historySource == 'shadow_raw' ? 'SHADOW RAW' : 'SHADOW LIVE-MIRROR'} · ${rows.length} trades · $historyMonths mois', style: const TextStyle(color: Palette.muted, fontWeight: FontWeight.w800))), ...rows.map(_shadowTile)];
+    }
     final positions = openPositions.where((p) => acc == null || p['account_id'] == acc).toList();
     final closed = trades.where((t) {
       final accountMatches = acc == null || t['account_id'] == acc;
@@ -231,6 +256,26 @@ class _TradesTabState extends State<TradesTab> {
         ],
       ),
     );
+  }
+
+  Widget _shadowTile(Map<String, dynamic> t) {
+    final r = toD(t['net_r']);
+    final side = '${t['side']}' == 'BUY' ? 'LONG' : 'SHORT';
+    final when = toDt(t['close_time']);
+    return Panel(padding: const EdgeInsets.all(14), child: Row(children: [
+      Container(width: 4, height: 42, color: side == 'LONG' ? Palette.green : Palette.red),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${t['symbol']} · $side', style: const TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 3),
+        Text('${when == null ? '—' : fmtDateTime(when)} · ${t['strategy'] ?? '—'}', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+      ])),
+      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text(r == null ? '—' : fmtR(r), style: TextStyle(color: r == null ? Palette.muted : rColor(r), fontWeight: FontWeight.w900, fontSize: 16)),
+        const SizedBox(height: 3),
+        Pill('${t['status'] ?? 'SHADOW'}', r == null ? Palette.muted : rColor(r)),
+      ]),
+    ]));
   }
 
   Widget _tradeTile(Map<String, dynamic> t) {
