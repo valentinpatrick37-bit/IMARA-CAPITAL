@@ -106,13 +106,11 @@ class Repo {
         .from('strategy_shadow_trades')
         .select('id,account_id,symbol,strategy,mode,open_time,close_time,side,status,net_r,broker')
         .eq('mode', mode)
-        .gte('close_time', cutoff.toIso8601String())
-        .order('close_time', ascending: false)
-        .limit(5000);
+        .gte('close_time', cutoff.toIso8601String());
     if (accountId != null && accountId.isNotEmpty) {
       query = query.eq('account_id', accountId);
     }
-    final r = await query;
+    final r = await query.order('close_time', ascending: false).limit(5000);
     return List<Map<String, dynamic>>.from(r);
   }
 
