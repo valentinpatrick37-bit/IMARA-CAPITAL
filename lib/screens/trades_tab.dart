@@ -48,7 +48,9 @@ class _TradesTabState extends State<TradesTab> {
     try {
       final r = await Future.wait<dynamic>([
         Repo.trades(), Repo.signals(), Repo.accounts(), Repo.openPositions(), Repo.dailyPnl(),
-        Repo.shadowTrades(mode: historySource == 'shadow_raw' ? 'RAW' : 'LIVE-MIRROR', months: historyMonths),
+        historySource.startsWith('shadow_')
+            ? Repo.shadowTrades(mode: historySource == 'shadow_raw' ? 'RAW' : 'LIVE-MIRROR', months: historyMonths)
+            : Future.value(<Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       setState(() {
