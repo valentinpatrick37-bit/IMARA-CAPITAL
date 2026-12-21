@@ -1868,7 +1868,7 @@ class RiskGuard:
 # =====================================================================================
 class Bot:
     def __init__(s, C, log=print):
-        s.C = C; s.log = log; s.engines = {}; s.fonda = Fonda(s); s.live = {}; s.executed = set()
+        s.C = C; s.base_config = dict(C.v); s.log = log; s.engines = {}; s.shadow_engines = {}; s.fonda = Fonda(s); s.live = {}; s.executed = set()
         s.governor = StrategyGovernor(C.governor_watch_trades, C.governor_off_trades, C.governor_reactivate_trades, C.governor_probation_trades)
         s.strategy_params = {}; s.optimizer_busy = False; s.optimizer_last_run = 0.0; s.optimizer_thread = None; s.shadow_published = {}; s.strategy_control_poll_t = 0.0
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
@@ -2282,13 +2282,15 @@ class Bot:
             er=requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10)
             er.raise_for_status()
 
-    def publish_shadow_trades(s, sym, strat, rows):
+    def publish_shadow_trades(s, sym, strat, rows, mode="LEGACY"):
         cfg=s._sb_cfg()
         if not cfg: return
         url,key,uid,aid,headers=cfg
         closed=sorted([r for r in rows if int(r.get("stat",0))!=0 and int(r.get("close") or 0)>0],
                       key=lambda r:(int(r.get("close") or 0),int(r.get("open") or 0),str(r.get("id",""))))
-        scope=sym+"|"+strat+"|LEGACY"
+        mode=str(mode or "LEGACY").upper()
+        if mode not in ("LEGACY", "RAW", "LIVE-MIRROR"): raise ValueError("Mode Shadow invalide: %s" % mode)
+        scope=sym+"|"+strat+"|"+mode
         last=s.shadow_published.get(scope,"")
         def trade_key(r):
             close=int(r.get("close") or 0); opened=int(r.get("open") or 0)
@@ -2302,7 +2304,7 @@ class Bot:
             net=float(r.get("R",0.0))
             payload.append({
                 "account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
-                "mode":"LEGACY","trade_key":trade_key(r),
+                "mode":mode,"trade_key":trade_key(r),
                 "open_time":datetime.fromtimestamp(int(r.get("open") or 0),timezone.utc).isoformat(),
                 "close_time":datetime.fromtimestamp(int(r.get("close") or 0),timezone.utc).isoformat(),
                 "side":"BUY" if int(r.get("side",1))>0 else "SELL",
@@ -2316,11 +2318,40 @@ class Bot:
         s.shadow_published[scope]=trade_key(new_rows[-1])
         s.save_state()
 
+    def get_shadow_engine(s, sym, mode):
+        mode=str(mode).upper()
+        key=(sym,mode)
+        if key in s.shadow_engines: return s.shadow_engines[key]
+        EC=Cfg()
+        EC.v.update(s.base_config if mode=="RAW" else s.C.v)
+        if mode=="LIVE-MIRROR":
+            for k,v in (s.strategy_params.get(sym,{}) or {}).items():
+                if k in EC.defaults: EC.set(k,v)
+        E=Engine(s,sym); E.C=EC
+        if not mt5.symbol_select(sym,True): raise RuntimeError("Symbole introuvable pour Shadow %s: %s"%(mode,sym))
+        E.setup(mt5.symbol_info(sym),s.quote_rate(sym))
+        s.shadow_engines[key]=E
+        return E
+
+    def update_shadow_engines(s, sym, bootstrap=False):
+        for mode in ("RAW","LIVE-MIRROR"):
+            try:
+                E=s.get_shadow_engine(sym,mode)
+                if not s.load_engine_data(E):
+                    s.log("Shadow %s %s: donnees indisponibles"%(mode,sym)); continue
+                E.process_new()
+                rows=E.history_rows()
+                for sid,strat in STRATEGY_IDS.items():
+                    subset=[r for r in rows if int(r.get("strat",0))==sid]
+                    s.publish_shadow_trades(sym,strat,subset,mode=mode)
+            except Exception as ex:
+                s.log("Shadow %s %s: %s"%(mode,sym,str(ex)[:160]))
+
     def update_governor(s, E, bootstrap=False):
         rows=E.history_rows()
         for sid,strat in STRATEGY_IDS.items():
             subset=[r for r in rows if int(r.get("strat",0))==sid]
-            try: s.publish_shadow_trades(E.sym,strat,subset)
+            try: s.publish_shadow_trades(E.sym,strat,subset,mode="LEGACY")
             except Exception as ex: s.log("Historique fantôme %s %s: %s"%(E.sym,strat,str(ex)[:120]))
             if not s.C.governor_on: continue
             state=s.governor.get(E.sym,strat)
@@ -2544,6 +2575,7 @@ class Bot:
                 if s.load_engine_data(E):
                     sigs = E.process_new(); s.handle(E, sigs, time.time()); st = stats(E.history_rows())
                     s.update_governor(E, bootstrap=True)
+                    s.update_shadow_engines(E.sym, bootstrap=True)
                     s.log("%s warm-up OK : %s" % (E.sym, stats_txt(st)))
                 else:
                     s.log("Donnees indisponibles pour %s" % E.sym)
@@ -2574,6 +2606,7 @@ class Bot:
                                 if had:
                                     s.handle(E, sigs, now)
                                     s.update_governor(E)
+                                    s.update_shadow_engines(E.sym)
                                     if E.last_t:
                                         s.manage_wick_bar(E, len(E.T) - 1)
                                 else:
@@ -2602,7 +2635,7 @@ class Bot:
 
     def start(s):
         if s.thread and s.thread.is_alive(): return
-        s.engines = {}; s.cur_open = {}
+        s.engines = {}; s.shadow_engines = {}; s.cur_open = {}
         s.thread = threading.Thread(target=s.run, daemon=True); s.thread.start()
     def stop(s):
         s.running = False
