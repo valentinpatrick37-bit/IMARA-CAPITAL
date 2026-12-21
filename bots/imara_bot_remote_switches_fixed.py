@@ -2321,7 +2321,13 @@ class Bot:
     def get_shadow_engine(s, sym, mode):
         mode=str(mode).upper()
         key=(sym,mode)
-        if key in s.shadow_engines: return s.shadow_engines[key]
+        if key in s.shadow_engines:
+            E=s.shadow_engines[key]
+            if mode=="LIVE-MIRROR":
+                E.C.v.update(s.C.v)
+                for k,v in (s.strategy_params.get(sym,{}) or {}).items():
+                    if k in E.C.defaults: E.C.set(k,v)
+            return E
         EC=Cfg()
         EC.v.update(s.base_config if mode=="RAW" else s.C.v)
         if mode=="LIVE-MIRROR":
