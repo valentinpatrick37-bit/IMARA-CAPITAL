@@ -90,8 +90,14 @@ class Repo {
   }
 
   // ---------- Trades réels ----------
-  static Future<Rows> trades() async {
-    final r = await sb.from('trades').select().order('close_time', ascending: false).limit(2000);
+  static Future<Rows> trades({int months = 12}) async {
+    final cutoff = DateTime.now().toUtc().subtract(Duration(days: months * 31)).toIso8601String();
+    final r = await sb
+        .from('trades')
+        .select()
+        .or('close_time.gte.$cutoff,open_time.gte.$cutoff')
+        .order('close_time', ascending: false)
+        .limit(5000);
     return List<Map<String, dynamic>>.from(r);
   }
 
