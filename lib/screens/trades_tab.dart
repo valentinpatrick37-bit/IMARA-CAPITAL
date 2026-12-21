@@ -47,7 +47,7 @@ class _TradesTabState extends State<TradesTab> {
   Future<void> load() async {
     try {
       final r = await Future.wait<dynamic>([
-        Repo.trades(), Repo.signals(), Repo.accounts(), Repo.openPositions(), Repo.dailyPnl(),
+        Repo.trades(months: historyMonths), Repo.signals(), Repo.accounts(), Repo.openPositions(), Repo.dailyPnl(),
         historySource.startsWith('shadow_')
             ? Repo.shadowTrades(mode: historySource == 'shadow_raw' ? 'RAW' : 'LIVE-MIRROR', months: historyMonths)
             : Future.value(<Map<String, dynamic>>[]),
@@ -132,10 +132,10 @@ class _TradesTabState extends State<TradesTab> {
                             onSelectionChanged: (s) { setState(() => historySource = s.first); load(); },
                           ),
                         ],
-                        if (seg == 0 && historySource.startsWith('shadow_')) ...[
+                        if (seg == 0) ...[
                           const SizedBox(height: 8),
                           Row(children: [
-                            const Text('Historique', style: TextStyle(color: Palette.muted)),
+                            const Text('Période', style: TextStyle(color: Palette.muted)),
                             const SizedBox(width: 10),
                             DropdownButton<int>(
                               value: historyMonths,
