@@ -95,6 +95,27 @@ class Repo {
     return List<Map<String, dynamic>>.from(r);
   }
 
+  /// Historique des simulations Shadow, isolé par compte, mode et fenêtre temporelle.
+  static Future<Rows> shadowTrades({
+    required String mode,
+    required int months,
+    String? accountId,
+  }) async {
+    final cutoff = DateTime.now().toUtc().subtract(Duration(days: months * 31));
+    var query = sb
+        .from('strategy_shadow_trades')
+        .select('id,account_id,symbol,strategy,mode,open_time,close_time,side,status,net_r,broker')
+        .eq('mode', mode)
+        .gte('close_time', cutoff.toIso8601String())
+        .order('close_time', ascending: false)
+        .limit(5000);
+    if (accountId != null && accountId.isNotEmpty) {
+      query = query.eq('account_id', accountId);
+    }
+    final r = await query;
+    return List<Map<String, dynamic>>.from(r);
+  }
+
   /// Positions MT5 actuellement ouvertes. La table est synchronisée atomiquement par l'API.
   static Future<Rows> openPositions() async {
     // The MT5 bot publishes its live snapshot to live_positions (ticket is
