@@ -113,6 +113,7 @@ class _LiveTabState extends State<LiveTab> {
     final ageText = age == null ? '' : (age.inSeconds < 60 ? 'live' : 'maj il y a ${age.inMinutes} min');
     return Panel(
       accent: profit >= 0 ? Palette.green : Palette.red,
+      padding: const EdgeInsets.all(12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Text('${p['symbol']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
@@ -168,10 +169,14 @@ class _LiveTabState extends State<LiveTab> {
         return RefreshIndicator(
           onRefresh: _refreshAll,
           child: ListView(padding: const EdgeInsets.all(16), children: [
+            const Padding(
+              padding: EdgeInsets.only(left: 2, bottom: 10),
+              child: Text('POSITIONS & EXÉCUTION LIVE', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+            ),
             AccountPicker(accounts: _accounts),
             if (_error != null)
               Panel(child: Text('Synchronisation indisponible : $_error\nVérifie que les tables live_positions / trade_events existent (SQL imara_live_sync.sql).', style: const TextStyle(color: Palette.red, fontSize: 12))),
-            Panel(child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Panel(padding: const EdgeInsets.all(12), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Kpi('TRADES EN COURS', '${pos.length}'),
               Kpi('P/L FLOTTANT', '${total >= 0 ? '+' : ''}${total.toStringAsFixed(2)}', color: total >= 0 ? Palette.green : Palette.red),
             ])),

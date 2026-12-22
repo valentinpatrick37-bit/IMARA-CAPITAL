@@ -76,8 +76,12 @@ class _CalendarTabState extends State<CalendarTab> {
           .compareTo(DateTime.parse('${b['event_time']}').toUtc()));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
       children: [
+        const Padding(
+          padding: EdgeInsets.only(left: 2, bottom: 10),
+          child: Text('AGENDA MACROÉCONOMIQUE', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+        ),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<String>(
@@ -125,7 +129,7 @@ class _CalendarTabState extends State<CalendarTab> {
     String v(String k) => (e[k] == null || '${e[k]}'.isEmpty) ? '—' : '${e[k]}';
     return Panel(
       accent: soon ? Palette.amber : null,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       onLongPress: mine ? () => _confirmDelete(e) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
