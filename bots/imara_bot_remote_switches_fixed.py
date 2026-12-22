@@ -2496,20 +2496,26 @@ class Bot:
                         s.log("Optimiseur %s %s : erreur de simulation : %s"%(sym,strat,str(ex)[:140])); continue
                     if result.get("status")!="proposal":
                         s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
+                    scenarios=[result["best"]]+list(result.get("alternatives",[]))
+                    analysis_id=hashlib.sha256((data_hash+"|"+strat+"|"+str(time.time_ns())).encode()).hexdigest()[:24]
+                    published=0
+                    for rank,scenario in enumerate(scenarios, start=1):
+                        proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
+                            "status":"pending","current_params":base,"proposed_params":scenario["params"],
+                            "train_metrics":scenario["train"],"test_metrics":scenario["test"],
+                            "sample_size":scenario["train"]["trades"]+scenario["test"]["trades"],
+                            "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc),
+                                           "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
+                                           "baseline":result.get("baseline",{}),"analysis_id":analysis_id,
+                                           "scenario_rank":rank,"scenario_count":len(scenarios),"scenario_score":scenario.get("score",0)},
+                            "data_hash":data_hash}
+                        pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
+                            headers=dict(headers,Prefer="return=representation"),timeout=15)
+                        pr.raise_for_status()
+                        published+=1
                     best=result["best"]
-                    proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
-                        "status":"pending","current_params":base,"proposed_params":best["params"],
-                        "train_metrics":best["train"],"test_metrics":best["test"],
-                        "sample_size":best["train"]["trades"]+best["test"]["trades"],
-                        "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc),
-                                       "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
-                                       "baseline":result.get("baseline",{})},
-                        "data_hash":data_hash}
-                    pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
-                        headers=dict(headers,Prefer="return=representation"),timeout=15)
-                    pr.raise_for_status()
-                    s.log("Optimiseur %s %s : proposition publiee | train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
-                        (sym,strat,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
+                    s.log("Optimiseur %s %s : %d scenarios publies | meilleur train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
+                        (sym,strat,published,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
                     ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
                         "event_type":"OPTIMIZER_PROPOSAL","title":"Optimisation disponible · %s %s"%(sym,strat),
                         "message":"Nouvelle proposition de paramètres à examiner dans IMARA.",
