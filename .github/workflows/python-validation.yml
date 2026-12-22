@@ -48,6 +48,8 @@ jobs:
         run: python bots/test_the5ers_variant.py
       - name: Test adaptive strategy governor and optimizer
         run: python -m unittest bots.tests.test_strategy_governor_optimizer -v
+      - name: Test What-If multi-scenario optimizer
+        run: python -m unittest bots.tests.test_whatif_scenarios -v
 
   fonda-regression:
     runs-on: ubuntu-latest
