@@ -3,7 +3,6 @@ import '../logo.dart';
 import '../notifier.dart';
 import '../repo.dart';
 import '../theme.dart';
-import 'dashboard_tab.dart';
 import 'grouped_tabs.dart';
 import 'more_tab.dart';
 import 'trades_tab.dart';
@@ -81,8 +80,8 @@ class _HomeShellState extends State<HomeShell> {
             label: 'Trades',
           ),
           NavigationDestination(
-            icon: Icon(Icons.candlestick_chart_outlined),
-            selectedIcon: Icon(Icons.candlestick_chart_rounded),
+            icon: Icon(Icons.show_chart),
+            selectedIcon: Icon(Icons.show_chart),
             label: 'Marché',
           ),
           NavigationDestination(
