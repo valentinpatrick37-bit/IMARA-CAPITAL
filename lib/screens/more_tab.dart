@@ -18,8 +18,17 @@ class MoreTab extends StatelessWidget {
           onTap: onTap,
           child: Row(
             children: [
-              Icon(icon, color: Palette.gold),
-              const SizedBox(width: 14),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0x1FE7BD58),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, color: Palette.gold, size: 19),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -38,12 +47,12 @@ class MoreTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SectionTitle('Données'),
+        const SectionTitle('Données & outils'),
         tile(Icons.upload_file, 'Importer le log Pine', 'CSV TradingView, sans doublons',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen()))),
         tile(Icons.sensors, 'Ajouter un signal', 'Saisie manuelle', () => showAddSignalSheet(context)),
         tile(Icons.edit_note, 'Ajouter un trade', 'Saisie manuelle', () => showAddTradeSheet(context)),
-        const SectionTitle('Configuration'),
+        const SectionTitle('Configuration du système'),
         tile(Icons.account_balance_wallet_outlined, 'Comptes', 'Prop firms, live, démo',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
         tile(Icons.tune, 'TradeSync Execution', 'Modifier les limites de risque et les protections',
