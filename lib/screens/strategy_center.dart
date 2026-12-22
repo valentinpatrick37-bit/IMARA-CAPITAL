@@ -214,6 +214,12 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       if (period['scenario_rank'] != null)
         Text('What-If · Scénario ${period['scenario_rank']}/${period['scenario_count'] ?? 4} · Score ${fmt(period['scenario_score'])}',
           style: const TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w700)),
+      if (period['coverage_days'] != null)
+        Text('Historique réel : ${period['coverage_days']} jours / ${period['requested_days'] ?? 365} demandés · ${period['bars'] ?? 0} bougies',
+          style: const TextStyle(color: Palette.muted, fontSize: 10)),
+      if (period['from'] != null && period['to'] != null)
+        Text('Période UTC : ${DateTime.fromMillisecondsSinceEpoch((period['from'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)} → ${DateTime.fromMillisecondsSinceEpoch((period['to'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)}',
+          style: const TextStyle(color: Palette.muted, fontSize: 10)),
       if (period['cost_model'] != null) Text(period['cost_model'].toString(), style: const TextStyle(color: Palette.muted, fontSize: 10)),
       Text(baselineText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       Text(trainText, style: const TextStyle(fontSize: 12)),
