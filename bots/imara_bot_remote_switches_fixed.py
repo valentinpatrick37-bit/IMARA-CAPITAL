@@ -2535,7 +2535,7 @@ class Bot:
         try:
             r=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
                 params={"select":"id,symbol,strategy,proposed_params,status,data_period","account_id":"eq."+aid,
-                        "status":"eq.accepted","limit":"100","order":"created_at.asc"},
+                        "status":"in.(accepted,applied)","limit":"100","order":"created_at.asc"},
                 headers=headers,timeout=10)
             r.raise_for_status()
             approvals=r.json()
@@ -2552,8 +2552,9 @@ class Bot:
             for group,items in groups.items():
                 if len(items)>1:
                     ids=[str(item["id"]) for item in items]
-                    blocked.update(ids)
-                    for item in items:
+                    accepted=[item for item in items if item.get("status")=="accepted"]
+                    blocked.update(str(item["id"]) for item in accepted)
+                    for item in accepted:
                         requests.patch(url+"/rest/v1/strategy_optimizer_proposals",
                             params={"id":"eq."+str(item["id"]),"account_id":"eq."+aid,"status":"eq.accepted"},
                             json={"status":"rejected","reviewed_at":datetime.now(timezone.utc).isoformat()},
@@ -2571,7 +2572,7 @@ class Bot:
                     except Exception as event_ex:
                         s.log("Journal conflit What-If indisponible: %s"%str(event_ex)[:100])
             for p in approvals:
-                if str(p["id"]) in blocked: continue
+                if p.get("status")!="accepted" or str(p["id"]) in blocked: continue
                 sym=p["symbol"]; strat=p["strategy"]; params=p.get("proposed_params") or {}
                 if not isinstance(params,dict) or not params: continue
                 E=s.engines.get(sym)
