@@ -171,7 +171,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       ' trades · Net ' + fmt(m['net_r']) + 'R · DD ' + fmt(m['max_dd_r']) + 'R · PF ' +
       fmt(m['profit_factor']) + ' · Exp ' + fmt(m['expectancy_r']) + 'R · Série pertes ' +
       (m['loss_streak'] ?? 0).toString() + '/' + (m['loss_streak_99'] ?? '-').toString();
-    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Panel(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
         Text(state, style: TextStyle(color: stateColor(state), fontWeight: FontWeight.w800))]),
       const SizedBox(height: 4),
@@ -205,7 +205,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     final paramsText = params.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
     final currentText = current.entries.map((e) => e.key + '=' + e.value.toString()).join(' · ');
     final status = p['status'].toString();
-    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Panel(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Expanded(child: Text(heading, style: const TextStyle(fontWeight: FontWeight.w800))),
         Text(status.toUpperCase(), style: const TextStyle(color: Palette.gold, fontWeight: FontWeight.w800))]),
       const SizedBox(height: 5),
@@ -240,7 +240,11 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
     appBar: AppBar(title: const Text('Stratégies intelligentes'), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
     body: loading ? const LoadingBox() : error != null ? Center(child: Text('Erreur : ' + error!))
       : accounts.isEmpty ? const Center(child: Text('Ajoute un compte MT5 dans IMARA.'))
-      : RefreshIndicator(onRefresh: load, child: ListView(padding: const EdgeInsets.all(16), children: [
+      : RefreshIndicator(onRefresh: load, child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+        const Padding(
+          padding: EdgeInsets.only(left: 2, bottom: 8),
+          child: Text('PILOTAGE DES STRATÉGIES', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+        ),
         DropdownButtonFormField<String>(
           value: accountId, decoration: const InputDecoration(labelText: 'Compte MT5'),
           items: accounts.map((a) => DropdownMenuItem(value: a['id'].toString(),
