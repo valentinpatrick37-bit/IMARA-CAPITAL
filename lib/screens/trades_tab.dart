@@ -104,6 +104,12 @@ class _TradesTabState extends State<TradesTab> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
                       children: [
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 9, left: 2),
+                          child: Text('ACTIVITÉ DE TRADING',
+                              style: TextStyle(color: Palette.gold, fontSize: 11,
+                                  fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+                        ),
                         SizedBox(
                           width: double.infinity,
                           child: SegmentedButton<int>(
@@ -120,7 +126,10 @@ class _TradesTabState extends State<TradesTab> {
                         if (seg != 1) AccountPicker(accounts: accounts),
                         if (seg == 0) ...[
                           const SizedBox(height: 8),
-                          SegmentedButton<String>(
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SegmentedButton<String>(
+                            showSelectedIcon: false,
                             segments: const [
                               ButtonSegment(value: 'live', label: Text('Live')),
                               ButtonSegment(value: 'backfill', label: Text('Backfill')),
@@ -130,6 +139,7 @@ class _TradesTabState extends State<TradesTab> {
                             ],
                             selected: {historySource},
                             onSelectionChanged: (s) { setState(() => historySource = s.first); load(); },
+                          ),
                           ),
                         ],
                         if (seg == 0) ...[
@@ -450,10 +460,16 @@ class _TradesTabState extends State<TradesTab> {
     ];
     const months = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
     return Panel(
+      padding: const EdgeInsets.all(14),
       child: Column(
         children: [
           Row(
             children: [
+              const Icon(Icons.calendar_month_rounded, color: Palette.gold, size: 19),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('CALENDRIER P&L',
+                  style: TextStyle(color: Palette.muted, fontSize: 10,
+                      fontWeight: FontWeight.w800, letterSpacing: 1.1))),
               IconButton(
                 icon: const Icon(Icons.chevron_left),
                 onPressed: () => setState(() => month = DateTime(month.year, month.month - 1, 1)),
@@ -461,10 +477,12 @@ class _TradesTabState extends State<TradesTab> {
               Expanded(
                 child: Column(
                   children: [
-                    Text('${months[month.month - 1]} ${month.year}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text('${months[month.month - 1]} ${month.year}',
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                    const SizedBox(height: 3),
                     for (final entry in monthTotals.entries)
                       Text(money(entry.key, entry.value),
-                          style: TextStyle(color: rColor(entry.value), fontWeight: FontWeight.w900)),
+                          style: TextStyle(color: rColor(entry.value), fontWeight: FontWeight.w900, fontSize: 13)),
                   ],
                 ),
               ),
