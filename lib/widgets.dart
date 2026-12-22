@@ -12,7 +12,7 @@ class Panel extends StatelessWidget {
   const Panel({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(13),
     this.onTap,
     this.onLongPress,
     this.accent,
@@ -22,11 +22,11 @@ class Panel extends StatelessWidget {
   Widget build(BuildContext context) {
     final box = Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 9),
       padding: padding,
       decoration: BoxDecoration(
         color: Palette.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(11),
         border: Border.all(color: accent ?? Palette.border),
       ),
       child: child,
