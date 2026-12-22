@@ -300,13 +300,16 @@ class _FondaTabState extends State<FondaTab> {
     );
   }
 
-  Map<String, dynamic>? _latestFusion(String symbol) {
+  Map<String, dynamic>? _latestFusion(String symbol, {bool allowStale = false}) {
     for (final row in fusedScores) {
       if (row['symbol'] == symbol && row['source_bot'] == 'FONDA-IMARA-UNIFIED') {
         final created = DateTime.tryParse('${row['created_at'] ?? ''}')?.toUtc();
         if (created == null) continue;
         final age = DateTime.now().toUtc().difference(created);
-        if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) continue;
+        if (age < const Duration(minutes: -2)) continue;
+        // Keep a last-known display during GitHub Actions delays, but never
+        // allow an old score to pass the execution gate.
+        if (allowStale ? age > const Duration(hours: 6) : age > const Duration(minutes: 45)) continue;
         return row;
       }
     }
@@ -323,18 +326,19 @@ class _FondaTabState extends State<FondaTab> {
     return score == null ? '—' : (score * 100.0).toStringAsFixed(1);
   }
 
-  Map<String, dynamic>? _latestAutoSnapshot() {
+  Map<String, dynamic>? _latestAutoSnapshot({bool allowStale = false}) {
     if (autoReports.isEmpty) return null;
     final row = autoReports.first;
     final generated = DateTime.tryParse('${row['generated_at'] ?? ''}')?.toUtc();
     if (generated == null) return null;
     final age = DateTime.now().toUtc().difference(generated);
-    if (age < const Duration(minutes: -2) || age > const Duration(minutes: 45)) return null;
+    if (age < const Duration(minutes: -2)) return null;
+    if (allowStale ? age > const Duration(hours: 6) : age > const Duration(minutes: 45)) return null;
     return row;
   }
 
   double? _macroScore100(String assetKey) {
-    final row = _latestAutoSnapshot();
+    final row = _latestAutoSnapshot(allowStale: true);
     if (row == null) return null;
     return toD(_asMap(row['final_scores'])[assetKey]);
   }
@@ -378,11 +382,11 @@ class _FondaTabState extends State<FondaTab> {
   Widget _fusionSection() {
     final latest = <String, Map<String, dynamic>>{};
     for (final symbol in ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY']) {
-      final row = _latestFusion(symbol);
+      final row = _latestFusion(symbol, allowStale: true);
       if (row != null) latest[symbol] = row;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const SectionTitle('FONDA FINAL · 60% macro / 40% technique H4 commun'),
+      const SectionTitle('FONDA IMARA · moteur central 60% macro / 40% technique H4'),
       if (latest.isEmpty)
         const Panel(child: Text('FONDA final indisponible. Le moteur central doit publier les scores dans fonda_scores.', style: TextStyle(color: Palette.muted)))
       else Panel(padding: const EdgeInsets.all(14), child: Column(children: [
@@ -390,12 +394,20 @@ class _FondaTabState extends State<FondaTab> {
           if (latest.containsKey(symbol)) ...[
             Row(children: [
               Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
-              Pill(
-                _fusionBias(symbol),
-                _fusionBias(symbol) == 'BULL' ? Palette.green :
-                    _fusionBias(symbol) == 'BEAR' ? Palette.red : Palette.amber,
-              ),
-              const SizedBox(width: 8),
+              Builder(builder: (context) {
+                final created = DateTime.tryParse('${latest[symbol]!['created_at'] ?? ''}')?.toUtc();
+                final age = created == null ? null : DateTime.now().toUtc().difference(created);
+                final stale = age == null || age > const Duration(minutes: 45);
+                return Row(mainAxisSize: MainAxisSize.min, children: [
+                  Pill(
+                    stale ? 'ANCIEN' : _fusionBias(symbol),
+                    stale ? Palette.amber :
+                      _fusionBias(symbol) == 'BULL' ? Palette.green :
+                      _fusionBias(symbol) == 'BEAR' ? Palette.red : Palette.amber,
+                  ),
+                  const SizedBox(width: 8),
+                ]);
+              }),
               Text(
                 _scoreText100(latest[symbol]!['final_score']),
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
@@ -425,7 +437,7 @@ class _FondaTabState extends State<FondaTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionTitle('Piliers automatiques'),
+        const SectionTitle('Détail des données macro automatiques'),
         if (autoReports.isEmpty)
           const Panel(
             child: Text(
