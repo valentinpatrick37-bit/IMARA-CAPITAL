@@ -3,10 +3,8 @@ import '../logo.dart';
 import '../notifier.dart';
 import '../repo.dart';
 import '../theme.dart';
-import 'calendar_tab.dart';
 import 'dashboard_tab.dart';
-import 'fonda_tab.dart';
-import 'live_tab.dart';
+import 'grouped_tabs.dart';
 import 'more_tab.dart';
 import 'trades_tab.dart';
 
@@ -40,28 +38,58 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             ImaraMark(size: 30),
             SizedBox(width: 10),
-            Text('IMARA CAPITAL',
-                style: TextStyle(color: Palette.gold, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 3)),
+            Text(
+              'IMARA CAPITAL',
+              style: TextStyle(
+                color: Palette.gold,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 2.4,
+              ),
+            ),
           ],
         ),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: bump),
+          IconButton(
+            tooltip: 'Actualiser',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: bump,
+          ),
         ],
       ),
       body: IndexedStack(
         index: idx,
-        children: const [DashboardTab(), LiveTab(), TradesTab(), FondaTab(), CalendarTab(), MoreTab()],
+        children: const [
+          HomeGroupTab(),
+          TradesTab(),
+          MarketGroupTab(),
+          MoreTab(),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: idx,
         onDestinationSelected: (i) => setState(() => idx = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Accueil'),
-          NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'En cours'),
-          NavigationDestination(icon: Icon(Icons.show_chart), label: 'Trades'),
-          NavigationDestination(icon: Icon(Icons.account_balance_outlined), selectedIcon: Icon(Icons.account_balance), label: 'Fonda'),
-          NavigationDestination(icon: Icon(Icons.event_note_outlined), selectedIcon: Icon(Icons.event_note), label: 'Calendrier'),
-          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Plus'),
+          NavigationDestination(
+            icon: Icon(Icons.space_dashboard_outlined),
+            selectedIcon: Icon(Icons.space_dashboard_rounded),
+            label: 'Accueil',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.swap_horiz_rounded),
+            selectedIcon: Icon(Icons.swap_horiz_rounded),
+            label: 'Trades',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.candlestick_chart_outlined),
+            selectedIcon: Icon(Icons.candlestick_chart_rounded),
+            label: 'Marché',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.tune_rounded),
+            selectedIcon: Icon(Icons.tune_rounded),
+            label: 'Réglages',
+          ),
         ],
       ),
     );
