@@ -16,6 +16,7 @@ class MoreTab extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget tile(IconData icon, String title, String sub, VoidCallback onTap) => Panel(
           onTap: onTap,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Row(
             children: [
               Container(
@@ -45,8 +46,12 @@ class MoreTab extends StatelessWidget {
         );
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
+        const Padding(
+          padding: EdgeInsets.only(left: 2, bottom: 8),
+          child: Text('CENTRE DE CONFIGURATION', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+        ),
         const SectionTitle('Données & outils'),
         tile(Icons.upload_file, 'Importer le log Pine', 'CSV TradingView, sans doublons',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen()))),
