@@ -1955,6 +1955,14 @@ class Bot:
         df["time"] = df["time"].astype("int64") - s.server_offset(sym)
         return df.iloc[:-1].reset_index(drop=True)
 
+    def fetch_range(s, sym, tfname, start_utc, end_utc):
+        """Fetch a real UTC date range; never silently substitute a bar-count sample."""
+        r = mt5.copy_rates_range(sym, tf_const(tfname), start_utc, end_utc)
+        if r is None or len(r) < 30: return None
+        df = pd.DataFrame(r)[["time", "open", "high", "low", "close", "spread"]]
+        df["time"] = df["time"].astype("int64") - s.server_offset(sym)
+        return df.iloc[:-1].reset_index(drop=True)
+
     def quote_rate(s, sym):
         up = sym.upper()
         if not is_forex(up): return 1.0
@@ -2447,16 +2455,28 @@ class Bot:
             account=s.acct
             broker=str(getattr(account,"server","") or "")
             for sym in [x.strip() for x in s.C.symbols.split(",") if x.strip()]:
-                bars=int(max(5000,min(50000,s.C.optimizer_history_bars)))
-                dc=s.fetch(sym,s.C.chart_tf,bars)
+                history_end=datetime.now(timezone.utc)
+                history_start=history_end-timedelta(days=365)
+                dc=s.fetch_range(sym,s.C.chart_tf,history_start,history_end)
                 if dc is None or len(dc)<1000:
-                    s.log("Optimiseur %s : historique MT5 insuffisant (%s bougies)."%(sym,0 if dc is None else len(dc))); continue
+                    s.log("Optimiseur %s : historique MT5 insuffisant pour 12 mois (%s bougies)."%(sym,0 if dc is None else len(dc))); continue
+                first_ts=int(dc["time"].iloc[0]); last_ts=int(dc["time"].iloc[-1])
+                expected_start=int(history_start.timestamp())
+                coverage_days=max(0.0,(last_ts-first_ts)/86400.0)
+                if first_ts>expected_start+3*86400:
+                    s.log("Optimiseur %s : couverture incomplete, debut %s au lieu de %s; analyse 12 mois annulee."%
+                          (sym,datetime.fromtimestamp(first_ts,timezone.utc).isoformat(),history_start.isoformat())); continue
                 ratio=max(1,TFMIN[s.C.htfTimeframe]//TFMIN[s.C.chart_tf])
-                dh=s.fetch(sym,s.C.htfTimeframe,max(1500,bars//ratio+300))
-                db=s.fetch(sym,s.C.wk_iBiasTF,5000); dm=s.fetch(sym,"M15",5000)
-                if dh is None or db is None or dm is None: continue
+                dh=s.fetch_range(sym,s.C.htfTimeframe,history_start-timedelta(days=7),history_end)
+                db=s.fetch_range(sym,s.C.wk_iBiasTF,history_start-timedelta(days=14),history_end)
+                dm=s.fetch_range(sym,"M15",history_start-timedelta(days=7),history_end)
+                if dh is None or db is None or dm is None:
+                    s.log("Optimiseur %s : historique HTF/biais incomplet sur la periode demandee."%sym); continue
+                s.log("Optimiseur %s : historique reel %.1f jours | %d bougies %s | %s -> %s"%
+                      (sym,coverage_days,len(dc),s.C.chart_tf,
+                       datetime.fromtimestamp(first_ts,timezone.utc).date(),datetime.fromtimestamp(last_ts,timezone.utc).date()))
                 cutoff=int(dc["time"].iloc[int(len(dc)*0.70)])
-                fingerprint="%s|%s|%s|%s|%s"%(aid,broker,sym,len(dc),int(dc["time"].iloc[-1]))
+                fingerprint="%s|%s|%s|%s|%s|%s"%(aid,broker,sym,first_ts,last_ts,len(dc))
                 data_hash=hashlib.sha256(fingerprint.encode()).hexdigest()
                 for strat in ("ema","asian_reint","asian_brk","wick"):
                     if not bool(getattr(s.C,"optimizer_"+strat+"_on",True)): continue
@@ -2496,20 +2516,26 @@ class Bot:
                         s.log("Optimiseur %s %s : erreur de simulation : %s"%(sym,strat,str(ex)[:140])); continue
                     if result.get("status")!="proposal":
                         s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
+                    scenarios=[result["best"]]+list(result.get("alternatives",[]))
+                    analysis_id=hashlib.sha256((data_hash+"|"+strat+"|"+str(time.time_ns())).encode()).hexdigest()[:24]
+                    published=0
+                    for rank,scenario in enumerate(scenarios, start=1):
+                        proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
+                            "status":"pending","current_params":base,"proposed_params":scenario["params"],
+                            "train_metrics":scenario["train"],"test_metrics":scenario["test"],
+                            "sample_size":scenario["train"]["trades"]+scenario["test"]["trades"],
+                            "data_period":{"from":first_ts,"to":last_ts,"bars":len(dc),"coverage_days":round(coverage_days,1),"requested_days":365,
+                                           "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
+                                           "baseline":result.get("baseline",{}),"analysis_id":analysis_id,
+                                           "scenario_rank":rank,"scenario_count":len(scenarios),"scenario_score":scenario.get("score",0)},
+                            "data_hash":data_hash}
+                        pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
+                            headers=dict(headers,Prefer="return=representation"),timeout=15)
+                        pr.raise_for_status()
+                        published+=1
                     best=result["best"]
-                    proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
-                        "status":"pending","current_params":base,"proposed_params":best["params"],
-                        "train_metrics":best["train"],"test_metrics":best["test"],
-                        "sample_size":best["train"]["trades"]+best["test"]["trades"],
-                        "data_period":{"from":int(dc["time"].iloc[0]),"to":int(dc["time"].iloc[-1]),"bars":len(dc),
-                                       "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
-                                       "baseline":result.get("baseline",{})},
-                        "data_hash":data_hash}
-                    pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
-                        headers=dict(headers,Prefer="return=representation"),timeout=15)
-                    pr.raise_for_status()
-                    s.log("Optimiseur %s %s : proposition publiee | train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
-                        (sym,strat,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
+                    s.log("Optimiseur %s %s : %d scenarios publies | meilleur train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
+                        (sym,strat,published,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
                     ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
                         "event_type":"OPTIMIZER_PROPOSAL","title":"Optimisation disponible · %s %s"%(sym,strat),
                         "message":"Nouvelle proposition de paramètres à examiner dans IMARA.",
@@ -2528,11 +2554,45 @@ class Bot:
         url,key,uid,aid,headers=cfg
         try:
             r=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
-                params={"select":"id,symbol,strategy,proposed_params,status","account_id":"eq."+aid,
-                        "status":"eq.accepted","limit":"30","order":"created_at.asc"},
+                params={"select":"id,symbol,strategy,proposed_params,status,data_period","account_id":"eq."+aid,
+                        "status":"in.(accepted,applied)","limit":"100","order":"created_at.asc"},
                 headers=headers,timeout=10)
             r.raise_for_status()
-            for p in r.json():
+            approvals=r.json()
+            # Fail closed if concurrent approvals selected multiple alternatives
+            # from the same What-If analysis for this account/symbol/strategy.
+            groups={}
+            for item in approvals:
+                period=item.get("data_period") if isinstance(item.get("data_period"),dict) else {}
+                analysis_id=period.get("analysis_id")
+                if analysis_id:
+                    group=(item.get("symbol"),item.get("strategy"),str(analysis_id))
+                    groups.setdefault(group,[]).append(item)
+            blocked=set()
+            for group,items in groups.items():
+                if len(items)>1:
+                    ids=[str(item["id"]) for item in items]
+                    accepted=[item for item in items if item.get("status")=="accepted"]
+                    blocked.update(str(item["id"]) for item in accepted)
+                    for item in accepted:
+                        requests.patch(url+"/rest/v1/strategy_optimizer_proposals",
+                            params={"id":"eq."+str(item["id"]),"account_id":"eq."+aid,"status":"eq.accepted"},
+                            json={"status":"rejected","reviewed_at":datetime.now(timezone.utc).isoformat()},
+                            headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                    s.log("WHAT-IF BLOQUE | %s %s | %d scenarios acceptes pour la meme analyse; aucun applique."%
+                          (group[0],group[1],len(items)))
+                    try:
+                        event={"account_id":aid,"user_id":uid,"symbol":group[0],"strategy":group[1],
+                            "event_type":"OPTIMIZER_APPROVAL_CONFLICT","title":"Validation What-If bloquee",
+                            "message":"Plusieurs scenarios d'une meme analyse ont ete acceptes; aucun parametre n'a ete applique.",
+                            "metadata":{"analysis_id":group[2],"proposal_ids":ids},
+                            "dedupe_key":"optimizer-conflict|"+group[2]}
+                        requests.post(url+"/rest/v1/strategy_events",json=event,
+                            headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                    except Exception as event_ex:
+                        s.log("Journal conflit What-If indisponible: %s"%str(event_ex)[:100])
+            for p in approvals:
+                if p.get("status")!="accepted" or str(p["id"]) in blocked: continue
                 sym=p["symbol"]; strat=p["strategy"]; params=p.get("proposed_params") or {}
                 if not isinstance(params,dict) or not params: continue
                 E=s.engines.get(sym)

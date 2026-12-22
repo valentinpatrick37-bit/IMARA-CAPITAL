@@ -128,6 +128,35 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
   }
 
   Future<void> review(Map<String,dynamic> p, String status) async {
+    // One scenario per optimizer analysis may be approved. Prevent accidental
+    // approval of two alternatives from the same What-If run.
+    if (status == 'accepted') {
+      final period = p['data_period'] is Map
+          ? Map<String,dynamic>.from(p['data_period'])
+          : <String,dynamic>{};
+      final analysisId = period['analysis_id']?.toString();
+      if (analysisId != null && analysisId.isNotEmpty) {
+        final rows = await Repo.sb.from('strategy_optimizer_proposals')
+          .select('id,status,data_period')
+          .eq('account_id', accountId!)
+          .eq('symbol', p['symbol'])
+          .eq('strategy', p['strategy'])
+          .inFilter('status', ['accepted','applied']);
+        final alreadyChosen = (rows as List).any((row) {
+          final data = row['data_period'] is Map
+              ? Map<String,dynamic>.from(row['data_period'])
+              : <String,dynamic>{};
+          return row['id'].toString() != p['id'].toString() &&
+              data['analysis_id']?.toString() == analysisId;
+        });
+        if (alreadyChosen) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Un scénario de cette analyse est déjà validé ou appliqué.')));
+          await load();
+          return;
+        }
+      }
+    }
     await Repo.sb.from('strategy_optimizer_proposals').update({
       'status': status, 'reviewed_at': DateTime.now().toUtc().toIso8601String(),
     }).eq('id', p['id']);
@@ -182,6 +211,15 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       const SizedBox(height: 5),
       Text((p['broker'] ?? 'Broker').toString() + ' · ' + (p['sample_size'] ?? 0).toString() + ' trades au total',
         style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      if (period['scenario_rank'] != null)
+        Text('What-If · Scénario ${period['scenario_rank']}/${period['scenario_count'] ?? 4} · Score ${fmt(period['scenario_score'])}',
+          style: const TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w700)),
+      if (period['coverage_days'] != null)
+        Text('Historique réel : ${period['coverage_days']} jours / ${period['requested_days'] ?? 365} demandés · ${period['bars'] ?? 0} bougies',
+          style: const TextStyle(color: Palette.muted, fontSize: 10)),
+      if (period['from'] != null && period['to'] != null)
+        Text('Période UTC : ${DateTime.fromMillisecondsSinceEpoch((period['from'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)} → ${DateTime.fromMillisecondsSinceEpoch((period['to'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)}',
+          style: const TextStyle(color: Palette.muted, fontSize: 10)),
       if (period['cost_model'] != null) Text(period['cost_model'].toString(), style: const TextStyle(color: Palette.muted, fontSize: 10)),
       Text(baselineText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       Text(trainText, style: const TextStyle(fontSize: 12)),
