@@ -127,7 +127,7 @@ class _DashboardTabState extends State<DashboardTab> {
                     children: [
                       SizedBox.expand(
                         child: CircularProgressIndicator(
-                          value: (st.winrate / 100).clamp(0.0, 1.0),
+                          value: (st.winrate / 100).clamp(0.0, 1.0).toDouble(),
                           strokeWidth: 7,
                           backgroundColor: Palette.surface2,
                           valueColor: const AlwaysStoppedAnimation<Color>(Palette.gold),
@@ -256,7 +256,7 @@ class _DashboardTabState extends State<DashboardTab> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(5),
                 child: LinearProgressIndicator(
-                  value: (b.abs() / 100).clamp(0.0, 1.0),
+                  value: (b.abs() / 100).clamp(0.0, 1.0).toDouble(),
                   minHeight: 5,
                   backgroundColor: Palette.surface2,
                   valueColor: AlwaysStoppedAnimation<Color>(
