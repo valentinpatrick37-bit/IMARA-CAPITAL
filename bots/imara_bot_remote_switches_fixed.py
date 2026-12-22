@@ -2534,11 +2534,44 @@ class Bot:
         url,key,uid,aid,headers=cfg
         try:
             r=requests.get(url+"/rest/v1/strategy_optimizer_proposals",
-                params={"select":"id,symbol,strategy,proposed_params,status","account_id":"eq."+aid,
-                        "status":"eq.accepted","limit":"30","order":"created_at.asc"},
+                params={"select":"id,symbol,strategy,proposed_params,status,data_period","account_id":"eq."+aid,
+                        "status":"eq.accepted","limit":"100","order":"created_at.asc"},
                 headers=headers,timeout=10)
             r.raise_for_status()
-            for p in r.json():
+            approvals=r.json()
+            # Fail closed if concurrent approvals selected multiple alternatives
+            # from the same What-If analysis for this account/symbol/strategy.
+            groups={}
+            for item in approvals:
+                period=item.get("data_period") if isinstance(item.get("data_period"),dict) else {}
+                analysis_id=period.get("analysis_id")
+                if analysis_id:
+                    group=(item.get("symbol"),item.get("strategy"),str(analysis_id))
+                    groups.setdefault(group,[]).append(item)
+            blocked=set()
+            for group,items in groups.items():
+                if len(items)>1:
+                    ids=[str(item["id"]) for item in items]
+                    blocked.update(ids)
+                    for item in items:
+                        requests.patch(url+"/rest/v1/strategy_optimizer_proposals",
+                            params={"id":"eq."+str(item["id"]),"account_id":"eq."+aid,"status":"eq.accepted"},
+                            json={"status":"rejected","reviewed_at":datetime.now(timezone.utc).isoformat()},
+                            headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                    s.log("WHAT-IF BLOQUE | %s %s | %d scenarios acceptes pour la meme analyse; aucun applique."%
+                          (group[0],group[1],len(items)))
+                    try:
+                        event={"account_id":aid,"user_id":uid,"symbol":group[0],"strategy":group[1],
+                            "event_type":"OPTIMIZER_APPROVAL_CONFLICT","title":"Validation What-If bloquee",
+                            "message":"Plusieurs scenarios d'une meme analyse ont ete acceptes; aucun parametre n'a ete applique.",
+                            "metadata":{"analysis_id":group[2],"proposal_ids":ids},
+                            "dedupe_key":"optimizer-conflict|"+group[2]}
+                        requests.post(url+"/rest/v1/strategy_events",json=event,
+                            headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                    except Exception as event_ex:
+                        s.log("Journal conflit What-If indisponible: %s"%str(event_ex)[:100])
+            for p in approvals:
+                if str(p["id"]) in blocked: continue
                 sym=p["symbol"]; strat=p["strategy"]; params=p.get("proposed_params") or {}
                 if not isinstance(params,dict) or not params: continue
                 E=s.engines.get(sym)
