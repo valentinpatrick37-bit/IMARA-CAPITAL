@@ -248,11 +248,24 @@ class _DashboardTabState extends State<DashboardTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(name, style: const TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
+              Text(name, style: const TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1)),
               const SizedBox(height: 4),
               Text(biasLabel(b, thr),
-                  style: TextStyle(color: rColor(b.abs() >= thr ? b : 0.0), fontWeight: FontWeight.w900, fontSize: 22)),
-              Text('${b.toStringAsFixed(0)}/100', style: const TextStyle(color: Palette.muted)),
+                  style: TextStyle(color: rColor(b.abs() >= thr ? b : 0.0), fontWeight: FontWeight.w900, fontSize: 19)),
+              const SizedBox(height: 7),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(5),
+                child: LinearProgressIndicator(
+                  value: (b.abs() / 100).clamp(0.0, 1.0),
+                  minHeight: 5,
+                  backgroundColor: Palette.surface2,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    rColor(b.abs() >= thr ? b : 0.0),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text('${b.toStringAsFixed(0)}/100', style: const TextStyle(color: Palette.muted, fontSize: 10)),
             ],
           ),
         );
