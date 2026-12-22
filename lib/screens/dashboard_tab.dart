@@ -97,18 +97,64 @@ class _DashboardTabState extends State<DashboardTab> {
       AccountPicker(accounts: accounts),
       const SectionTitle('Track record (trades MT5 + manuels)'),
       Panel(
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(fmtR(st.total),
-                style: TextStyle(color: rColor(st.total), fontSize: 34, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 24,
-              runSpacing: 14,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Kpi('TRADES', '${allClosed.length}'),
-                Kpi('WINRATE', '${st.winrate.toStringAsFixed(0)}%'),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('RÉSULTAT CUMULÉ',
+                          style: TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1.1)),
+                      const SizedBox(height: 5),
+                      Text(fmtR(st.total),
+                          style: TextStyle(color: rColor(st.total), fontSize: 32, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 3),
+                      Text('${allClosed.length} trades clôturés',
+                          style: const TextStyle(color: Palette.muted, fontSize: 11)),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: 82,
+                  height: 82,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox.expand(
+                        child: CircularProgressIndicator(
+                          value: (st.winrate / 100).clamp(0.0, 1.0),
+                          strokeWidth: 7,
+                          backgroundColor: Palette.surface2,
+                          valueColor: const AlwaysStoppedAnimation<Color>(Palette.gold),
+                          strokeCap: StrokeCap.round,
+                        ),
+                      ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${st.winrate.toStringAsFixed(0)}%',
+                              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                          const Text('WINRATE',
+                              style: TextStyle(color: Palette.muted, fontSize: 8, letterSpacing: 0.6)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 13),
+            Wrap(
+              spacing: 18,
+              runSpacing: 13,
+              children: [
                 Kpi('ESPÉRANCE', fmtR(st.expectancy)),
                 Kpi('PROFIT FACTOR', st.profitFactor.isInfinite ? '∞' : st.profitFactor.toStringAsFixed(2)),
                 Kpi('DD MAX', '-${st.maxDd.toStringAsFixed(2)}R', color: Palette.red),
@@ -122,7 +168,7 @@ class _DashboardTabState extends State<DashboardTab> {
               ),
             const SizedBox(height: 14),
             if (st.n >= 2)
-              EquityChart(values: st.equity)
+              EquityChart(values: st.equity, height: 105)
             else
               const Text('La courbe apparaît dès 2 trades clôturés avec un R.',
                   style: TextStyle(color: Palette.muted)),
