@@ -2466,6 +2466,13 @@ class Bot:
                 if first_ts>expected_start+3*86400:
                     s.log("Optimiseur %s : couverture incomplete, debut %s au lieu de %s; analyse 12 mois annulee."%
                           (sym,datetime.fromtimestamp(first_ts,timezone.utc).isoformat(),history_start.isoformat())); continue
+                # A full-looking start date is not enough: MT5 may return stale
+                # history whose newest bar is several days behind the requested end.
+                freshness_cutoff=int((history_end-timedelta(days=7)).timestamp())
+                if last_ts<freshness_cutoff:
+                    s.log("Optimiseur %s : historique perime, derniere bougie %s (limite %s); analyse annulee."%
+                          (sym,datetime.fromtimestamp(last_ts,timezone.utc).isoformat(),
+                           datetime.fromtimestamp(freshness_cutoff,timezone.utc).isoformat())); continue
                 ratio=max(1,TFMIN[s.C.htfTimeframe]//TFMIN[s.C.chart_tf])
                 dh=s.fetch_range(sym,s.C.htfTimeframe,history_start-timedelta(days=7),history_end)
                 db=s.fetch_range(sym,s.C.wk_iBiasTF,history_start-timedelta(days=14),history_end)
