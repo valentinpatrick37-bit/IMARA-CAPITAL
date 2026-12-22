@@ -2518,9 +2518,9 @@ class Bot:
                         s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
                     scenarios=[result["best"]]+list(result.get("alternatives",[]))
                     analysis_id=hashlib.sha256((data_hash+"|"+strat+"|"+str(time.time_ns())).encode()).hexdigest()[:24]
-                    published=0
+                    proposals=[]
                     for rank,scenario in enumerate(scenarios, start=1):
-                        proposal={"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
+                        proposals.append({"account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
                             "status":"pending","current_params":base,"proposed_params":scenario["params"],
                             "train_metrics":scenario["train"],"test_metrics":scenario["test"],
                             "sample_size":scenario["train"]["trades"]+scenario["test"]["trades"],
@@ -2528,11 +2528,14 @@ class Bot:
                                            "cost_model":"spread MT5 historique (fallback wk_iSimSpread points) + commission round-turn configuree %.2f/lot"%float(s.C.optimizer_commission_per_lot),
                                            "baseline":result.get("baseline",{}),"analysis_id":analysis_id,
                                            "scenario_rank":rank,"scenario_count":len(scenarios),"scenario_score":scenario.get("score",0)},
-                            "data_hash":data_hash}
-                        pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposal,
-                            headers=dict(headers,Prefer="return=representation"),timeout=15)
-                        pr.raise_for_status()
-                        published+=1
+                            "data_hash":data_hash})
+                    # PostgREST inserts a JSON array in one database request. This
+                    # prevents a failed mid-loop request from leaving a partial
+                    # What-If analysis that would block a complete retry.
+                    pr=requests.post(url+"/rest/v1/strategy_optimizer_proposals",json=proposals,
+                        headers=dict(headers,Prefer="return=representation"),timeout=30)
+                    pr.raise_for_status()
+                    published=len(proposals)
                     best=result["best"]
                     s.log("Optimiseur %s %s : %d scenarios publies | meilleur train %.2fR / DD %.2fR | test %.2fR / DD %.2fR"%
                         (sym,strat,published,best["train"]["net_r"],best["train"]["max_dd_r"],best["test"]["net_r"],best["test"]["max_dd_r"]))
