@@ -586,10 +586,11 @@ class _FondaTabState extends State<FondaTab> {
           ),
           const SizedBox(height: 12),
           Panel(
+            padding: const EdgeInsets.all(14),
             child: Column(
               children: [
                 const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
+                  padding: EdgeInsets.only(bottom: 10),
                   child: Text(
                     'SCORES MACRO CENTRAUX',
                     style: TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1),
@@ -708,7 +709,7 @@ class _FondaTabState extends State<FondaTab> {
                 : const Text('ENREGISTRER LE RECAP'),
           ),
           const SizedBox(height: 20),
-          const SectionTitle('Gate fonda'),
+          const SectionTitle('CONTRÔLE FONDAMENTAL'),
           Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -773,7 +774,7 @@ class _FondaTabState extends State<FondaTab> {
               ],
             ),
           ),
-          const SectionTitle('Stratégies'),
+          const SectionTitle('STRATÉGIES ACTIVES'),
           Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,7 +805,7 @@ class _FondaTabState extends State<FondaTab> {
               ],
             ),
           ),
-          const SectionTitle('Historique'),
+          const SectionTitle('HISTORIQUE DES RECAPS'),
           if (reports.isEmpty)
             const Panel(
               child: Text(
