@@ -55,13 +55,13 @@ class _LoginScreenState extends State<LoginScreen> {
             controller: email,
             keyboardType: TextInputType.emailAddress,
             autocorrect: false,
-            decoration: const InputDecoration(labelText: AppLanguage.tr('E-mail')),
+            decoration: InputDecoration(labelText: AppLanguage.tr('E-mail')),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: pass,
             obscureText: true,
-            decoration: const InputDecoration(labelText: AppLanguage.tr('Mot de passe')),
+            decoration: InputDecoration(labelText: AppLanguage.tr('Mot de passe')),
             onSubmitted: (_) => submit(),
           ),
           if (error != null) ...[
