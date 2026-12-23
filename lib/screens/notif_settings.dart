@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_language.dart';
+import '../app_language.dart';
 import '../notifier.dart';
 import '../theme.dart';
 import '../widgets.dart';
