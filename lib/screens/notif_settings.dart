@@ -32,7 +32,7 @@ class _NotifSettingsScreenState extends State<NotifSettingsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(AppLanguage.tr('Notifications de trades'))),
     body: _loading ? const LoadingBox() : ListView(padding: const EdgeInsets.all(16), children: [
-      const Panel(child: Text(AppLanguage.tr('Alertes de trading, décisions du Governor et résultats de l’Optimizer. Les événements arrivent en temps réel tant que l’application est connectée ; Android peut retarder les alertes en arrière-plan ou application fermée.'))),
+      Panel(child: Text(AppLanguage.tr('Alertes de trading, décisions du Governor et résultats de l’Optimizer. Les événements arrivent en temps réel tant que l’application est connectée ; Android peut retarder les alertes en arrière-plan ou application fermée.'))),
       const SizedBox(height: 12),
       Panel(child: Column(children: [
         SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(AppLanguage.tr('Notifications de trades')), subtitle: Text(AppLanguage.tr('Interrupteur général')), value: n.on, onChanged: (v) => _apply(() => n.on = v)),
