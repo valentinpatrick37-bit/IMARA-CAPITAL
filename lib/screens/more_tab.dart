@@ -127,20 +127,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: name, decoration: const InputDecoration(labelText: AppLanguage.tr('Nom (ex. The5ers 100K)'))),
+                TextField(controller: name, decoration: InputDecoration(labelText: AppLanguage.tr('Nom (ex. The5ers 100K)'))),
                 const SizedBox(height: 10),
-                TextField(controller: broker, decoration: const InputDecoration(labelText: AppLanguage.tr('Broker / prop firm'))),
+                TextField(controller: broker, decoration: InputDecoration(labelText: AppLanguage.tr('Broker / prop firm'))),
                 const SizedBox(height: 10),
                 TextField(controller: mt5Login, keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: AppLanguage.tr('MT5 Login (optionnel)'))),
+                    decoration: InputDecoration(labelText: AppLanguage.tr('MT5 Login (optionnel)'))),
                 const SizedBox(height: 10),
                 TextField(controller: mt5Server,
-                    decoration: const InputDecoration(labelText: AppLanguage.tr('MT5 Server exact (optionnel)'))),
+                    decoration: InputDecoration(labelText: AppLanguage.tr('MT5 Server exact (optionnel)'))),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: kind,
                   dropdownColor: Palette.surface2,
-                  decoration: const InputDecoration(labelText: AppLanguage.tr('Type')),
+                  decoration: InputDecoration(labelText: AppLanguage.tr('Type')),
                   items: const [
                     DropdownMenuItem(value: 'prop', child: Text(AppLanguage.tr('Prop firm'))),
                     DropdownMenuItem(value: 'live', child: Text(AppLanguage.tr('Live'))),
@@ -152,7 +152,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 DropdownButtonFormField<String>(
                   value: currency,
                   dropdownColor: Palette.surface2,
-                  decoration: const InputDecoration(labelText: AppLanguage.tr('Devise')),
+                  decoration: InputDecoration(labelText: AppLanguage.tr('Devise')),
                   items: const [
                     DropdownMenuItem(value: 'USD', child: Text(AppLanguage.tr('USD'))),
                     DropdownMenuItem(value: 'EUR', child: Text(AppLanguage.tr('EUR'))),
@@ -408,7 +408,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       Panel(child: Text(AppLanguage.tr('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.'))),
       SectionTitle(AppLanguage.tr('Compte MT5 concerné')),
       if (_accounts.isEmpty) Panel(child: Text(AppLanguage.tr('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.')))
-      else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: const InputDecoration(labelText: AppLanguage.tr('Compte')), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
+      else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: InputDecoration(labelText: AppLanguage.tr('Compte')), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
       SectionTitle(AppLanguage.tr('Gestion du risque')),
       _number('Risque maximum par trade', _risk, '%'),
       _number('Perte quotidienne maximale', _daily, '%'),
@@ -436,7 +436,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
           DropdownButtonFormField<String>(
             value: _pairModes[symbol] ?? 'auto',
             dropdownColor: Palette.surface2,
-            decoration: const InputDecoration(labelText: AppLanguage.tr('Stratégie de cette paire')),
+            decoration: InputDecoration(labelText: AppLanguage.tr('Stratégie de cette paire')),
             items: [for (final e in _pairStrategies.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: (v) => setState(() => _pairModes[symbol] = v ?? 'auto'),
           ),
