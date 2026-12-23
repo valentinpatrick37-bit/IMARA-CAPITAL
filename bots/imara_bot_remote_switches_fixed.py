@@ -2467,7 +2467,12 @@ class Bot:
                 history_start=history_end-timedelta(days=365)
                 dc=s.fetch_range(sym,s.C.chart_tf,history_start,history_end)
                 if dc is None or len(dc)<1000:
-                    s.log("Optimiseur %s : historique MT5 insuffisant pour 12 mois (%s bougies)."%(sym,0 if dc is None else len(dc))); continue
+                    reason="Historique MT5 insuffisant pour 12 mois (%s bougies)."%(0 if dc is None else len(dc))
+                    s.log("Optimiseur %s : %s"%(sym,reason))
+                    for strat in ("ema","asian_reint","asian_brk","wick"):
+                        if bool(getattr(s.C,"optimizer_"+strat+"_on",True)):
+                            s._publish_optimizer_completed(url,uid,aid,headers,sym,strat,"insufficient_data",reason)
+                    continue
                 first_ts=int(dc["time"].iloc[0]); last_ts=int(dc["time"].iloc[-1])
                 expected_start=int(history_start.timestamp())
                 coverage_days=max(0.0,(last_ts-first_ts)/86400.0)
@@ -2521,7 +2526,10 @@ class Bot:
                             min_train_trades=int(s.C.optimizer_min_train_trades),
                             min_test_trades=int(s.C.optimizer_min_test_trades))
                     except Exception as ex:
-                        s.log("Optimiseur %s %s : erreur de simulation : %s"%(sym,strat,str(ex)[:140])); continue
+                        reason="Erreur de simulation : "+str(ex)[:140]
+                        s.log("Optimiseur %s %s : %s"%(sym,strat,reason))
+                        s._publish_optimizer_completed(url,uid,aid,headers,sym,strat,"error",reason)
+                        continue
                     if result.get("status")!="proposal":
                         reason=result.get("reason",result.get("status"))
                         s.log("Optimiseur %s %s : %s"%(sym,strat,reason))
