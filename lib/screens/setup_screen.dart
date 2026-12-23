@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core.dart';
 import '../logo.dart';
@@ -59,11 +60,10 @@ class _SetupScreenState extends State<SetupScreen> {
             const SizedBox(height: 16),
             const Center(child: ImaraMark(size: 90)),
             const SizedBox(height: 20),
-            const Text('Configuration',
+            Text(AppLanguage.tr('Configuration'),
                 style: TextStyle(color: Palette.gold, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2)),
             const SizedBox(height: 8),
-            const Text(
-              'Colle l’URL du projet Supabase et la clé « anon public ». Jamais la clé service_role.',
+            Text(AppLanguage.tr('Colle l’URL du projet Supabase et la clé « anon public ». Jamais la clé service_role.'),
               style: TextStyle(color: Palette.muted),
             ),
             const SizedBox(height: 20),
@@ -71,7 +71,7 @@ class _SetupScreenState extends State<SetupScreen> {
               controller: url,
               autocorrect: false,
               keyboardType: TextInputType.url,
-              decoration: const InputDecoration(labelText: 'URL Supabase (https://xxxx.supabase.co)'),
+              decoration: const InputDecoration(labelText: AppLanguage.tr('URL Supabase (https://xxxx.supabase.co)')),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -79,7 +79,7 @@ class _SetupScreenState extends State<SetupScreen> {
               autocorrect: false,
               minLines: 1,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Clé anon public'),
+              decoration: const InputDecoration(labelText: AppLanguage.tr('Clé anon public')),
             ),
             if (error != null) ...[
               const SizedBox(height: 12),
@@ -90,7 +90,7 @@ class _SetupScreenState extends State<SetupScreen> {
               onPressed: busy ? null : save,
               child: busy
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('ENREGISTRER'),
+                  : Text(AppLanguage.tr('ENREGISTRER')),
             ),
           ],
         ),
