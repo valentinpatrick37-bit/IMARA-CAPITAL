@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../app_language.dart';
 import '../notifier.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -51,25 +52,38 @@ class MoreTab extends StatelessWidget {
           padding: EdgeInsets.only(left: 2, bottom: 8),
           child: Text('CENTRE DE CONFIGURATION', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
-        const SectionTitle('Données & outils'),
-        tile(Icons.upload_file, 'Importer le log Pine', 'CSV TradingView, sans doublons',
+        SectionTitle(AppLanguage.text('Données & outils', 'Data & tools')),
+        tile(Icons.language, 'Langue / Language', AppLanguage.text('Langue actuelle : Français', 'Current language: English'), () async {
+          final selected = await showDialog<String>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Language / Langue'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                RadioListTile<String>(value: 'fr', groupValue: AppLanguage.code.value, title: const Text('Français'), onChanged: (v) => Navigator.pop(ctx, v)),
+                RadioListTile<String>(value: 'en', groupValue: AppLanguage.code.value, title: const Text('English'), onChanged: (v) => Navigator.pop(ctx, v)),
+              ]),
+            ),
+          );
+          if (selected != null) await AppLanguage.set(selected);
+        }),
+        tile(Icons.upload_file, AppLanguage.text('Importer le log Pine', 'Import Pine log'), AppLanguage.text('CSV TradingView, sans doublons', 'TradingView CSV, no duplicates'),
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen()))),
-        const SectionTitle('Configuration du système'),
-        tile(Icons.account_balance_wallet_outlined, 'Comptes', 'Prop firms, live, démo',
+        SectionTitle(AppLanguage.text('Configuration du système', 'System settings')),
+        tile(Icons.account_balance_wallet_outlined, AppLanguage.text('Comptes', 'Accounts'), AppLanguage.text('Prop firms, live, démo', 'Prop firms, live, demo'),
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
-        tile(Icons.tune, 'TradeSync Execution', 'Modifier les limites de risque et les protections',
+        tile(Icons.tune, 'TradeSync Execution', AppLanguage.text('Modifier les limites de risque et les protections', 'Edit risk limits and protections'),
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExecutionSettingsScreen()))),
-        tile(Icons.notifications_active_outlined, 'Notifications de trades', 'Son, vibration, ON/OFF',
+        tile(Icons.notifications_active_outlined, AppLanguage.text('Notifications de trades', 'Trade notifications'), AppLanguage.text('Son, vibration, ON/OFF', 'Sound, vibration, ON/OFF'),
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifSettingsScreen()))),
-        tile(Icons.auto_graph, 'Optimiseur & Gouverneur', 'Paramètres proposés, états AUTO / ON / OFF',
+        tile(Icons.auto_graph, AppLanguage.text('Optimiseur & Gouverneur', 'Optimizer & Governor'), AppLanguage.text('Paramètres proposés, états AUTO / ON / OFF', 'Proposed settings, AUTO / ON / OFF states'),
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StrategyCenterScreen()))),
-        tile(Icons.logout, 'Se déconnecter', 'Fermer la session', () async {
+        tile(Icons.logout, AppLanguage.text('Se déconnecter', 'Sign out'), AppLanguage.text('Fermer la session', 'End your session'), () async {
           await Notifier.instance.stop();
           await Supabase.instance.client.auth.signOut();
           if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
         }),
         const SizedBox(height: 20),
-        const Center(child: Text('IMARA Capital · v1.0 · phase 1', style: TextStyle(color: Palette.muted, fontSize: 11))),
+        Center(child: Text('IMARA Capital · v1.0 · phase 1', style: TextStyle(color: Palette.muted, fontSize: 11))),
       ],
     );
   }
