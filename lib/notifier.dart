@@ -21,6 +21,8 @@ class Notifier {
   bool sound = true;
   bool vibrate = true;
   bool blocked = false; // notifier aussi les trades bloqués par le RiskGuard
+  bool governorOn = true;
+  bool optimizerOn = true;
 
   Future<void> loadPrefs() async {
     final p = await SharedPreferences.getInstance();
@@ -28,6 +30,8 @@ class Notifier {
     sound = p.getBool('notif_sound') ?? true;
     vibrate = p.getBool('notif_vibrate') ?? true;
     blocked = p.getBool('notif_blocked') ?? false;
+    governorOn = p.getBool('notif_governor') ?? true;
+    optimizerOn = p.getBool('notif_optimizer') ?? true;
   }
 
   Future<void> savePrefs() async {
@@ -36,6 +40,8 @@ class Notifier {
     await p.setBool('notif_sound', sound);
     await p.setBool('notif_vibrate', vibrate);
     await p.setBool('notif_blocked', blocked);
+    await p.setBool('notif_governor', governorOn);
+    await p.setBool('notif_optimizer', optimizerOn);
   }
 
   // Sur Android 8+, le son et la vibration dépendent du canal : un canal par combinaison.
@@ -144,6 +150,8 @@ class Notifier {
 
   Future<void> _onStrategyEvent(Map<String, dynamic> e) async {
     final type = '${e['event_type'] ?? ''}';
+    if (type.startsWith('OPTIMIZER_') && !optimizerOn) return;
+    if (!type.startsWith('OPTIMIZER_') && !governorOn) return;
     final symbol = '${e['symbol'] ?? ''}';
     final strategy = '${e['strategy'] ?? ''}';
     final title = '${e['title'] ?? 'IMARA · Gouverneur'}';
@@ -153,7 +161,8 @@ class Notifier {
       'OFF' => '🛑 Stratégie suspendue',
       'PROBATION' => '🧪 Réactivation en probation',
       'ACTIVE' => '✅ Stratégie active',
-      'OPTIMIZER_PROPOSAL' => '🧠 Optimisation disponible',
+      'OPTIMIZER_PROPOSAL' => '🧠 Nouvelle proposition',
+      'OPTIMIZER_COMPLETED' => '📊 Analyse Optimizer terminée',
       'OPTIMIZER_APPLIED' => '✅ Paramètres appliqués',
       'OPTIMIZER_REJECTED' => 'ℹ️ Proposition refusée',
       'BROKER_COST_WARNING' => '⚠️ Coûts broker',
