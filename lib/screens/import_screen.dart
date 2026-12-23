@@ -112,7 +112,7 @@ class _ImportScreenState extends State<ImportScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Panel(
+          Panel(
             child: Text(
               'Export « Pine Logs » de TradingView (CSV Date,Message). Les doublons sont détectés avec strategy + heure UTC + direction + prix d’entrée : réimporter un fichier ne duplique rien.',
               style: TextStyle(color: Palette.muted),
@@ -120,7 +120,7 @@ class _ImportScreenState extends State<ImportScreen> {
           ),
           ElevatedButton(onPressed: busy ? null : pick, child: Text(AppLanguage.tr('CHOISIR UN FICHIER CSV'))),
           const SizedBox(height: 16),
-          if (busy) const Center(child: CircularProgressIndicator(color: Palette.gold)),
+          if (busy) Center(child: CircularProgressIndicator(color: Palette.gold)),
           if (msg != null)
             Panel(accent: done ? Palette.green : Palette.red, child: Text(msg!)),
           if (p != null && !done) ...[
