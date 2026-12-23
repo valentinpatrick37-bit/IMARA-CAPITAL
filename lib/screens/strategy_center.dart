@@ -155,7 +155,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         });
         if (alreadyChosen) {
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text(AppLanguage.tr('Un scénario de cette analyse est déjà validé ou appliqué.'))));
+            SnackBar(content: Text(AppLanguage.tr('Un scénario de cette analyse est déjà validé ou appliqué.'))));
           await load();
           return;
         }
@@ -250,7 +250,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
           child: Text(AppLanguage.tr('PILOTAGE DES STRATÉGIES'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
         DropdownButtonFormField<String>(
-          value: accountId, decoration: const InputDecoration(labelText: AppLanguage.tr('Compte MT5')),
+          value: accountId, decoration: InputDecoration(labelText: AppLanguage.tr('Compte MT5')),
           items: accounts.map((a) => DropdownMenuItem(value: a['id'].toString(),
             child: Text(a['name'].toString() + ' · ' + (a['broker'] ?? a['mt5_server']).toString()))).toList(),
           onChanged: (v) { setState(() => accountId = v); load(); },
