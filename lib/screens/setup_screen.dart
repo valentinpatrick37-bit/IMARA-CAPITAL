@@ -58,7 +58,7 @@ class _SetupScreenState extends State<SetupScreen> {
           padding: const EdgeInsets.all(24),
           children: [
             const SizedBox(height: 16),
-            const Center(child: ImaraMark(size: 90)),
+            Center(child: ImaraMark(size: 90)),
             const SizedBox(height: 20),
             Text(AppLanguage.tr('Configuration'),
                 style: TextStyle(color: Palette.gold, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2)),
