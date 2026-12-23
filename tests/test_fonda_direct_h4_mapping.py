@@ -20,17 +20,20 @@ class FondaDirectH4MappingTests(unittest.TestCase):
         eur = self.feed("EURUSD", -0.33)
         gbp = self.feed("GBPUSD", 0.44)
         jpy = self.feed("USDJPY", -0.55)
+        eurjpy = self.feed("EURJPY", 0.66)
 
-        scores, details, quality = ENGINE._build_fonda_technical_mapping(dxy, xau, eur, gbp, jpy)
+        scores, details, quality = ENGINE._build_fonda_technical_mapping(dxy, xau, eur, gbp, jpy, eurjpy)
 
         self.assertEqual(scores["xauusd"], 0.22)
         self.assertEqual(scores["gold"], 0.22)
         self.assertEqual(scores["eurusd"], -0.33)
         self.assertEqual(scores["gbpusd"], 0.44)
         self.assertEqual(scores["usdjpy"], -0.55)
+        self.assertEqual(scores["eurjpy"], 0.66)
         self.assertEqual(scores["usd"], 0.11)
         self.assertEqual(details["xauusd"]["symbol"], "XAUUSD")
         self.assertEqual(details["eurusd"]["symbol"], "EURUSD")
+        self.assertEqual(details["eurjpy"]["symbol"], "EURJPY")
         self.assertEqual(quality, "FULL")
 
     def test_missing_direct_feed_is_not_replaced_by_dxy_proxy(self):
@@ -40,7 +43,7 @@ class FondaDirectH4MappingTests(unittest.TestCase):
         jpy = self.feed("USDJPY", -0.2)
 
         scores, details, quality = ENGINE._build_fonda_technical_mapping(
-            dxy, unavailable, unavailable, gbp, jpy
+            dxy, unavailable, unavailable, gbp, jpy, unavailable
         )
 
         self.assertIsNone(scores["xauusd"])
