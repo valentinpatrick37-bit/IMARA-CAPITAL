@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import '../app_language.dart';
-import '../app_language.dart';
 import '../fonda_logic.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -211,7 +210,8 @@ class _FondaTabState extends State<FondaTab> {
 
   Widget _autoPillars(Map<String, dynamic> pillars) {
     if (pillars.isEmpty) {
-      return Text(AppLanguage.tr('Aucun pilier automatique disponible.'),
+      return const Text(
+        'Aucun pilier automatique disponible.',
         style: TextStyle(color: Palette.muted),
       );
     }
@@ -266,7 +266,8 @@ class _FondaTabState extends State<FondaTab> {
 
   Widget _autoScores(Map<String, dynamic> scores) {
     if (scores.isEmpty) {
-      return Text(AppLanguage.tr('Scores automatiques indisponibles.'),
+      return const Text(
+        'Scores automatiques indisponibles.',
         style: TextStyle(color: Palette.muted),
       );
     }
@@ -288,7 +289,8 @@ class _FondaTabState extends State<FondaTab> {
               color: Palette.surface2,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Text(AppLanguage.tr('${key.toUpperCase()}  ${_signed(scores[key])}'),
+            child: Text(
+              '${key.toUpperCase()}  ${_signed(scores[key])}',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 color: rColor(toD(scores[key]) ?? 0),
@@ -417,9 +419,9 @@ class _FondaTabState extends State<FondaTab> {
                 Text(_scoreText100(row['final_score']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
               ]),
               const SizedBox(height: 5),
-              Text(AppLanguage.tr('Macro ${_scoreText100(row[')macro_score'])} · Technique H4 ${_scoreText100(row['technical_score'])} · Couverture macro ${toD(row['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
+              Text('Macro ${_scoreText100(row['macro_score'])} · Technique H4 ${_scoreText100(row['technical_score'])} · Couverture macro ${toD(row['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
                 style: const TextStyle(color: Palette.muted, fontSize: 12)),
-              Text(AppLanguage.tr('Fusion ${row[')fusion_quality'] ?? 'N/D'} · Macro ${row['macro_quality'] ?? 'N/D'} · ${row['created_at'] ?? ''}',
+              Text('Fusion ${row['fusion_quality'] ?? 'N/D'} · Macro ${row['macro_quality'] ?? 'N/D'} · ${row['created_at'] ?? ''}',
                 style: const TextStyle(color: Palette.muted, fontSize: 10)),
               Text(_technicalSourceLine(row), style: const TextStyle(color: Palette.muted, fontSize: 10)),
             ]);
@@ -438,7 +440,8 @@ class _FondaTabState extends State<FondaTab> {
         const SectionTitle(AppLanguage.tr('Détail des données macro automatiques')),
         if (autoReports.isEmpty)
           const Panel(
-            child: Text(AppLanguage.tr('Aucune donnée automatique reçue. Vérifie que le moteur FONDA a bien publié ses données dans fonda_auto.'),
+            child: Text(
+              'Aucune donnée automatique reçue. Vérifie que le moteur FONDA a bien publié ses données dans fonda_auto.',
               style: TextStyle(color: Palette.muted),
             ),
           )
@@ -452,7 +455,8 @@ class _FondaTabState extends State<FondaTab> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(AppLanguage.tr('${row[')report_date'] ?? 'Date inconnue'} · ${row['slot'] ?? 'Créneau inconnu'}',
+                        child: Text(
+                          '${row['report_date'] ?? 'Date inconnue'} · ${row['slot'] ?? 'Créneau inconnu'}',
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
@@ -463,7 +467,8 @@ class _FondaTabState extends State<FondaTab> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(AppLanguage.tr('Moteur ${row[')engine_version'] ?? 'version inconnue'} · actualisé ${row['generated_at'] ?? 'heure inconnue'}',
+                  Text(
+                    'Moteur ${row['engine_version'] ?? 'version inconnue'} · actualisé ${row['generated_at'] ?? 'heure inconnue'}',
                     style: const TextStyle(
                       color: Palette.muted,
                       fontSize: 11,
@@ -473,14 +478,16 @@ class _FondaTabState extends State<FondaTab> {
                   Text(AppLanguage.tr('Scores macro finaux · piliers auto + jugements manuels'), style: TextStyle(color: Palette.muted, fontSize: 11)),
                   _autoScores(_asMap(row['final_scores']).isNotEmpty ? _asMap(row['final_scores']) : _asMap(row['partial_scores'])),
                   const SizedBox(height: 8),
-                  Text(AppLanguage.tr('Couverture USD ${toD(_asMap(row[')final_coverage_pct'])['usd'])?.toStringAsFixed(0) ?? '—'}% · EUR ${toD(_asMap(row['final_coverage_pct'])['eur'])?.toStringAsFixed(0) ?? '—'}% · GBP ${toD(_asMap(row['final_coverage_pct'])['gbp'])?.toStringAsFixed(0) ?? '—'}% · JPY ${toD(_asMap(row['final_coverage_pct'])['jpy'])?.toStringAsFixed(0) ?? '—'}% · OR ${toD(_asMap(row['final_coverage_pct'])['gold'])?.toStringAsFixed(0) ?? '—'}% · Gate ${row['gate_enabled'] == true ? 'ON' : 'OFF'} / seuil ${toD(row['gate_threshold'])?.toStringAsFixed(0) ?? '—'}',
+                  Text(
+                    'Couverture USD ${toD(_asMap(row['final_coverage_pct'])['usd'])?.toStringAsFixed(0) ?? '—'}% · EUR ${toD(_asMap(row['final_coverage_pct'])['eur'])?.toStringAsFixed(0) ?? '—'}% · GBP ${toD(_asMap(row['final_coverage_pct'])['gbp'])?.toStringAsFixed(0) ?? '—'}% · JPY ${toD(_asMap(row['final_coverage_pct'])['jpy'])?.toStringAsFixed(0) ?? '—'}% · OR ${toD(_asMap(row['final_coverage_pct'])['gold'])?.toStringAsFixed(0) ?? '—'}% · Gate ${row['gate_enabled'] == true ? 'ON' : 'OFF'} / seuil ${toD(row['gate_threshold'])?.toStringAsFixed(0) ?? '—'}',
                     style: const TextStyle(color: Palette.muted, fontSize: 11),
                   ),
                   const SizedBox(height: 14),
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: EdgeInsets.zero,
-                    title: Text(AppLanguage.tr('Détail des piliers automatiques'),
+                    title: const Text(
+                      'Détail des piliers automatiques',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                     children: [
@@ -490,7 +497,8 @@ class _FondaTabState extends State<FondaTab> {
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: EdgeInsets.zero,
-                    title: Text(AppLanguage.tr('Piliers FONDA fusionnés (app + moteur)'),
+                    title: const Text(
+                      'Piliers FONDA fusionnés (app + moteur)',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                     children: [
@@ -501,7 +509,8 @@ class _FondaTabState extends State<FondaTab> {
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       childrenPadding: EdgeInsets.zero,
-                      title: Text(AppLanguage.tr('Explications et sources'),
+                      title: const Text(
+                        'Explications et sources',
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                       children: [
@@ -556,7 +565,8 @@ class _FondaTabState extends State<FondaTab> {
             children: [
               for (final s in slots)
                 ChoiceChip(
-                  label: Text(AppLanguage.tr('${s.label} ${s.time}${doneSlots.contains(s.id) ? ') ✓' : ''}',
+                  label: Text(
+                    '${s.label} ${s.time}${doneSlots.contains(s.id) ? ' ✓' : ''}',
                   ),
                   selected: slot == s.id,
                   onSelected: (_) => setState(() {
@@ -582,7 +592,8 @@ class _FondaTabState extends State<FondaTab> {
               children: [
                 const Padding(
                   padding: EdgeInsets.only(bottom: 10),
-                  child: Text(AppLanguage.tr('SCORES MACRO CENTRAUX'),
+                  child: Text(
+                    'SCORES MACRO CENTRAUX',
                     style: TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1),
                   ),
                 ),
@@ -648,7 +659,8 @@ class _FondaTabState extends State<FondaTab> {
                           padding: EdgeInsets.only(right: 8),
                           child: Pill('NON RENSEIGNÉ', Palette.muted),
                         ),
-                      Text(AppLanguage.tr('${p.weight}%'),
+                      Text(
+                        '${p.weight}%',
                         style: const TextStyle(
                           color: Palette.muted,
                           fontSize: 12,
@@ -707,7 +719,8 @@ class _FondaTabState extends State<FondaTab> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(AppLanguage.tr('Refuser les signaux contre le fonda')),
-                  subtitle: Text(AppLanguage.tr('OFF = tous les signaux sont acceptés'),
+                  subtitle: const Text(
+                    'OFF = tous les signaux sont acceptés',
                     style: TextStyle(color: Palette.muted),
                   ),
                   value: gateOn,
@@ -717,7 +730,8 @@ class _FondaTabState extends State<FondaTab> {
                     saveSettings();
                   },
                 ),
-                Text(AppLanguage.tr('Seuil : ${thr.round()} / 100'),
+                Text(
+                  'Seuil : ${thr.round()} / 100',
                   style: const TextStyle(color: Palette.muted),
                 ),
                 Slider(
@@ -784,7 +798,8 @@ class _FondaTabState extends State<FondaTab> {
                     },
                   ),
                 const SizedBox(height: 4),
-                Text(AppLanguage.tr('OFF = plus de nouveau signal ni de trade pour cette stratégie. ')
+                const Text(
+                  'OFF = plus de nouveau signal ni de trade pour cette stratégie. '
                   'Les positions déjà ouvertes restent gérées (BE, trailing). '
                   'Le bot relit ce réglage toutes les 30 s.',
                   style: TextStyle(color: Palette.muted, fontSize: 12),
@@ -795,7 +810,8 @@ class _FondaTabState extends State<FondaTab> {
           const SectionTitle(AppLanguage.tr('HISTORIQUE DES RECAPS')),
           if (reports.isEmpty)
             const Panel(
-              child: Text(AppLanguage.tr('Aucun recap enregistré.'),
+              child: Text(
+                'Aucun recap enregistré.',
                 style: TextStyle(color: Palette.muted),
               ),
             )
@@ -812,7 +828,8 @@ class _FondaTabState extends State<FondaTab> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(AppLanguage.tr('${r[')report_date']} · ${r['slot']}',
+                      child: Text(
+                        '${r['report_date']} · ${r['slot']}',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -822,7 +839,8 @@ class _FondaTabState extends State<FondaTab> {
                       final eur = toD(savedScores['eurusd']);
                       final gbp = toD(savedScores['gbpusd']);
                       final jpy = toD(savedScores['usdjpy']);
-                      return Text(AppLanguage.tr('XAU ${xau?.toStringAsFixed(0) ?? ')—'} · EURUSD ${eur?.toStringAsFixed(0) ?? '—'} · GBPUSD ${gbp?.toStringAsFixed(0) ?? '—'} · USDJPY ${jpy?.toStringAsFixed(0) ?? '—'}',
+                      return Text(
+                        'XAU ${xau?.toStringAsFixed(0) ?? '—'} · EURUSD ${eur?.toStringAsFixed(0) ?? '—'} · GBPUSD ${gbp?.toStringAsFixed(0) ?? '—'} · USDJPY ${jpy?.toStringAsFixed(0) ?? '—'}',
                         style: const TextStyle(
                           color: Palette.muted,
                           fontSize: 12,
