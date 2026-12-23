@@ -357,13 +357,14 @@ class _FondaTabState extends State<FondaTab> {
   }
 
   double? _scoreForGate(
-    String symbol, double? xau, double? eur, double? gbp, double? jpy,
+    String symbol, double? xau, double? eur, double? gbp, double? jpy, double? eurjpy,
   ) {
     switch (symbol) {
       case 'xauusd': return xau;
       case 'eurusd': return eur;
       case 'gbpusd': return gbp;
       case 'usdjpy': return jpy;
+      case 'eurjpy': return eurjpy;
       default: return null;
     }
   }
@@ -381,7 +382,7 @@ class _FondaTabState extends State<FondaTab> {
 
   Widget _fusionSection() {
     final latest = <String, Map<String, dynamic>>{};
-    for (final symbol in ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY']) {
+    for (final symbol in ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY']) {
       final row = _latestFusion(symbol, allowStale: true);
       if (row != null) latest[symbol] = row;
     }
@@ -544,6 +545,7 @@ class _FondaTabState extends State<FondaTab> {
     final fusedEur = _fusionScore100('EURUSD');
     final fusedGbp = _fusionScore100('GBPUSD');
     final fusedJpy = _fusionScore100('USDJPY');
+    final fusedEurJpy = _fusionScore100('EURJPY');
     final todayStr = isoDay(day);
     final doneSlots = reports
         .where((r) => r['report_date'] == todayStr)
@@ -616,6 +618,7 @@ class _FondaTabState extends State<FondaTab> {
                     _bias('EURUSD', fusedEur),
                     _bias('GBPUSD', fusedGbp),
                     _bias('USDJPY', fusedJpy),
+                    _bias('EURJPY', fusedEurJpy),
                   ],
                 ),
               ],
@@ -744,7 +747,7 @@ class _FondaTabState extends State<FondaTab> {
                   onChangeEnd: (_) => saveSettings(),
                 ),
                 const SizedBox(height: 4),
-                for (final sym in const ['xauusd', 'eurusd', 'gbpusd', 'usdjpy'])
+                for (final sym in const ['xauusd', 'eurusd', 'gbpusd', 'usdjpy', 'eurjpy'])
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -758,7 +761,7 @@ class _FondaTabState extends State<FondaTab> {
                         ),
                         for (final side in const ['LONG', 'SHORT']) ...[
                           Pill(
-                            _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) == null && gateOn
+                            _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy, fusedEurJpy) == null && gateOn
                                 ? '$side INDISPONIBLE'
                                 : '$side ${!gateOn || gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) ?? 0.0, thr) ? 'OK' : 'REFUSÉ'}',
                             !gateOn || (_scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) != null &&
