@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_language.dart';
+import '../app_language.dart';
 import '../logo.dart';
 import '../theme.dart';
 import 'login_screen.dart';
