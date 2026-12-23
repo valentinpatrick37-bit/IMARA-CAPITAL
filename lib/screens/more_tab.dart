@@ -48,14 +48,14 @@ class MoreTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(left: 2, bottom: 8),
           child: Text(AppLanguage.tr('CENTRE DE CONFIGURATION'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
-        const SectionTitle(AppLanguage.tr('Données & outils')),
+        SectionTitle(AppLanguage.tr('Données & outils')),
         tile(Icons.upload_file, 'Importer le log Pine', 'CSV TradingView, sans doublons',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen()))),
-        const SectionTitle(AppLanguage.tr('Configuration du système')),
+        SectionTitle(AppLanguage.tr('Configuration du système')),
         tile(Icons.account_balance_wallet_outlined, 'Comptes', 'Prop firms, live, démo',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
         tile(Icons.tune, 'TradeSync Execution', 'Modifier les limites de risque et les protections',
@@ -70,7 +70,7 @@ class MoreTab extends StatelessWidget {
           if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
         }),
         const SizedBox(height: 20),
-        const Center(child: Text(AppLanguage.tr('IMARA Capital · v1.0 · phase 1'), style: TextStyle(color: Palette.muted, fontSize: 11))),
+        Center(child: Text(AppLanguage.tr('IMARA Capital · v1.0 · phase 1'), style: TextStyle(color: Palette.muted, fontSize: 11))),
       ],
     );
   }
@@ -200,7 +200,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     if (accounts.isEmpty)
-                      const EmptyBox(
+                      EmptyBox(
                         icon: Icons.account_balance_wallet_outlined,
                         title: 'Aucun compte',
                         text: 'Crée un compte par prop firm / broker (Blueberry, The5ers, AquaFunded, TraderScale...).',
@@ -405,29 +405,29 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(AppLanguage.tr('TradeSync Execution'))),
     body: _loading ? const LoadingBox() : ListView(padding: const EdgeInsets.all(16), children: [
-      const Panel(child: Text(AppLanguage.tr('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.'))),
-      const SectionTitle(AppLanguage.tr('Compte MT5 concerné')),
-      if (_accounts.isEmpty) const Panel(child: Text(AppLanguage.tr('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.')))
+      Panel(child: Text(AppLanguage.tr('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.'))),
+      SectionTitle(AppLanguage.tr('Compte MT5 concerné')),
+      if (_accounts.isEmpty) Panel(child: Text(AppLanguage.tr('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.')))
       else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: const InputDecoration(labelText: AppLanguage.tr('Compte')), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
-      const SectionTitle(AppLanguage.tr('Gestion du risque')),
+      SectionTitle(AppLanguage.tr('Gestion du risque')),
       _number('Risque maximum par trade', _risk, '%'),
       _number('Perte quotidienne maximale', _daily, '%'),
       _number('Drawdown maximal', _drawdown, '%'),
       _number('Positions simultanées maximum', _positions, 'positions'),
       _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
-      const SectionTitle(AppLanguage.tr('Risque par stratégie · défaut du compte')),
+      SectionTitle(AppLanguage.tr('Risque par stratégie · défaut du compte')),
       Text(AppLanguage.tr('Ces valeurs servent de risque par défaut. Les champs renseignés dans la section « Réglages par paire » les remplacent pour la paire et la stratégie concernées. Le plafond général du compte reste prioritaire.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
       _number('EMA Pullback', _riskEma, '%'),
       _number('Asian Range · breakout', _riskBreakout, '%'),
       _number('Asian Range · réintégration', _riskReintegration, '%'),
       _number('Wick Impulse', _riskWick, '%'),
       _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
-      const SectionTitle(AppLanguage.tr('Instruments autorisés')),
+      SectionTitle(AppLanguage.tr('Instruments autorisés')),
       Panel(child: Column(children: [for (final symbol in _pairSymbols) CheckboxListTile(
         contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
         onChanged: (v) => setState(() { if (v == true) { _symbols.add(symbol); } else { _symbols.remove(symbol); } }),
       )])),
-      const SectionTitle(AppLanguage.tr('Réglages par paire')),
+      SectionTitle(AppLanguage.tr('Réglages par paire')),
       Text(AppLanguage.tr('Choisis la stratégie à exécuter sur chaque instrument. AUTO conserve le routage historique du bot. Laisse un risque vide pour hériter du risque par défaut de la stratégie ci-dessus.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
       for (final symbol in _pairSymbols)
         Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -445,18 +445,18 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
           for (final e in _stratLabels.entries)
             _number(e.value, _pairRisk[symbol]![e.key]!, '%'),
         ])),
-      const SectionTitle(AppLanguage.tr('Stratégies actives (ce compte)')),
+      SectionTitle(AppLanguage.tr('Stratégies actives (ce compte)')),
       Panel(child: Column(children: [
         for (final e in _stratLabels.entries)
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(e.value), value: _strats[e.key] ?? false, onChanged: (v) => setState(() { _strats[e.key] = v; _stratsTouched = true; })),
         if (!_stratsDefined && !_stratsTouched)
           Text(AppLanguage.tr('Non défini dans l’app : le bot garde son réglage local tant que tu ne modifies pas ces interrupteurs. Dès que tu en modifies un, les quatre sont enregistrés tels qu’affichés.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
       ])),
-      const SectionTitle(AppLanguage.tr('FONDA par compte')),
+      SectionTitle(AppLanguage.tr('FONDA par compte')),
       Panel(child: Column(children: [
         SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(AppLanguage.tr('FONDA activé')), subtitle: Text(AppLanguage.tr('Le réglage est enregistré par compte, mais il n’est pas encore branché au filtre macro qui autorise les entrées. Il ne bloque donc pas encore les trades. Les protections de risque restent actives.')), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
       ])),
-      const SectionTitle(AppLanguage.tr('Contrôles d’exécution')),
+      SectionTitle(AppLanguage.tr('Contrôles d’exécution')),
       Panel(child: Column(children: [
         SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(AppLanguage.tr('Autoriser les nouvelles exécutions démo')), subtitle: Text(AppLanguage.tr('Ne désactive pas le verrou local de l’EA ni l’approbation serveur.')), value: _executionEnabled, onChanged: (v) => setState(() => _executionEnabled = v)),
         const Divider(),
