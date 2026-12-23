@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_language.dart';
+import '../app_language.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repo.dart';
 import '../theme.dart';
