@@ -1386,7 +1386,7 @@ class Fonda:
         text = (
             "📊 RECAP FONDA CENTRAL (source commune app + tous les comptes)\n"
             "XAUUSD : %s (score %s) | EURUSD : %s (%s)\n"
-            "GBPUSD : %s (%s) | USDJPY : %s (%s) | USD macro : %s (%s)\n"
+            "GBPUSD : %s (%s) | USDJPY : %s (%s) | EURJPY : %s (%s) | USD macro : %s (%s)\n"
             "Qualité : %s | Fraîcheur : %s | Gate : %s | Source : %s\n"
         ) % (
             s.st["xauusd"], z("xauusd"), s.st["eurusd"], z("eurusd"),
