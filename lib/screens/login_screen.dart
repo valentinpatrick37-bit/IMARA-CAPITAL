@@ -46,7 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          const Center(child: ImaraMark(size: 90)),
+          Center(child: ImaraMark(size: 90)),
           const SizedBox(height: 24),
           Text(AppLanguage.tr('Connexion'),
               style: TextStyle(color: Palette.gold, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2)),
