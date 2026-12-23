@@ -141,7 +141,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   value: kind,
                   dropdownColor: Palette.surface2,
                   decoration: InputDecoration(labelText: AppLanguage.tr('Type')),
-                  items: const [
+                  items: [
                     DropdownMenuItem(value: 'prop', child: Text(AppLanguage.tr('Prop firm'))),
                     DropdownMenuItem(value: 'live', child: Text(AppLanguage.tr('Live'))),
                     DropdownMenuItem(value: 'demo', child: Text(AppLanguage.tr('Démo'))),
@@ -153,7 +153,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   value: currency,
                   dropdownColor: Palette.surface2,
                   decoration: InputDecoration(labelText: AppLanguage.tr('Devise')),
-                  items: const [
+                  items: [
                     DropdownMenuItem(value: 'USD', child: Text(AppLanguage.tr('USD'))),
                     DropdownMenuItem(value: 'EUR', child: Text(AppLanguage.tr('EUR'))),
                   ],
