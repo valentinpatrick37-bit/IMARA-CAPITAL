@@ -386,49 +386,47 @@ class _FondaTabState extends State<FondaTab> {
       final row = _latestFusion(symbol, allowStale: true);
       if (row != null) latest[symbol] = row;
     }
+    const symbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SectionTitle('FONDA IMARA · moteur central 60% macro / 40% technique H4'),
-      if (latest.isEmpty)
-        const Panel(child: Text('FONDA final indisponible. Le moteur central doit publier les scores dans fonda_scores.', style: TextStyle(color: Palette.muted)))
-      else Panel(padding: const EdgeInsets.all(14), child: Column(children: [
-        for (final symbol in ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'])
-          if (latest.containsKey(symbol)) ...[
-            Row(children: [
-              Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
-              Builder(builder: (context) {
-                final created = DateTime.tryParse('${latest[symbol]!['created_at'] ?? ''}')?.toUtc();
-                final age = created == null ? null : DateTime.now().toUtc().difference(created);
-                final stale = age == null || age > const Duration(minutes: 45);
-                return Row(mainAxisSize: MainAxisSize.min, children: [
-                  Pill(
-                    stale ? 'ANCIEN' : _fusionBias(symbol),
-                    stale ? Palette.amber :
-                      _fusionBias(symbol) == 'BULL' ? Palette.green :
-                      _fusionBias(symbol) == 'BEAR' ? Palette.red : Palette.amber,
-                  ),
+      Panel(padding: const EdgeInsets.all(14), child: Column(children: [
+        for (final symbol in symbols) ...[
+          Builder(builder: (context) {
+            final row = latest[symbol];
+            if (row == null) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
+                  const Pill('INDISPONIBLE', Palette.muted),
                   const SizedBox(width: 8),
-                ]);
-              }),
-              Text(
-                _scoreText100(latest[symbol]!['final_score']),
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-              ),
-            ]),
-            const SizedBox(height: 5),
-            Text(
-              'Macro ${_scoreText100(latest[symbol]!['macro_score'])} · Technique H4 ${_scoreText100(latest[symbol]!['technical_score'])} · Couverture macro ${toD(latest[symbol]!['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
-              style: const TextStyle(color: Palette.muted, fontSize: 12),
-            ),
-            Text(
-              'Fusion ${latest[symbol]!['fusion_quality'] ?? 'N/D'} · Macro ${latest[symbol]!['macro_quality'] ?? 'N/D'} · ${latest[symbol]!['created_at'] ?? ''}',
-              style: const TextStyle(color: Palette.muted, fontSize: 10),
-            ),
-            Text(
-              _technicalSourceLine(latest[symbol]!),
-              style: const TextStyle(color: Palette.muted, fontSize: 10),
-            ),
-            if (symbol != 'USDJPY') const Divider(height: 22),
-          ],
+                  const Text('—', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                ]),
+                const SizedBox(height: 5),
+                const Text('En attente de publication du score FONDA.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+              ]);
+            }
+            final created = DateTime.tryParse('${row['created_at'] ?? ''}')?.toUtc();
+            final age = created == null ? null : DateTime.now().toUtc().difference(created);
+            final stale = age == null || age > const Duration(minutes: 45);
+            final bias = _fusionBias(symbol);
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
+                Pill(stale ? 'ANCIEN' : bias, stale ? Palette.amber :
+                  bias == 'BULL' ? Palette.green : bias == 'BEAR' ? Palette.red : Palette.amber),
+                const SizedBox(width: 8),
+                Text(_scoreText100(row['final_score']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              ]),
+              const SizedBox(height: 5),
+              Text('Macro ${_scoreText100(row['macro_score'])} · Technique H4 ${_scoreText100(row['technical_score'])} · Couverture macro ${toD(row['macro_coverage_pct'])?.toStringAsFixed(0) ?? '—'}%',
+                style: const TextStyle(color: Palette.muted, fontSize: 12)),
+              Text('Fusion ${row['fusion_quality'] ?? 'N/D'} · Macro ${row['macro_quality'] ?? 'N/D'} · ${row['created_at'] ?? ''}',
+                style: const TextStyle(color: Palette.muted, fontSize: 10)),
+              Text(_technicalSourceLine(row), style: const TextStyle(color: Palette.muted, fontSize: 10)),
+            ]);
+          }),
+          if (symbol != symbols.last) const Divider(height: 22),
+        ],
       ])),
       const SizedBox(height: 12),
     ]);
