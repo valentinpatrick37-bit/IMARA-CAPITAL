@@ -2773,11 +2773,14 @@ def build_final_macro(v13: dict[str, Any], context: dict[str, Any]) -> dict[str,
                   if valid["gbp"] and valid["usd"] else None,
         "usdjpy": round((raw_scores["usd"] - raw_scores["jpy"]) / 2.0, 2)
                   if valid["usd"] and valid["jpy"] else None,
+        "eurjpy": round((raw_scores["eur"] - raw_scores["jpy"]) / 2.0, 2)
+                  if valid["eur"] and valid["jpy"] else None,
     }
     coverage["xauusd"] = coverage["gold"]
     coverage["eurusd"] = min(coverage["eur"], coverage["usd"])
     coverage["gbpusd"] = min(coverage["gbp"], coverage["usd"])
     coverage["usdjpy"] = min(coverage["usd"], coverage["jpy"])
+    coverage["eurjpy"] = min(coverage["eur"], coverage["jpy"])
     threshold = float(context.get("gate_threshold", 30.0))
 
     def bias(value: float | None) -> str:
@@ -2947,6 +2950,13 @@ def publish_v13(report: dict[str, Any], config: dict[str, Any], with_auto: bool 
                     technical_scores.get("usdjpy"),
                     macro_quality_for(final_macro["coverage_pct"].get("usdjpy", 0.0)),
                     context["gate_threshold"], technical_details.get("usdjpy"), now,
+                ),
+                build_fusion_record(
+                    uid, "EURJPY", final_macro["scores"].get("eurjpy"),
+                    final_macro["coverage_pct"].get("eurjpy", 0.0),
+                    technical_scores.get("eurjpy"),
+                    macro_quality_for(final_macro["coverage_pct"].get("eurjpy", 0.0)),
+                    context["gate_threshold"], technical_details.get("eurjpy"), now,
                 ),
             ]
             try:
