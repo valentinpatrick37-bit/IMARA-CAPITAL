@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../fonda_logic.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -95,7 +96,7 @@ class _DashboardTabState extends State<DashboardTab> {
 
     final widgets = <Widget>[
       AccountPicker(accounts: accounts),
-      const SectionTitle('Track record (trades MT5 + manuels)'),
+      SectionTitle(AppLanguage.tr('Track record (trades MT5 + manuels)')),
       Panel(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -108,7 +109,7 @@ class _DashboardTabState extends State<DashboardTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('RÉSULTAT CUMULÉ',
+                      Text(AppLanguage.tr('RÉSULTAT CUMULÉ'),
                           style: TextStyle(color: Palette.muted, fontSize: 10, letterSpacing: 1.1)),
                       const SizedBox(height: 5),
                       Text(fmtR(st.total),
@@ -139,7 +140,7 @@ class _DashboardTabState extends State<DashboardTab> {
                         children: [
                           Text('${st.winrate.toStringAsFixed(0)}%',
                               style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-                          const Text('WINRATE',
+                          Text(AppLanguage.tr('WINRATE'),
                               style: TextStyle(color: Palette.muted, fontSize: 8, letterSpacing: 0.6)),
                         ],
                       ),
@@ -170,7 +171,7 @@ class _DashboardTabState extends State<DashboardTab> {
             if (st.n >= 2)
               EquityChart(values: st.equity, height: 105)
             else
-              const Text('La courbe apparaît dès 2 trades clôturés avec un R.',
+              Text(AppLanguage.tr('La courbe apparaît dès 2 trades clôturés avec un R.'),
                   style: TextStyle(color: Palette.muted)),
           ],
         ),
@@ -178,11 +179,11 @@ class _DashboardTabState extends State<DashboardTab> {
       ..._fondaPanel(),
       ..._recapPanel(),
       ..._newsPanel(),
-      const SectionTitle('Comptes'),
+      SectionTitle(AppLanguage.tr('Comptes')),
     ];
 
     if (accounts.isEmpty) {
-      widgets.add(const EmptyBox(
+      widgets.add(EmptyBox(
         icon: Icons.account_balance_wallet_outlined,
         title: 'Aucun compte',
         text: 'Ajoute tes comptes dans Plus → Comptes. L’EA MT5 les rattachera ensuite à tes trades.',
@@ -215,7 +216,7 @@ class _DashboardTabState extends State<DashboardTab> {
     }
 
     final sigR = signals.where((s) => toD(s['r']) != null).fold<double>(0.0, (s, x) => s + toD(x['r'])!);
-    widgets.add(const SectionTitle('Signaux Pine importés (simulés)'));
+    widgets.add(SectionTitle(AppLanguage.tr('Signaux Pine importés (simulés)')));
     widgets.add(Panel(
       child: Row(
         children: [
@@ -232,8 +233,8 @@ class _DashboardTabState extends State<DashboardTab> {
     final gateOn = settings['gate_enabled'] == true;
     if (reports.isEmpty) {
       return [
-        const SectionTitle('Fonda'),
-        const EmptyBox(
+        SectionTitle(AppLanguage.tr('Fonda')),
+        EmptyBox(
           icon: Icons.account_balance_outlined,
           title: 'Aucun recap fonda',
           text: 'Remplis ton premier recap dans l’onglet Fonda.',
@@ -273,7 +274,7 @@ class _DashboardTabState extends State<DashboardTab> {
           ),
         );
     return [
-      const SectionTitle('Fonda'),
+      SectionTitle(AppLanguage.tr('Fonda')),
       Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,7 +317,7 @@ class _DashboardTabState extends State<DashboardTab> {
       chips.add(p);
     }
     return [
-      const SectionTitle('Recap du jour'),
+      SectionTitle(AppLanguage.tr('Recap du jour')),
       Panel(child: Wrap(spacing: 8, runSpacing: 8, children: chips)),
     ];
   }
@@ -329,15 +330,15 @@ class _DashboardTabState extends State<DashboardTab> {
     }).toList();
     if (upcoming.isEmpty) {
       return [
-        const SectionTitle('Prochaine news (impact fort)'),
-        const Panel(child: Text('Aucune news à fort impact enregistrée.', style: TextStyle(color: Palette.muted))),
+        SectionTitle(AppLanguage.tr('Prochaine news (impact fort)')),
+        Panel(child: Text(AppLanguage.tr('Aucune news à fort impact enregistrée.'), style: TextStyle(color: Palette.muted))),
       ];
     }
     final e = upcoming.first;
     final t = toDt(e['event_time'])!;
     final soon = t.difference(now).inMinutes < 60;
     return [
-      const SectionTitle('Prochaine news (impact fort)'),
+      SectionTitle(AppLanguage.tr('Prochaine news (impact fort)')),
       Panel(
         accent: soon ? Palette.amber : null,
         child: Row(

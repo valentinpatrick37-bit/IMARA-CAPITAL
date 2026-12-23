@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -97,19 +98,19 @@ class _TradesTabState extends State<TradesTab> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
                       children: [
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(bottom: 9, left: 2),
-                          child: Text('ACTIVITÉ DE TRADING',
+                          child: Text(AppLanguage.tr('ACTIVITÉ DE TRADING'),
                               style: TextStyle(color: Palette.gold, fontSize: 11,
                                   fontWeight: FontWeight.w800, letterSpacing: 1.5)),
                         ),
                         SizedBox(
                           width: double.infinity,
                           child: SegmentedButton<int>(
-                            segments: const [
-                              ButtonSegment(value: 0, label: Text('Réels')),
-                              ButtonSegment(value: 1, label: Text('Signaux')),
-                              ButtonSegment(value: 2, label: Text('PnL')),
+                            segments: [
+                              ButtonSegment(value: 0, label: Text(AppLanguage.tr('Réels'))),
+                              ButtonSegment(value: 1, label: Text(AppLanguage.tr('Signaux'))),
+                              ButtonSegment(value: 2, label: Text(AppLanguage.tr('PnL'))),
                             ],
                             selected: {seg},
                             onSelectionChanged: (s) => setState(() => seg = s.first),
@@ -123,12 +124,12 @@ class _TradesTabState extends State<TradesTab> {
                             scrollDirection: Axis.horizontal,
                             child: SegmentedButton<String>(
                             showSelectedIcon: false,
-                            segments: const [
-                              ButtonSegment(value: 'live', label: Text('Live')),
-                              ButtonSegment(value: 'backfill', label: Text('Backfill')),
-                              ButtonSegment(value: 'all', label: Text('All')),
-                              ButtonSegment(value: 'shadow_raw', label: Text('Shadow RAW')),
-                              ButtonSegment(value: 'shadow_live', label: Text('Shadow LIVE')),
+                            segments: [
+                              ButtonSegment(value: 'live', label: Text(AppLanguage.tr('Live'))),
+                              ButtonSegment(value: 'backfill', label: Text(AppLanguage.tr('Backfill'))),
+                              ButtonSegment(value: 'all', label: Text(AppLanguage.tr('All'))),
+                              ButtonSegment(value: 'shadow_raw', label: Text(AppLanguage.tr('Shadow RAW'))),
+                              ButtonSegment(value: 'shadow_live', label: Text(AppLanguage.tr('Shadow LIVE'))),
                             ],
                             selected: {historySource},
                             onSelectionChanged: (s) { setState(() => historySource = s.first); load(); },
@@ -138,7 +139,7 @@ class _TradesTabState extends State<TradesTab> {
                         if (seg == 0) ...[
                           const SizedBox(height: 8),
                           Row(children: [
-                            const Text('Période', style: TextStyle(color: Palette.muted)),
+                            Text(AppLanguage.tr('Période'), style: TextStyle(color: Palette.muted)),
                             const SizedBox(width: 10),
                             DropdownButton<int>(
                               value: historyMonths,
@@ -164,7 +165,7 @@ class _TradesTabState extends State<TradesTab> {
 
     if (historySource.startsWith('shadow_')) {
       final rows = shadowRows.where((t) => acc == null || t['account_id'] == acc).toList();
-      if (rows.isEmpty) return [const EmptyBox(icon: Icons.query_stats, title: 'Aucun trade Shadow', text: 'Les simulations apparaîtront après publication par le bot et application de la migration Supabase.')];
+      if (rows.isEmpty) return [EmptyBox(icon: Icons.query_stats, title: 'Aucun trade Shadow', text: 'Les simulations apparaîtront après publication par le bot et application de la migration Supabase.')];
       return [Panel(padding: const EdgeInsets.all(12), child: Text('${historySource == 'shadow_raw' ? 'SHADOW RAW' : 'SHADOW LIVE-MIRROR'} · ${rows.length} trades · $historyMonths mois', style: const TextStyle(color: Palette.muted, fontWeight: FontWeight.w800))), ...rows.map(_shadowTile)];
     }
     final positions = openPositions.where((p) => acc == null || p['account_id'] == acc).toList();
@@ -182,7 +183,7 @@ class _TradesTabState extends State<TradesTab> {
         .toList();
     if (positions.isEmpty && manualOpen.isEmpty && closed.isEmpty) {
       return [
-        const EmptyBox(
+        EmptyBox(
           icon: Icons.show_chart,
           title: 'Aucun trade',
           text: 'Les positions ouvertes apparaîtront automatiquement via TradeSync. Les trades clôturés restent dans l’historique.',
@@ -214,8 +215,8 @@ class _TradesTabState extends State<TradesTab> {
         children: [
           Row(
             children: [
-              const Expanded(
-                child: Text('POSITIONS OUVERTES', style: TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
+              Expanded(
+                child: Text(AppLanguage.tr('POSITIONS OUVERTES'), style: TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
               ),
               Pill('${positions.length} LIVE', Palette.green),
             ],
@@ -328,7 +329,7 @@ class _TradesTabState extends State<TradesTab> {
   List<Widget> _signals() {
     if (signals.isEmpty) {
       return [
-        const EmptyBox(
+        EmptyBox(
           icon: Icons.sensors,
           title: 'Aucun signal',
           text: 'Importe ton log Pine (Plus → Importer le log Pine) ou ajoute un signal avec +.',
@@ -344,7 +345,7 @@ class _TradesTabState extends State<TradesTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('RÉSULTATS SIMULÉS PAR LE PINE', style: TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
+          Text(AppLanguage.tr('RÉSULTATS SIMULÉS PAR LE PINE'), style: TextStyle(color: Palette.muted, fontSize: 11, letterSpacing: 1)),
           const SizedBox(height: 8),
           for (final e in byStrat.entries)
             Padding(
@@ -460,7 +461,7 @@ class _TradesTabState extends State<TradesTab> {
             children: [
               const Icon(Icons.calendar_month_rounded, color: Palette.gold, size: 19),
               const SizedBox(width: 8),
-              const Expanded(child: Text('CALENDRIER P&L',
+              Expanded(child: Text(AppLanguage.tr('CALENDRIER P&L'),
                   style: TextStyle(color: Palette.muted, fontSize: 10,
                       fontWeight: FontWeight.w800, letterSpacing: 1.1))),
               IconButton(

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../pine_import.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -107,19 +108,19 @@ class _ImportScreenState extends State<ImportScreen> {
   Widget build(BuildContext context) {
     final p = parsed;
     return Scaffold(
-      appBar: AppBar(title: const Text('Importer le log Pine')),
+      appBar: AppBar(title: Text(AppLanguage.tr('Importer le log Pine'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Panel(
+          Panel(
             child: Text(
               'Export « Pine Logs » de TradingView (CSV Date,Message). Les doublons sont détectés avec strategy + heure UTC + direction + prix d’entrée : réimporter un fichier ne duplique rien.',
               style: TextStyle(color: Palette.muted),
             ),
           ),
-          ElevatedButton(onPressed: busy ? null : pick, child: const Text('CHOISIR UN FICHIER CSV')),
+          ElevatedButton(onPressed: busy ? null : pick, child: Text(AppLanguage.tr('CHOISIR UN FICHIER CSV'))),
           const SizedBox(height: 16),
-          if (busy) const Center(child: CircularProgressIndicator(color: Palette.gold)),
+          if (busy) Center(child: CircularProgressIndicator(color: Palette.gold)),
           if (msg != null)
             Panel(accent: done ? Palette.green : Palette.red, child: Text(msg!)),
           if (p != null && !done) ...[

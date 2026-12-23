@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../logo.dart';
 import '../notifier.dart';
 import '../repo.dart';
@@ -30,66 +31,45 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: const Row(
-          children: [
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLanguage.code,
+      builder: (context, language, _) => Scaffold(
+        appBar: AppBar(
+          titleSpacing: 16,
+          title: const Row(children: [
             ImaraMark(size: 30),
             SizedBox(width: 10),
-            Text(
-              'IMARA CAPITAL',
-              style: TextStyle(
-                color: Palette.gold,
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 2.4,
-              ),
+            Text('IMARA CAPITAL', style: TextStyle(color: Palette.gold, fontSize: 17,
+                fontWeight: FontWeight.w800, letterSpacing: 2.4)),
+          ]),
+          actions: [
+            IconButton(
+              tooltip: AppLanguage.text('Actualiser', 'Refresh'),
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: bump,
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Actualiser',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: bump,
-          ),
-        ],
-      ),
-      body: IndexedStack(
-        index: idx,
-        children: const [
-          HomeGroupTab(),
-          TradesTab(),
-          MarketGroupTab(),
-          MoreTab(),
-        ],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: idx,
-        onDestinationSelected: (i) => setState(() => idx = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.space_dashboard_outlined),
-            selectedIcon: Icon(Icons.space_dashboard_rounded),
-            label: 'Accueil',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.swap_horiz_rounded),
-            selectedIcon: Icon(Icons.swap_horiz_rounded),
-            label: 'Trades',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.show_chart),
-            selectedIcon: Icon(Icons.show_chart),
-            label: 'Marché',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_rounded),
-            selectedIcon: Icon(Icons.tune_rounded),
-            label: 'Réglages',
-          ),
-        ],
+        body: IndexedStack(index: idx, children: const [
+          HomeGroupTab(), TradesTab(), MarketGroupTab(), MoreTab(),
+        ]),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: idx,
+          onDestinationSelected: (i) => setState(() => idx = i),
+          destinations: [
+            NavigationDestination(icon: const Icon(Icons.space_dashboard_outlined),
+                selectedIcon: const Icon(Icons.space_dashboard_rounded),
+                label: AppLanguage.text('Accueil', 'Home')),
+            const NavigationDestination(icon: Icon(Icons.swap_horiz_rounded),
+                selectedIcon: Icon(Icons.swap_horiz_rounded), label: 'Trades'),
+            NavigationDestination(icon: const Icon(Icons.show_chart),
+                selectedIcon: const Icon(Icons.show_chart),
+                label: AppLanguage.text('Marché', 'Markets')),
+            NavigationDestination(icon: const Icon(Icons.tune_rounded),
+                selectedIcon: const Icon(Icons.tune_rounded),
+                label: AppLanguage.text('Réglages', 'Settings')),
+          ],
+        ),
       ),
     );
   }

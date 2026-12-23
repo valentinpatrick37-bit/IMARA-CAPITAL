@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -78,16 +79,16 @@ class _CalendarTabState extends State<CalendarTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(left: 2, bottom: 10),
-          child: Text('AGENDA MACROÉCONOMIQUE', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+          child: Text(AppLanguage.tr('AGENDA MACROÉCONOMIQUE'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'high', label: Text('Impact fort')),
-              ButtonSegment(value: 'medium', label: Text('Fort + moyen')),
+            segments: [
+              ButtonSegment(value: 'high', label: Text(AppLanguage.tr('Impact fort'))),
+              ButtonSegment(value: 'medium', label: Text(AppLanguage.tr('Fort + moyen'))),
             ],
             selected: {impact},
             onSelectionChanged: (s) => setState(() => impact = s.first),
@@ -95,7 +96,7 @@ class _CalendarTabState extends State<CalendarTab> {
         ),
         const SizedBox(height: 14),
         if (filtered.isEmpty)
-          const EmptyBox(
+          EmptyBox(
             icon: Icons.event_busy,
             title: 'Aucun événement',
             text: 'Ajoute les événements avec +. Le moteur fonda v1.3 les alimentera automatiquement.',
@@ -163,10 +164,10 @@ class _CalendarTabState extends State<CalendarTab> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer cet événement ?'),
+        title: Text(AppLanguage.tr('Supprimer cet événement ?')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Supprimer')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLanguage.tr('Annuler'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(AppLanguage.tr('Supprimer'))),
         ],
       ),
     );
@@ -243,15 +244,15 @@ class _EventFormState extends State<_EventForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Nouvel événement', style: TextStyle(color: Palette.gold, fontWeight: FontWeight.w800, fontSize: 16)),
+          Text(AppLanguage.tr('Nouvel événement'), style: TextStyle(color: Palette.gold, fontWeight: FontWeight.w800, fontSize: 16)),
           const SizedBox(height: 14),
-          TextField(controller: title, decoration: const InputDecoration(labelText: 'Titre (ex. US CPI m/m)')),
+          TextField(controller: title, decoration: InputDecoration(labelText: AppLanguage.tr('Titre (ex. US CPI m/m)'))),
           const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
                 child: SegmentedButton<String>(
-                  segments: const [ButtonSegment(value: 'US', label: Text('US')), ButtonSegment(value: 'EU', label: Text('EU'))],
+                  segments: [ButtonSegment(value: 'US', label: Text(AppLanguage.tr('US'))), ButtonSegment(value: 'EU', label: Text(AppLanguage.tr('EU')))],
                   selected: {country},
                   onSelectionChanged: (s) => setState(() => country = s.first),
                 ),
@@ -260,10 +261,10 @@ class _EventFormState extends State<_EventForm> {
           ),
           const SizedBox(height: 10),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'high', label: Text('Fort')),
-              ButtonSegment(value: 'medium', label: Text('Moyen')),
-              ButtonSegment(value: 'low', label: Text('Faible')),
+            segments: [
+              ButtonSegment(value: 'high', label: Text(AppLanguage.tr('Fort'))),
+              ButtonSegment(value: 'medium', label: Text(AppLanguage.tr('Moyen'))),
+              ButtonSegment(value: 'low', label: Text(AppLanguage.tr('Faible'))),
             ],
             selected: {impact},
             onSelectionChanged: (s) => setState(() => impact = s.first),
@@ -280,9 +281,9 @@ class _EventFormState extends State<_EventForm> {
           const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(child: TextField(controller: previous, decoration: const InputDecoration(labelText: 'Précédent'))),
+              Expanded(child: TextField(controller: previous, decoration: InputDecoration(labelText: AppLanguage.tr('Précédent')))),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: forecast, decoration: const InputDecoration(labelText: 'Prévu'))),
+              Expanded(child: TextField(controller: forecast, decoration: InputDecoration(labelText: AppLanguage.tr('Prévu')))),
             ],
           ),
           if (error != null) ...[
@@ -290,7 +291,7 @@ class _EventFormState extends State<_EventForm> {
             Text(error!, style: const TextStyle(color: Palette.red)),
           ],
           const SizedBox(height: 14),
-          ElevatedButton(onPressed: busy ? null : save, child: const Text('AJOUTER')),
+          ElevatedButton(onPressed: busy ? null : save, child: Text(AppLanguage.tr('AJOUTER'))),
         ],
       ),
     );

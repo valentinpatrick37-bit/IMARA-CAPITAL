@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../fonda_logic.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -388,7 +389,7 @@ class _FondaTabState extends State<FondaTab> {
     }
     const symbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY'];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const SectionTitle('FONDA IMARA · moteur central 60% macro / 40% technique H4'),
+      SectionTitle(AppLanguage.tr('FONDA IMARA · moteur central 60% macro / 40% technique H4')),
       Panel(padding: const EdgeInsets.all(14), child: Column(children: [
         for (final symbol in symbols) ...[
           Builder(builder: (context) {
@@ -399,10 +400,10 @@ class _FondaTabState extends State<FondaTab> {
                   Expanded(child: Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800))),
                   const Pill('INDISPONIBLE', Palette.muted),
                   const SizedBox(width: 8),
-                  const Text('—', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  Text(AppLanguage.tr('—'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                 ]),
                 const SizedBox(height: 5),
-                const Text('En attente de publication du score FONDA.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+                Text(AppLanguage.tr('En attente de publication du score FONDA.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
               ]);
             }
             final created = DateTime.tryParse('${row['created_at'] ?? ''}')?.toUtc();
@@ -436,9 +437,9 @@ class _FondaTabState extends State<FondaTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionTitle('Détail des données macro automatiques'),
+        SectionTitle(AppLanguage.tr('Détail des données macro automatiques')),
         if (autoReports.isEmpty)
-          const Panel(
+          Panel(
             child: Text(
               'Aucune donnée automatique reçue. Vérifie que le moteur FONDA a bien publié ses données dans fonda_auto.',
               style: TextStyle(color: Palette.muted),
@@ -474,7 +475,7 @@ class _FondaTabState extends State<FondaTab> {
                     ),
                   ),
                   const Divider(height: 20),
-                  const Text('Scores macro finaux · piliers auto + jugements manuels', style: TextStyle(color: Palette.muted, fontSize: 11)),
+                  Text(AppLanguage.tr('Scores macro finaux · piliers auto + jugements manuels'), style: TextStyle(color: Palette.muted, fontSize: 11)),
                   _autoScores(_asMap(row['final_scores']).isNotEmpty ? _asMap(row['final_scores']) : _asMap(row['partial_scores'])),
                   const SizedBox(height: 8),
                   Text(
@@ -558,7 +559,7 @@ class _FondaTabState extends State<FondaTab> {
         children: [
           _fusionSection(),
           _autoSection(),
-          const SectionTitle('Recap fonda'),
+          SectionTitle(AppLanguage.tr('Recap fonda')),
           Wrap(
             spacing: 8,
             children: [
@@ -589,7 +590,7 @@ class _FondaTabState extends State<FondaTab> {
             padding: const EdgeInsets.all(14),
             child: Column(
               children: [
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(bottom: 10),
                   child: Text(
                     'SCORES MACRO CENTRAUX',
@@ -649,12 +650,12 @@ class _FondaTabState extends State<FondaTab> {
                         ),
                       ),
                       if (_isAutoPillar(asset, p.key))
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(right: 8),
                           child: Pill('AUTO', Palette.gold),
                         )
                       else if (!touchedManual.contains('$asset.${p.key}'))
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(right: 8),
                           child: Pill('NON RENSEIGNÉ', Palette.muted),
                         ),
@@ -695,7 +696,7 @@ class _FondaTabState extends State<FondaTab> {
             minLines: 2,
             maxLines: 5,
             decoration: const InputDecoration(
-              labelText: 'Notes du recap (contexte, risques, niveaux)',
+              labelText: AppLanguage.tr('Notes du recap (contexte, risques, niveaux)'),
             ),
           ),
           const SizedBox(height: 12),
@@ -707,17 +708,17 @@ class _FondaTabState extends State<FondaTab> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('ENREGISTRER LE RECAP'),
+                : Text(AppLanguage.tr('ENREGISTRER LE RECAP')),
           ),
           const SizedBox(height: 20),
-          const SectionTitle('CONTRÔLE FONDAMENTAL'),
+          SectionTitle(AppLanguage.tr('CONTRÔLE FONDAMENTAL')),
           Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Refuser les signaux contre le fonda'),
+                  title: Text(AppLanguage.tr('Refuser les signaux contre le fonda')),
                   subtitle: const Text(
                     'OFF = tous les signaux sont acceptés',
                     style: TextStyle(color: Palette.muted),
@@ -775,7 +776,7 @@ class _FondaTabState extends State<FondaTab> {
               ],
             ),
           ),
-          const SectionTitle('STRATÉGIES ACTIVES'),
+          SectionTitle(AppLanguage.tr('STRATÉGIES ACTIVES')),
           Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -806,9 +807,9 @@ class _FondaTabState extends State<FondaTab> {
               ],
             ),
           ),
-          const SectionTitle('HISTORIQUE DES RECAPS'),
+          SectionTitle(AppLanguage.tr('HISTORIQUE DES RECAPS')),
           if (reports.isEmpty)
-            const Panel(
+            Panel(
               child: Text(
                 'Aucun recap enregistré.',
                 style: TextStyle(color: Palette.muted),

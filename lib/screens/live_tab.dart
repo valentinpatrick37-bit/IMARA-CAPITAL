@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -169,9 +170,9 @@ class _LiveTabState extends State<LiveTab> {
         return RefreshIndicator(
           onRefresh: _refreshAll,
           child: ListView(padding: const EdgeInsets.all(16), children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 2, bottom: 10),
-              child: Text('POSITIONS & EXÉCUTION LIVE', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+              child: Text(AppLanguage.tr('POSITIONS & EXÉCUTION LIVE'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
             ),
             AccountPicker(accounts: _accounts),
             if (_error != null)
@@ -182,11 +183,11 @@ class _LiveTabState extends State<LiveTab> {
             ])),
             const SizedBox(height: 12),
             if (pos.isEmpty)
-              const EmptyBox(icon: Icons.hourglass_empty, title: 'Aucun trade en cours', text: 'Les positions ouvertes du compte apparaissent ici en temps réel, publiées par le bot.')
+              EmptyBox(icon: Icons.hourglass_empty, title: 'Aucun trade en cours', text: 'Les positions ouvertes du compte apparaissent ici en temps réel, publiées par le bot.')
             else
               for (final p in pos) _card(p),
-            const SectionTitle('Derniers événements'),
-            if (evs.isEmpty) const Text('Aucun événement pour le moment.', style: TextStyle(color: Palette.muted)) else for (final e in evs) _eventTile(e),
+            SectionTitle(AppLanguage.tr('Derniers événements')),
+            if (evs.isEmpty) Text(AppLanguage.tr('Aucun événement pour le moment.'), style: TextStyle(color: Palette.muted)) else for (final e in evs) _eventTile(e),
           ]),
         );
       },

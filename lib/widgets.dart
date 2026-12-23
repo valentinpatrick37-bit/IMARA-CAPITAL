@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'app_language.dart';
 import 'repo.dart';
 import 'theme.dart';
 
@@ -9,7 +10,7 @@ class Panel extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Color? accent;
-  const Panel({
+  Panel({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(13),
@@ -43,7 +44,7 @@ class Panel extends StatelessWidget {
 
 class SectionTitle extends StatelessWidget {
   final String text;
-  const SectionTitle(this.text, {super.key});
+  SectionTitle(this.text, {super.key});
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -101,7 +102,7 @@ class LoadingBox extends StatelessWidget {
   const LoadingBox({super.key});
   @override
   Widget build(BuildContext context) =>
-      const Center(child: CircularProgressIndicator(color: Palette.gold));
+      Center(child: CircularProgressIndicator(color: Palette.gold));
 }
 
 class ErrorBox extends StatelessWidget {
@@ -120,7 +121,7 @@ class ErrorBox extends StatelessWidget {
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Palette.muted)),
             const SizedBox(height: 16),
-            OutlinedButton(onPressed: onRetry, child: const Text('Réessayer')),
+            OutlinedButton(onPressed: onRetry, child: Text(AppLanguage.tr('Réessayer'))),
           ],
         ),
       ),
@@ -132,7 +133,7 @@ class EmptyBox extends StatelessWidget {
   final IconData icon;
   final String title;
   final String text;
-  const EmptyBox({super.key, required this.icon, required this.title, required this.text});
+  EmptyBox({super.key, required this.icon, required this.title, required this.text});
   @override
   Widget build(BuildContext context) {
     return Panel(
@@ -172,7 +173,7 @@ class AccountPicker extends StatelessWidget {
               isExpanded: true,
               dropdownColor: Palette.surface2,
               items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('Tous les comptes')),
+                DropdownMenuItem<String?>(value: null, child: Text(AppLanguage.tr('Tous les comptes'))),
                 for (final a in accounts)
                   DropdownMenuItem<String?>(value: a['id'] as String, child: Text('${a['name'] ?? ''}')),
               ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../notifier.dart';
 import '../repo.dart';
@@ -47,14 +48,14 @@ class MoreTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(left: 2, bottom: 8),
-          child: Text('CENTRE DE CONFIGURATION', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+          child: Text(AppLanguage.tr('CENTRE DE CONFIGURATION'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
-        const SectionTitle('Données & outils'),
+        SectionTitle(AppLanguage.tr('Données & outils')),
         tile(Icons.upload_file, 'Importer le log Pine', 'CSV TradingView, sans doublons',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen()))),
-        const SectionTitle('Configuration du système'),
+        SectionTitle(AppLanguage.tr('Configuration du système')),
         tile(Icons.account_balance_wallet_outlined, 'Comptes', 'Prop firms, live, démo',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
         tile(Icons.tune, 'TradeSync Execution', 'Modifier les limites de risque et les protections',
@@ -69,7 +70,7 @@ class MoreTab extends StatelessWidget {
           if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
         }),
         const SizedBox(height: 20),
-        const Center(child: Text('IMARA Capital · v1.0 · phase 1', style: TextStyle(color: Palette.muted, fontSize: 11))),
+        Center(child: Text(AppLanguage.tr('IMARA Capital · v1.0 · phase 1'), style: TextStyle(color: Palette.muted, fontSize: 11))),
       ],
     );
   }
@@ -121,29 +122,29 @@ class _AccountsScreenState extends State<AccountsScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: const Text('Nouveau compte'),
+          title: Text(AppLanguage.tr('Nouveau compte')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: name, decoration: const InputDecoration(labelText: 'Nom (ex. The5ers 100K)')),
+                TextField(controller: name, decoration: InputDecoration(labelText: AppLanguage.tr('Nom (ex. The5ers 100K)'))),
                 const SizedBox(height: 10),
-                TextField(controller: broker, decoration: const InputDecoration(labelText: 'Broker / prop firm')),
+                TextField(controller: broker, decoration: InputDecoration(labelText: AppLanguage.tr('Broker / prop firm'))),
                 const SizedBox(height: 10),
                 TextField(controller: mt5Login, keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'MT5 Login (optionnel)')),
+                    decoration: InputDecoration(labelText: AppLanguage.tr('MT5 Login (optionnel)'))),
                 const SizedBox(height: 10),
                 TextField(controller: mt5Server,
-                    decoration: const InputDecoration(labelText: 'MT5 Server exact (optionnel)')),
+                    decoration: InputDecoration(labelText: AppLanguage.tr('MT5 Server exact (optionnel)'))),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: kind,
                   dropdownColor: Palette.surface2,
-                  decoration: const InputDecoration(labelText: 'Type'),
+                  decoration: InputDecoration(labelText: AppLanguage.tr('Type')),
                   items: const [
-                    DropdownMenuItem(value: 'prop', child: Text('Prop firm')),
-                    DropdownMenuItem(value: 'live', child: Text('Live')),
-                    DropdownMenuItem(value: 'demo', child: Text('Démo')),
+                    DropdownMenuItem(value: 'prop', child: Text(AppLanguage.tr('Prop firm'))),
+                    DropdownMenuItem(value: 'live', child: Text(AppLanguage.tr('Live'))),
+                    DropdownMenuItem(value: 'demo', child: Text(AppLanguage.tr('Démo'))),
                   ],
                   onChanged: (v) => setD(() => kind = v ?? kind),
                 ),
@@ -151,10 +152,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 DropdownButtonFormField<String>(
                   value: currency,
                   dropdownColor: Palette.surface2,
-                  decoration: const InputDecoration(labelText: 'Devise'),
+                  decoration: InputDecoration(labelText: AppLanguage.tr('Devise')),
                   items: const [
-                    DropdownMenuItem(value: 'USD', child: Text('USD')),
-                    DropdownMenuItem(value: 'EUR', child: Text('EUR')),
+                    DropdownMenuItem(value: 'USD', child: Text(AppLanguage.tr('USD'))),
+                    DropdownMenuItem(value: 'EUR', child: Text(AppLanguage.tr('EUR'))),
                   ],
                   onChanged: (v) => setD(() => currency = v ?? currency),
                 ),
@@ -162,8 +163,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Créer')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppLanguage.tr('Annuler'))),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(AppLanguage.tr('Créer'))),
           ],
         ),
       ),
@@ -189,7 +190,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Comptes')),
+      appBar: AppBar(title: Text(AppLanguage.tr('Comptes'))),
       floatingActionButton: FloatingActionButton(onPressed: add, child: const Icon(Icons.add)),
       body: loading
           ? const LoadingBox()
@@ -199,7 +200,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     if (accounts.isEmpty)
-                      const EmptyBox(
+                      EmptyBox(
                         icon: Icons.account_balance_wallet_outlined,
                         title: 'Aucun compte',
                         text: 'Crée un compte par prop firm / broker (Blueberry, The5ers, AquaFunded, TraderScale...).',
@@ -402,32 +403,32 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('TradeSync Execution')),
+    appBar: AppBar(title: Text(AppLanguage.tr('TradeSync Execution'))),
     body: _loading ? const LoadingBox() : ListView(padding: const EdgeInsets.all(16), children: [
-      const Panel(child: Text('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.')),
-      const SectionTitle('Compte MT5 concerné'),
-      if (_accounts.isEmpty) const Panel(child: Text('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.'))
-      else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: const InputDecoration(labelText: 'Compte'), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
-      const SectionTitle('Gestion du risque'),
+      Panel(child: Text(AppLanguage.tr('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.'))),
+      SectionTitle(AppLanguage.tr('Compte MT5 concerné')),
+      if (_accounts.isEmpty) Panel(child: Text(AppLanguage.tr('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.')))
+      else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: InputDecoration(labelText: AppLanguage.tr('Compte')), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
+      SectionTitle(AppLanguage.tr('Gestion du risque')),
       _number('Risque maximum par trade', _risk, '%'),
       _number('Perte quotidienne maximale', _daily, '%'),
       _number('Drawdown maximal', _drawdown, '%'),
       _number('Positions simultanées maximum', _positions, 'positions'),
       _number('Risque cumulé maximum des positions ouvertes', _openRisk, '%'),
-      const SectionTitle('Risque par stratégie · défaut du compte'),
-      const Text('Ces valeurs servent de risque par défaut. Les champs renseignés dans la section « Réglages par paire » les remplacent pour la paire et la stratégie concernées. Le plafond général du compte reste prioritaire.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+      SectionTitle(AppLanguage.tr('Risque par stratégie · défaut du compte')),
+      Text(AppLanguage.tr('Ces valeurs servent de risque par défaut. Les champs renseignés dans la section « Réglages par paire » les remplacent pour la paire et la stratégie concernées. Le plafond général du compte reste prioritaire.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
       _number('EMA Pullback', _riskEma, '%'),
       _number('Asian Range · breakout', _riskBreakout, '%'),
       _number('Asian Range · réintégration', _riskReintegration, '%'),
       _number('Wick Impulse', _riskWick, '%'),
       _number('Nombre maximum de trades par jour', _tradesPerDay, 'trades'),
-      const SectionTitle('Instruments autorisés'),
+      SectionTitle(AppLanguage.tr('Instruments autorisés')),
       Panel(child: Column(children: [for (final symbol in _pairSymbols) CheckboxListTile(
         contentPadding: EdgeInsets.zero, title: Text(symbol), value: _symbols.contains(symbol),
         onChanged: (v) => setState(() { if (v == true) { _symbols.add(symbol); } else { _symbols.remove(symbol); } }),
       )])),
-      const SectionTitle('Réglages par paire'),
-      const Text('Choisis la stratégie à exécuter sur chaque instrument. AUTO conserve le routage historique du bot. Laisse un risque vide pour hériter du risque par défaut de la stratégie ci-dessus.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+      SectionTitle(AppLanguage.tr('Réglages par paire')),
+      Text(AppLanguage.tr('Choisis la stratégie à exécuter sur chaque instrument. AUTO conserve le routage historique du bot. Laisse un risque vide pour hériter du risque par défaut de la stratégie ci-dessus.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
       for (final symbol in _pairSymbols)
         Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(symbol, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
@@ -435,36 +436,36 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
           DropdownButtonFormField<String>(
             value: _pairModes[symbol] ?? 'auto',
             dropdownColor: Palette.surface2,
-            decoration: const InputDecoration(labelText: 'Stratégie de cette paire'),
+            decoration: InputDecoration(labelText: AppLanguage.tr('Stratégie de cette paire')),
             items: [for (final e in _pairStrategies.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: (v) => setState(() => _pairModes[symbol] = v ?? 'auto'),
           ),
           const SizedBox(height: 8),
-          const Text('Risque par stratégie (%) · vide = défaut du compte', style: TextStyle(color: Palette.muted, fontSize: 12)),
+          Text(AppLanguage.tr('Risque par stratégie (%) · vide = défaut du compte'), style: TextStyle(color: Palette.muted, fontSize: 12)),
           for (final e in _stratLabels.entries)
             _number(e.value, _pairRisk[symbol]![e.key]!, '%'),
         ])),
-      const SectionTitle('Stratégies actives (ce compte)'),
+      SectionTitle(AppLanguage.tr('Stratégies actives (ce compte)')),
       Panel(child: Column(children: [
         for (final e in _stratLabels.entries)
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(e.value), value: _strats[e.key] ?? false, onChanged: (v) => setState(() { _strats[e.key] = v; _stratsTouched = true; })),
         if (!_stratsDefined && !_stratsTouched)
-          const Text('Non défini dans l’app : le bot garde son réglage local tant que tu ne modifies pas ces interrupteurs. Dès que tu en modifies un, les quatre sont enregistrés tels qu’affichés.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+          Text(AppLanguage.tr('Non défini dans l’app : le bot garde son réglage local tant que tu ne modifies pas ces interrupteurs. Dès que tu en modifies un, les quatre sont enregistrés tels qu’affichés.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
       ])),
-      const SectionTitle('FONDA par compte'),
+      SectionTitle(AppLanguage.tr('FONDA par compte')),
       Panel(child: Column(children: [
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('FONDA activé'), subtitle: const Text('Le réglage est enregistré par compte, mais il n’est pas encore branché au filtre macro qui autorise les entrées. Il ne bloque donc pas encore les trades. Les protections de risque restent actives.'), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(AppLanguage.tr('FONDA activé')), subtitle: Text(AppLanguage.tr('Le réglage est enregistré par compte, mais il n’est pas encore branché au filtre macro qui autorise les entrées. Il ne bloque donc pas encore les trades. Les protections de risque restent actives.')), value: _fondaEnabled, onChanged: (v) => setState(() => _fondaEnabled = v)),
       ])),
-      const SectionTitle('Contrôles d’exécution'),
+      SectionTitle(AppLanguage.tr('Contrôles d’exécution')),
       Panel(child: Column(children: [
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Autoriser les nouvelles exécutions démo'), subtitle: const Text('Ne désactive pas le verrou local de l’EA ni l’approbation serveur.'), value: _executionEnabled, onChanged: (v) => setState(() => _executionEnabled = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(AppLanguage.tr('Autoriser les nouvelles exécutions démo')), subtitle: Text(AppLanguage.tr('Ne désactive pas le verrou local de l’EA ni l’approbation serveur.')), value: _executionEnabled, onChanged: (v) => setState(() => _executionEnabled = v)),
         const Divider(),
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Kill switch d’urgence'), subtitle: const Text('Activé = aucune nouvelle position ne peut être ouverte.'), value: _killSwitch, onChanged: (v) => setState(() => _killSwitch = v)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(AppLanguage.tr('Kill switch d’urgence')), subtitle: Text(AppLanguage.tr('Activé = aucune nouvelle position ne peut être ouverte.')), value: _killSwitch, onChanged: (v) => setState(() => _killSwitch = v)),
       ])),
       const SizedBox(height: 16),
       FilledButton.icon(onPressed: _saving || _accounts.isEmpty ? null : _save, icon: const Icon(Icons.save), label: Text(_saving ? 'Enregistrement…' : 'Enregistrer les paramètres')),
       const SizedBox(height: 10),
-      const Text('Sécurité : les modifications depuis l’application ne permettent pas de passer un compte live en mode exécution. Les tests démo et l’approbation serveur restent obligatoires.', style: TextStyle(color: Palette.muted, fontSize: 12)),
+      Text(AppLanguage.tr('Sécurité : les modifications depuis l’application ne permettent pas de passer un compte live en mode exécution. Les tests démo et l’approbation serveur restent obligatoires.'), style: TextStyle(color: Palette.muted, fontSize: 12)),
     ]),
   );
 }
