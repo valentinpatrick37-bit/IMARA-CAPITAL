@@ -1154,8 +1154,8 @@ class Fonda:
     """Consommateur du FONDA central. Aucun score n'est calculé depuis les symboles MT5 du broker."""
     def __init__(s, bot):
         s.bot = bot; s.C = bot.C
-        s.st = {k: "INDISPONIBLE" for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
-        s.sc = {k: None for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
+        s.st = {k: "INDISPONIBLE" for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy", "eurjpy")}
+        s.sc = {k: None for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy", "eurjpy")}
         s.upd = 0.0; s.src = "Supabase FONDA indisponible"
         s.events = []; s.ev_upd = 0.0; s.recap_done = set()
         s.available = False; s.quality = "NONE"; s.error = "FONDA central non chargé"
@@ -1168,6 +1168,7 @@ class Fonda:
         if "EURUSD" in up: return "eurusd"
         if "GBPUSD" in up: return "gbpusd"
         if "USDJPY" in up: return "usdjpy"
+        if "EURJPY" in up: return "eurjpy"
         return None
 
     def direction(s, sym):
@@ -1218,8 +1219,8 @@ class Fonda:
     def refresh(s):
         old = dict(s.st); s.upd = time.time()
         s.available = False; s.quality = "NONE"; s.error = None
-        s.st = {k: "INDISPONIBLE" for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
-        s.sc = {k: None for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy")}
+        s.st = {k: "INDISPONIBLE" for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy", "eurjpy")}
+        s.sc = {k: None for k in ("gold", "eur", "usd", "gbp", "jpy", "xauusd", "eurusd", "gbpusd", "usdjpy", "eurjpy")}
         s.rows = {}; s.age_min = None
         try:
             url, key, uid, headers = s._cfg()
@@ -1246,7 +1247,7 @@ class Fonda:
             latest = {}
             for row in rows:
                 symbol = str(row.get("symbol") or "").upper()
-                if symbol in ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY") and symbol not in latest:
+                if symbol in ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "EURJPY") and symbol not in latest:
                     latest[symbol] = row
 
             now = time.time()
@@ -1390,7 +1391,7 @@ class Fonda:
         ) % (
             s.st["xauusd"], z("xauusd"), s.st["eurusd"], z("eurusd"),
             s.st["gbpusd"], z("gbpusd"), s.st["usdjpy"], z("usdjpy"),
-            s.st["usd"], z("usd"), s.quality,
+            s.st["eurjpy"], z("eurjpy"), s.st["usd"], z("usd"), s.quality,
             ("%.0f min" % s.age_min) if s.age_min is not None else "inconnue",
             gate, s.src,
         )
