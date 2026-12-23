@@ -1311,8 +1311,8 @@ class Fonda:
             s.bot.log("FONDA central : %s" % s.error)
 
         if s.st != old and s.C.tg_ev_fonda and s.bot.started:
-            s.bot.tg("📊 FONDA CENTRAL mis à jour\nXAUUSD : %s | EURUSD : %s | GBPUSD : %s | USDJPY : %s\nQualité : %s | Source : %s" %
-                     (s.st["xauusd"], s.st["eurusd"], s.st["gbpusd"], s.st["usdjpy"], s.quality, s.src))
+            s.bot.tg("📊 FONDA CENTRAL mis à jour\nXAUUSD : %s | EURUSD : %s | GBPUSD : %s | USDJPY : %s | EURJPY : %s\nQualité : %s | Source : %s" %
+                     (s.st["xauusd"], s.st["eurusd"], s.st["gbpusd"], s.st["usdjpy"], s.st["eurjpy"], s.quality, s.src))
 
     def load_news(s):
         C = s.C; ev = []; now = datetime.now(timezone.utc)
