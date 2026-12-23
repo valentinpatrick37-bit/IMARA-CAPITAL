@@ -173,7 +173,7 @@ class AccountPicker extends StatelessWidget {
               isExpanded: true,
               dropdownColor: Palette.surface2,
               items: [
-                const DropdownMenuItem<String?>(value: null, child: Text(AppLanguage.tr('Tous les comptes'))),
+                DropdownMenuItem<String?>(value: null, child: Text(AppLanguage.tr('Tous les comptes'))),
                 for (final a in accounts)
                   DropdownMenuItem<String?>(value: a['id'] as String, child: Text('${a['name'] ?? ''}')),
               ],
