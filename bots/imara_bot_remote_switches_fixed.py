@@ -2445,6 +2445,14 @@ class Bot:
         s.optimizer_thread=threading.Thread(target=s.run_optimizer,daemon=True)
         s.optimizer_thread.start()
 
+    def _publish_optimizer_completed(s, url, uid, aid, headers, sym, strat, status, message, metadata=None):
+        ev={"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+            "event_type":"OPTIMIZER_COMPLETED","title":"Analyse Optimizer terminee · %s %s"%(sym,strat),
+            "message":message,"metadata":{"status":status,**(metadata or {})},
+            "dedupe_key":"optimizer-completed|%s|%s|%s|%s"%(sym,strat,status,int(time.time()))}
+        response=requests.post(url+"/rest/v1/strategy_events",json=ev,
+            headers=dict(headers,Prefer="return=minimal"),timeout=10)
+        response.raise_for_status()
     def run_optimizer(s):
         try:
             cfg=s._sb_cfg()
@@ -2515,7 +2523,12 @@ class Bot:
                     except Exception as ex:
                         s.log("Optimiseur %s %s : erreur de simulation : %s"%(sym,strat,str(ex)[:140])); continue
                     if result.get("status")!="proposal":
-                        s.log("Optimiseur %s %s : %s"%(sym,strat,result.get("reason",result.get("status")))); continue
+                        reason=result.get("reason",result.get("status"))
+                        s.log("Optimiseur %s %s : %s"%(sym,strat,reason))
+                        s._publish_optimizer_completed(url,uid,aid,headers,sym,strat,result.get("status","unknown"),
+                            "Analyse terminee : "+str(reason)[:240],
+                            {"candidates":result.get("candidates",0),"baseline":result.get("baseline",{})})
+                        continue
                     scenarios=[result["best"]]+list(result.get("alternatives",[]))
                     analysis_id=hashlib.sha256((data_hash+"|"+strat+"|"+str(time.time_ns())).encode()).hexdigest()[:24]
                     proposals=[]
@@ -2545,6 +2558,9 @@ class Bot:
                         "metadata":{"proposal":best,"data_hash":data_hash},
                         "dedupe_key":"optimizer|%s|%s|%s"%(sym,strat,data_hash)}
                     requests.post(url+"/rest/v1/strategy_events",json=ev,headers=dict(headers,Prefer="return=minimal"),timeout=10).raise_for_status()
+                    s._publish_optimizer_completed(url,uid,aid,headers,sym,strat,"proposal",
+                        "Analyse terminee : %d proposition(s) publiee(s)."%published,
+                        {"proposals":published,"analysis_id":analysis_id,"best_test":best.get("test",{})})
         except Exception as ex:
             s.log("Optimiseur : %s"%(str(ex)[:220]))
         finally:
