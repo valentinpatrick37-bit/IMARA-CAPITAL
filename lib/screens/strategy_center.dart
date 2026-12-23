@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -154,7 +155,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
         });
         if (alreadyChosen) {
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Un scénario de cette analyse est déjà validé ou appliqué.')));
+            const SnackBar(content: Text(AppLanguage.tr('Un scénario de cette analyse est déjà validé ou appliqué.'))));
           await load();
           return;
         }
@@ -181,11 +182,11 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       Text((row['reason'] ?? '').toString(), style: const TextStyle(color: Palette.muted, fontSize: 12)),
       const SizedBox(height: 5), Text(stats, style: const TextStyle(fontSize: 12)),
       Row(children: [
-        const Text('Mode manuel : ', style: TextStyle(color: Palette.muted, fontSize: 12)),
+        Text(AppLanguage.tr('Mode manuel : '), style: TextStyle(color: Palette.muted, fontSize: 12)),
         DropdownButton<String>(value: modeFor(row), items: const [
-          DropdownMenuItem(value: 'AUTO', child: Text('AUTO')),
-          DropdownMenuItem(value: 'ON', child: Text('ON manuel')),
-          DropdownMenuItem(value: 'OFF', child: Text('OFF manuel')),
+          DropdownMenuItem(value: 'AUTO', child: Text(AppLanguage.tr('AUTO'))),
+          DropdownMenuItem(value: 'ON', child: Text(AppLanguage.tr('ON manuel'))),
+          DropdownMenuItem(value: 'OFF', child: Text(AppLanguage.tr('OFF manuel'))),
         ], onChanged: (v) { if (v != null) setMode(row, v); }),
       ]),
     ]));
@@ -215,59 +216,59 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       Text((p['broker'] ?? 'Broker').toString() + ' · ' + (p['sample_size'] ?? 0).toString() + ' trades au total',
         style: const TextStyle(color: Palette.muted, fontSize: 11)),
       if (period['scenario_rank'] != null)
-        Text('What-If · Scénario ${period['scenario_rank']}/${period['scenario_count'] ?? 4} · Score ${fmt(period['scenario_score'])}',
+        Text(AppLanguage.tr('What-If · Scénario ${period[')scenario_rank']}/${period['scenario_count'] ?? 4} · Score ${fmt(period['scenario_score'])}',
           style: const TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w700)),
       if (period['coverage_days'] != null)
-        Text('Historique réel : ${period['coverage_days']} jours / ${period['requested_days'] ?? 365} demandés · ${period['bars'] ?? 0} bougies',
+        Text(AppLanguage.tr('Historique réel : ${period[')coverage_days']} jours / ${period['requested_days'] ?? 365} demandés · ${period['bars'] ?? 0} bougies',
           style: const TextStyle(color: Palette.muted, fontSize: 10)),
       if (period['from'] != null && period['to'] != null)
-        Text('Période UTC : ${DateTime.fromMillisecondsSinceEpoch((period['from'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)} → ${DateTime.fromMillisecondsSinceEpoch((period['to'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)}',
+        Text(AppLanguage.tr('Période UTC : ${DateTime.fromMillisecondsSinceEpoch((period[')from'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)} → ${DateTime.fromMillisecondsSinceEpoch((period['to'] as num).toInt() * 1000, isUtc: true).toIso8601String().substring(0, 10)}',
           style: const TextStyle(color: Palette.muted, fontSize: 10)),
       if (period['cost_model'] != null) Text(period['cost_model'].toString(), style: const TextStyle(color: Palette.muted, fontSize: 10)),
       Text(baselineText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       Text(trainText, style: const TextStyle(fontSize: 12)),
       Text(testText, style: const TextStyle(fontSize: 12)),
       const SizedBox(height: 5),
-      Text('Actuels : ' + currentText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
-      Text('Proposés : ' + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      Text(AppLanguage.tr('Actuels : ') + currentText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      Text(AppLanguage.tr('Proposés : ') + paramsText, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       if (status == 'pending') Row(children: [
-        Expanded(child: OutlinedButton(onPressed: () => review(p, 'rejected'), child: const Text('Refuser'))),
+        Expanded(child: OutlinedButton(onPressed: () => review(p, 'rejected'), child: Text(AppLanguage.tr('Refuser')))),
         const SizedBox(width: 8),
-        Expanded(child: FilledButton(onPressed: () => review(p, 'accepted'), child: const Text('Valider'))),
+        Expanded(child: FilledButton(onPressed: () => review(p, 'accepted'), child: Text(AppLanguage.tr('Valider')))),
       ]),
     ]));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Stratégies intelligentes'), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
-    body: loading ? const LoadingBox() : error != null ? Center(child: Text('Erreur : ' + error!))
-      : accounts.isEmpty ? const Center(child: Text('Ajoute un compte MT5 dans IMARA.'))
+    appBar: AppBar(title: Text(AppLanguage.tr('Stratégies intelligentes')), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
+    body: loading ? const LoadingBox() : error != null ? Center(child: Text(AppLanguage.tr('Erreur : ') + error!))
+      : accounts.isEmpty ? const Center(child: Text(AppLanguage.tr('Ajoute un compte MT5 dans IMARA.')))
       : RefreshIndicator(onRefresh: load, child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         const Padding(
           padding: EdgeInsets.only(left: 2, bottom: 8),
-          child: Text('PILOTAGE DES STRATÉGIES', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+          child: Text(AppLanguage.tr('PILOTAGE DES STRATÉGIES'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
         DropdownButtonFormField<String>(
-          value: accountId, decoration: const InputDecoration(labelText: 'Compte MT5'),
+          value: accountId, decoration: const InputDecoration(labelText: AppLanguage.tr('Compte MT5')),
           items: accounts.map((a) => DropdownMenuItem(value: a['id'].toString(),
             child: Text(a['name'].toString() + ' · ' + (a['broker'] ?? a['mt5_server']).toString()))).toList(),
           onChanged: (v) { setState(() => accountId = v); load(); },
         ),
         const SizedBox(height: 14),
-        const SectionTitle('Gouverneur de stratégies'),
-        const Text('AUTO laisse le gouverneur décider et respecte aussi les interrupteurs compte/paire de TradeSync. ON et OFF sont des commandes manuelles prioritaires. Le bot continue à suivre les résultats fantômes même en OFF.',
+        const SectionTitle(AppLanguage.tr('Gouverneur de stratégies')),
+        Text(AppLanguage.tr('AUTO laisse le gouverneur décider et respecte aussi les interrupteurs compte/paire de TradeSync. ON et OFF sont des commandes manuelles prioritaires. Le bot continue à suivre les résultats fantômes même en OFF.'),
           style: TextStyle(color: Palette.muted, fontSize: 12)),
         const SizedBox(height: 8),
-        if (states.isEmpty) const Panel(child: Text('Les états apparaîtront après le démarrage du bot.')),
+        if (states.isEmpty) const Panel(child: Text(AppLanguage.tr('Les états apparaîtront après le démarrage du bot.'))),
         ...states.map(stateCard),
         const SizedBox(height: 12),
-        const SectionTitle('Propositions de paramètres'),
-        if (proposals.isEmpty) const Panel(child: Text('Aucune proposition. L’optimiseur analyse l’historique MT5 au démarrage.')),
+        const SectionTitle(AppLanguage.tr('Propositions de paramètres')),
+        if (proposals.isEmpty) const Panel(child: Text(AppLanguage.tr('Aucune proposition. L’optimiseur analyse l’historique MT5 au démarrage.'))),
         ...proposals.map(proposalCard),
         const SizedBox(height: 12),
-        const SectionTitle('Historique fantôme · 100 derniers trades'),
-        if (shadowTrades.isEmpty) const Panel(child: Text('Les trades simulés apparaîtront ici au fil des clôtures MT5.')),
+        const SectionTitle(AppLanguage.tr('Historique fantôme · 100 derniers trades')),
+        if (shadowTrades.isEmpty) const Panel(child: Text(AppLanguage.tr('Les trades simulés apparaîtront ici au fil des clôtures MT5.'))),
         ...shadowTrades.map((t) => ListTile(
           dense: true, contentPadding: EdgeInsets.zero,
           leading: Icon(t['status'] == 'WIN' ? Icons.trending_up : t['status'] == 'LOSS' ? Icons.trending_down : Icons.horizontal_rule,
@@ -278,7 +279,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
             style: const TextStyle(fontWeight: FontWeight.w800)),
         )),
         const SizedBox(height: 12),
-        const SectionTitle('Journal des décisions'),
+        const SectionTitle(AppLanguage.tr('Journal des décisions')),
         ...events.map((e) => ListTile(contentPadding: EdgeInsets.zero,
           title: Text((e['title'] ?? e['event_type']).toString()),
           subtitle: Text((e['message'] ?? '').toString() + ' · ' + (e['symbol'] ?? '').toString() + ' · ' + (e['strategy'] ?? '').toString()),
