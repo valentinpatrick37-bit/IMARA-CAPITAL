@@ -4,7 +4,6 @@ import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
 import '../widgets.dart';
-import 'forms.dart';
 
 class TradesTab extends StatefulWidget {
   const TradesTab({super.key});
@@ -86,12 +85,6 @@ class _TradesTabState extends State<TradesTab> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: seg == 2
-          ? null
-          : FloatingActionButton(
-              onPressed: () => seg == 0 ? showAddTradeSheet(context) : showAddSignalSheet(context),
-              child: const Icon(Icons.add),
-            ),
       body: loading
           ? const LoadingBox()
           : error != null
