@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../app_language.dart';
-import '../app_language.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -144,7 +143,7 @@ class _TradesTabState extends State<TradesTab> {
                             const SizedBox(width: 10),
                             DropdownButton<int>(
                               value: historyMonths,
-                              items: const [3, 6, 9, 12].map((m) => DropdownMenuItem(value: m, child: Text(AppLanguage.tr('$m mois')))).toList(),
+                              items: const [3, 6, 9, 12].map((m) => DropdownMenuItem(value: m, child: Text('$m mois'))).toList(),
                               onChanged: (m) { if (m != null) { setState(() => historyMonths = m); load(); } },
                             ),
                           ]),
@@ -166,8 +165,8 @@ class _TradesTabState extends State<TradesTab> {
 
     if (historySource.startsWith('shadow_')) {
       final rows = shadowRows.where((t) => acc == null || t['account_id'] == acc).toList();
-      if (rows.isEmpty) return [const EmptyBox(icon: Icons.query_stats, title: AppLanguage.tr('Aucun trade Shadow'), text: AppLanguage.tr('Les simulations apparaîtront après publication par le bot et application de la migration Supabase.'))];
-      return [Panel(padding: const EdgeInsets.all(12), child: Text(AppLanguage.tr('${historySource == ')shadow_raw' ? 'SHADOW RAW' : 'SHADOW LIVE-MIRROR'} · ${rows.length} trades · $historyMonths mois', style: const TextStyle(color: Palette.muted, fontWeight: FontWeight.w800))), ...rows.map(_shadowTile)];
+      if (rows.isEmpty) return [const EmptyBox(icon: Icons.query_stats, title: 'Aucun trade Shadow', text: 'Les simulations apparaîtront après publication par le bot et application de la migration Supabase.')];
+      return [Panel(padding: const EdgeInsets.all(12), child: Text('${historySource == 'shadow_raw' ? 'SHADOW RAW' : 'SHADOW LIVE-MIRROR'} · ${rows.length} trades · $historyMonths mois', style: const TextStyle(color: Palette.muted, fontWeight: FontWeight.w800))), ...rows.map(_shadowTile)];
     }
     final positions = openPositions.where((p) => acc == null || p['account_id'] == acc).toList();
     final closed = trades.where((t) {
@@ -186,8 +185,8 @@ class _TradesTabState extends State<TradesTab> {
       return [
         const EmptyBox(
           icon: Icons.show_chart,
-          title: AppLanguage.tr('Aucun trade'),
-          text: AppLanguage.tr('Les positions ouvertes apparaîtront automatiquement via TradeSync. Les trades clôturés restent dans l’historique.'),
+          title: 'Aucun trade',
+          text: 'Les positions ouvertes apparaîtront automatiquement via TradeSync. Les trades clôturés restent dans l’historique.',
         ),
       ];
     }
@@ -226,7 +225,7 @@ class _TradesTabState extends State<TradesTab> {
           for (final entry in totals.entries)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(AppLanguage.tr('PnL total · ${money(entry.key, entry.value)}'),
+              child: Text('PnL total · ${money(entry.key, entry.value)}',
                   style: TextStyle(color: rColor(entry.value), fontWeight: FontWeight.w900)),
             ),
           const Divider(height: 12),
@@ -246,8 +245,8 @@ class _TradesTabState extends State<TradesTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(AppLanguage.tr('${p[')symbol']} · ${p['side']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                          Text(AppLanguage.tr('Vol. ${p[')volume'] ?? '—'} · ${opened == null ? '—' : fmtDateTime(opened)}',
+                          Text('${p['symbol']} · ${p['side']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                          Text('Vol. ${p['volume'] ?? '—'} · ${opened == null ? '—' : fmtDateTime(opened)}',
                               style: const TextStyle(color: Palette.muted, fontSize: 11)),
                         ],
                       ),
@@ -271,9 +270,9 @@ class _TradesTabState extends State<TradesTab> {
       Container(width: 4, height: 42, color: side == 'LONG' ? Palette.green : Palette.red),
       const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(AppLanguage.tr('${t[')symbol']} · $side', style: const TextStyle(fontWeight: FontWeight.w800)),
+        Text('${t['symbol']} · $side', style: const TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 3),
-        Text(AppLanguage.tr('${when == null ? ')—' : fmtDateTime(when)} · ${t['strategy'] ?? '—'}', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+        Text('${when == null ? '—' : fmtDateTime(when)} · ${t['strategy'] ?? '—'}', style: const TextStyle(color: Palette.muted, fontSize: 12)),
       ])),
       Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Text(r == null ? '—' : fmtR(r), style: TextStyle(color: r == null ? Palette.muted : rColor(r), fontWeight: FontWeight.w900, fontSize: 16)),
@@ -298,9 +297,10 @@ class _TradesTabState extends State<TradesTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(AppLanguage.tr('${t[')symbol']} · $side', style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text('${t['symbol']} · $side', style: const TextStyle(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
-                Text(AppLanguage.tr('${when != null ? fmtDateTime(when) : ')—'} · ${t['strategy'] ?? '—'}',
+                Text(
+                  '${when != null ? fmtDateTime(when) : '—'} · ${t['strategy'] ?? '—'}',
                   style: const TextStyle(color: Palette.muted, fontSize: 12),
                 ),
               ],
@@ -331,8 +331,8 @@ class _TradesTabState extends State<TradesTab> {
       return [
         const EmptyBox(
           icon: Icons.sensors,
-          title: AppLanguage.tr('Aucun signal'),
-          text: AppLanguage.tr('Importe ton log Pine (Plus → Importer le log Pine) ou ajoute un signal avec +.'),
+          title: 'Aucun signal',
+          text: 'Importe ton log Pine (Plus → Importer le log Pine) ou ajoute un signal avec +.',
         ),
       ];
     }
@@ -352,7 +352,7 @@ class _TradesTabState extends State<TradesTab> {
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(
                 children: [
-                  Expanded(child: Text(AppLanguage.tr('${e.key} · ${e.value.length}'))),
+                  Expanded(child: Text('${e.key} · ${e.value.length}')),
                   Text(fmtR(e.value.fold<double>(0.0, (a, b) => a + b)),
                       style: TextStyle(
                           color: rColor(e.value.fold<double>(0.0, (a, b) => a + b)), fontWeight: FontWeight.w800)),
@@ -377,9 +377,10 @@ class _TradesTabState extends State<TradesTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(AppLanguage.tr('${s[')strategy']} · ${s['side']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text('${s['strategy']} · ${s['side']}', style: const TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 3),
-                    Text(AppLanguage.tr('${t != null ? fmtDateTime(t) : ')—'} · Q${s['quality_score'] ?? '—'} · ${s['session'] ?? '—'}',
+                    Text(
+                      '${t != null ? fmtDateTime(t) : '—'} · Q${s['quality_score'] ?? '—'} · ${s['session'] ?? '—'}',
                       style: const TextStyle(color: Palette.muted, fontSize: 12),
                     ),
                   ],
@@ -440,7 +441,7 @@ class _TradesTabState extends State<TradesTab> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(AppLanguage.tr('$d'), style: const TextStyle(color: Palette.muted, fontSize: 10)),
+              Text('$d', style: const TextStyle(color: Palette.muted, fontSize: 10)),
               if (perDay.containsKey(d))
                 for (final entry in perDay[d]!.entries.take(2))
                   Text(money(entry.key, entry.value),
@@ -470,7 +471,7 @@ class _TradesTabState extends State<TradesTab> {
               Expanded(
                 child: Column(
                   children: [
-                    Text(AppLanguage.tr('${months[month.month - 1]} ${month.year}'),
+                    Text('${months[month.month - 1]} ${month.year}',
                         style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
                     const SizedBox(height: 3),
                     for (final entry in monthTotals.entries)
