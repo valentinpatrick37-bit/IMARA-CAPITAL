@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'app_language.dart';
 import 'repo.dart';
 import 'theme.dart';
 
@@ -120,7 +121,7 @@ class ErrorBox extends StatelessWidget {
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Palette.muted)),
             const SizedBox(height: 16),
-            OutlinedButton(onPressed: onRetry, child: const Text('Réessayer')),
+            OutlinedButton(onPressed: onRetry, child: Text(AppLanguage.tr('Réessayer'))),
           ],
         ),
       ),
@@ -172,9 +173,9 @@ class AccountPicker extends StatelessWidget {
               isExpanded: true,
               dropdownColor: Palette.surface2,
               items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('Tous les comptes')),
+                const DropdownMenuItem<String?>(value: null, child: Text(AppLanguage.tr('Tous les comptes'))),
                 for (final a in accounts)
-                  DropdownMenuItem<String?>(value: a['id'] as String, child: Text('${a['name'] ?? ''}')),
+                  DropdownMenuItem<String?>(value: a['id'] as String, child: Text(AppLanguage.tr('${a[')name'] ?? ''}')),
               ],
               onChanged: (x) => selectedAccountId.value = x,
             ),
