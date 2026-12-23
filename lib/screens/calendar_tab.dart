@@ -246,7 +246,7 @@ class _EventFormState extends State<_EventForm> {
         children: [
           Text(AppLanguage.tr('Nouvel événement'), style: TextStyle(color: Palette.gold, fontWeight: FontWeight.w800, fontSize: 16)),
           const SizedBox(height: 14),
-          TextField(controller: title, decoration: const InputDecoration(labelText: AppLanguage.tr('Titre (ex. US CPI m/m)'))),
+          TextField(controller: title, decoration: InputDecoration(labelText: AppLanguage.tr('Titre (ex. US CPI m/m)'))),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -281,9 +281,9 @@ class _EventFormState extends State<_EventForm> {
           const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(child: TextField(controller: previous, decoration: const InputDecoration(labelText: AppLanguage.tr('Précédent')))),
+              Expanded(child: TextField(controller: previous, decoration: InputDecoration(labelText: AppLanguage.tr('Précédent')))),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: forecast, decoration: const InputDecoration(labelText: AppLanguage.tr('Prévu')))),
+              Expanded(child: TextField(controller: forecast, decoration: InputDecoration(labelText: AppLanguage.tr('Prévu')))),
             ],
           ),
           if (error != null) ...[
