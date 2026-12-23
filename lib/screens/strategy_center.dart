@@ -183,7 +183,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       const SizedBox(height: 5), Text(stats, style: const TextStyle(fontSize: 12)),
       Row(children: [
         Text(AppLanguage.tr('Mode manuel : '), style: TextStyle(color: Palette.muted, fontSize: 12)),
-        DropdownButton<String>(value: modeFor(row), items: const [
+        DropdownButton<String>(value: modeFor(row), items: [
           DropdownMenuItem(value: 'AUTO', child: Text(AppLanguage.tr('AUTO'))),
           DropdownMenuItem(value: 'ON', child: Text(AppLanguage.tr('ON manuel'))),
           DropdownMenuItem(value: 'OFF', child: Text(AppLanguage.tr('OFF manuel'))),
