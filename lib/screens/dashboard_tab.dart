@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../app_language.dart';
-import '../app_language.dart';
 import '../fonda_logic.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -116,7 +115,7 @@ class _DashboardTabState extends State<DashboardTab> {
                       Text(fmtR(st.total),
                           style: TextStyle(color: rColor(st.total), fontSize: 32, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 3),
-                      Text(AppLanguage.tr('${allClosed.length} trades clôturés'),
+                      Text('${allClosed.length} trades clôturés',
                           style: const TextStyle(color: Palette.muted, fontSize: 11)),
                     ],
                   ),
@@ -139,7 +138,7 @@ class _DashboardTabState extends State<DashboardTab> {
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(AppLanguage.tr('${st.winrate.toStringAsFixed(0)}%'),
+                          Text('${st.winrate.toStringAsFixed(0)}%',
                               style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
                           Text(AppLanguage.tr('WINRATE'),
                               style: TextStyle(color: Palette.muted, fontSize: 8, letterSpacing: 0.6)),
@@ -165,7 +164,7 @@ class _DashboardTabState extends State<DashboardTab> {
             if (allClosed.length != closedWithR.length)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: Text(AppLanguage.tr('${allClosed.length - closedWithR.length} trade(s) sans risque initial vérifiable : exclus des statistiques en R.'),
+                child: Text('${allClosed.length - closedWithR.length} trade(s) sans risque initial vérifiable : exclus des statistiques en R.',
                     style: const TextStyle(color: Palette.amber, fontSize: 11)),
               ),
             const SizedBox(height: 14),
@@ -186,8 +185,8 @@ class _DashboardTabState extends State<DashboardTab> {
     if (accounts.isEmpty) {
       widgets.add(const EmptyBox(
         icon: Icons.account_balance_wallet_outlined,
-        title: AppLanguage.tr('Aucun compte'),
-        text: AppLanguage.tr('Ajoute tes comptes dans Plus → Comptes. L’EA MT5 les rattachera ensuite à tes trades.'),
+        title: 'Aucun compte',
+        text: 'Ajoute tes comptes dans Plus → Comptes. L’EA MT5 les rattachera ensuite à tes trades.',
       ));
     } else {
       for (final a in accounts) {
@@ -202,9 +201,9 @@ class _DashboardTabState extends State<DashboardTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(AppLanguage.tr('${a[')name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text('${a['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     const SizedBox(height: 2),
-                    Text(AppLanguage.tr('${a[')kind']} · ${a['currency']} · ${closedCount} clôturés · ${ts.length} avec R',
+                    Text('${a['kind']} · ${a['currency']} · ${closedCount} clôturés · ${ts.length} avec R',
                         style: const TextStyle(color: Palette.muted, fontSize: 12)),
                   ],
                 ),
@@ -221,7 +220,7 @@ class _DashboardTabState extends State<DashboardTab> {
     widgets.add(Panel(
       child: Row(
         children: [
-          Expanded(child: Text(AppLanguage.tr('${signals.length} signaux'), style: const TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(child: Text('${signals.length} signaux', style: const TextStyle(fontWeight: FontWeight.w700))),
           Text(fmtR(sigR), style: TextStyle(color: rColor(sigR), fontWeight: FontWeight.w800)),
         ],
       ),
@@ -237,8 +236,8 @@ class _DashboardTabState extends State<DashboardTab> {
         const SectionTitle(AppLanguage.tr('Fonda')),
         const EmptyBox(
           icon: Icons.account_balance_outlined,
-          title: AppLanguage.tr('Aucun recap fonda'),
-          text: AppLanguage.tr('Remplis ton premier recap dans l’onglet Fonda.'),
+          title: 'Aucun recap fonda',
+          text: 'Remplis ton premier recap dans l’onglet Fonda.',
         ),
       ];
     }
@@ -270,7 +269,7 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(AppLanguage.tr('${b.toStringAsFixed(0)}/100'), style: const TextStyle(color: Palette.muted, fontSize: 10)),
+              Text('${b.toStringAsFixed(0)}/100', style: const TextStyle(color: Palette.muted, fontSize: 10)),
             ],
           ),
         );
@@ -290,7 +289,7 @@ class _DashboardTabState extends State<DashboardTab> {
               children: [
                 Pill(gateOn ? 'GATE ON · seuil ${thr.round()}' : 'GATE OFF', gateOn ? Palette.gold : Palette.muted),
                 const SizedBox(width: 8),
-                Text(AppLanguage.tr('${latest[')report_date']} · ${latest['slot']}',
+                Text('${latest['report_date']} · ${latest['slot']}',
                     style: const TextStyle(color: Palette.muted, fontSize: 12)),
               ],
             ),
@@ -346,7 +345,7 @@ class _DashboardTabState extends State<DashboardTab> {
           children: [
             Pill('${e['country']}', Palette.gold),
             const SizedBox(width: 10),
-            Expanded(child: Text(AppLanguage.tr('${e[')title']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+            Expanded(child: Text('${e['title']}', style: const TextStyle(fontWeight: FontWeight.w700))),
             Text(fmtCountdown(t.difference(now)),
                 style: TextStyle(color: soon ? Palette.amber : Palette.muted, fontWeight: FontWeight.w700)),
           ],
