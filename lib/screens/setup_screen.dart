@@ -72,7 +72,7 @@ class _SetupScreenState extends State<SetupScreen> {
               controller: url,
               autocorrect: false,
               keyboardType: TextInputType.url,
-              decoration: const InputDecoration(labelText: AppLanguage.tr('URL Supabase (https://xxxx.supabase.co)')),
+              decoration: InputDecoration(labelText: AppLanguage.tr('URL Supabase (https://xxxx.supabase.co)')),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -80,7 +80,7 @@ class _SetupScreenState extends State<SetupScreen> {
               autocorrect: false,
               minLines: 1,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: AppLanguage.tr('Clé anon public')),
+              decoration: InputDecoration(labelText: AppLanguage.tr('Clé anon public')),
             ),
             if (error != null) ...[
               const SizedBox(height: 12),
