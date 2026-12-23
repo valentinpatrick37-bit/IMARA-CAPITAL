@@ -1508,13 +1508,41 @@ class LiveSync:
             commission = sum(float(getattr(x, "commission", 0) or 0) for x in items)
             swap = sum(float(getattr(x, "swap", 0) or 0) for x in items)
             initial_sl = None; initial_tp = None
+            # First resolve the exact opening orders referenced by entry deals.
+            opening_order_tickets = []
             for deal in ins:
                 order_ticket = int(getattr(deal, "order", 0) or 0)
-                if order_ticket:
+                if not order_ticket:
+                    continue
+                opening_order_tickets.append(order_ticket)
+                try:
                     orders = mt5.history_orders_get(ticket=order_ticket) or []
-                    if orders:
-                        initial_sl = initial_sl or (float(orders[0].sl) if orders[0].sl else None)
-                        initial_tp = initial_tp or (float(orders[0].tp) if orders[0].tp else None)
+                except Exception:
+                    orders = []
+                if orders:
+                    order = orders[0]
+                    initial_sl = initial_sl or (float(getattr(order, "sl", 0) or 0) or None)
+                    initial_tp = initial_tp or (float(getattr(order, "tp", 0) or 0) or None)
+            # Some terminals do not resolve every entry order by ticket. MT5 also
+            # supports retrieving the complete order history for this position.
+            # Match only the opening deal's own order tickets; never guess an SL
+            # from a later modification or closing order.
+            if (initial_sl is None or initial_tp is None) and opening_order_tickets:
+                try:
+                    position_orders = mt5.history_orders_get(position=pid) or []
+                except Exception:
+                    position_orders = []
+                by_ticket = {
+                    int(getattr(order, "ticket", 0) or 0): order
+                    for order in position_orders
+                    if int(getattr(order, "ticket", 0) or 0) in opening_order_tickets
+                }
+                for order_ticket in opening_order_tickets:
+                    order = by_ticket.get(order_ticket)
+                    if order is None:
+                        continue
+                    initial_sl = initial_sl or (float(getattr(order, "sl", 0) or 0) or None)
+                    initial_tp = initial_tp or (float(getattr(order, "tp", 0) or 0) or None)
             risk_amount = r_multiple = None
             if initial_sl:
                 ot = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
