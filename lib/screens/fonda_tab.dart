@@ -695,7 +695,7 @@ class _FondaTabState extends State<FondaTab> {
             controller: notes,
             minLines: 2,
             maxLines: 5,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: AppLanguage.tr('Notes du recap (contexte, risques, niveaux)'),
             ),
           ),
