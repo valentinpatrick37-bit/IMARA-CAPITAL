@@ -71,6 +71,7 @@ DEFAULT_CONFIG = {
     "xauusd_symbols": ["XAUUSD"],
     "gbpusd_symbols": ["GBPUSD"],
     "usdjpy_symbols": ["USDJPY"],
+    "eurjpy_symbols": ["EURJPY"],
 }
 
 class SourceError(RuntimeError):
@@ -2322,18 +2323,18 @@ def _v13_slot(config: dict[str, Any], now: datetime) -> tuple[str, int, str]:
 
 def _build_fonda_technical_mapping(
     dxy_h4: dict[str, Any], xau_h4: dict[str, Any], eur_h4: dict[str, Any],
-    gbp_h4: dict[str, Any], jpy_h4: dict[str, Any],
+    gbp_h4: dict[str, Any], jpy_h4: dict[str, Any], eurjpy_h4: dict[str, Any],
 ) -> tuple[dict[str, float | None], dict[str, dict[str, Any]], str]:
     """Map each tradable instrument to its own H4 score; keep DXY as USD context."""
     feeds = {
         "usd": dxy_h4, "eur": eur_h4, "gold": xau_h4, "xauusd": xau_h4,
-        "eurusd": eur_h4, "gbpusd": gbp_h4, "usdjpy": jpy_h4,
+        "eurusd": eur_h4, "gbpusd": gbp_h4, "usdjpy": jpy_h4, "eurjpy": eurjpy_h4,
     }
     scores = {
         key: (_numeric_value(feed.get("score")) if feed.get("available") else None)
         for key, feed in feeds.items()
     }
-    required = (dxy_h4, xau_h4, eur_h4, gbp_h4, jpy_h4)
+    required = (dxy_h4, xau_h4, eur_h4, gbp_h4, jpy_h4, eurjpy_h4)
     available = sum(1 for feed in required if feed.get("available") and _numeric_value(feed.get("score")) is not None)
     quality = "FULL" if available == len(required) else ("PARTIAL" if available else "NONE")
     return scores, feeds, quality
@@ -2351,6 +2352,7 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     xauusd_symbols = list(config.get("xauusd_symbols") or ["XAUUSD"])
     gbpusd_symbols = list(config.get("gbpusd_symbols") or ["GBPUSD"])
     usdjpy_symbols = list(config.get("usdjpy_symbols") or ["USDJPY"])
+    eurjpy_symbols = list(config.get("eurjpy_symbols") or ["EURJPY"])
     market_quotes = src.get("market_quotes", {}) or {}
     dxy_state = (market_quotes.get("dxy") or {}).get("market_state", "unknown")
 
@@ -2362,6 +2364,7 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         f_fx = pool.submit(_fetch_one_biquote_asset, "eurusd", "EUR/USD", fx_symbols, now)
         f_gbp_fx = pool.submit(_fetch_one_biquote_asset, "gbpusd", "GBP/USD", gbpusd_symbols, now)
         f_jpy_fx = pool.submit(_fetch_one_biquote_asset, "usdjpy", "USD/JPY", usdjpy_symbols, now)
+        f_eurjpy_fx = pool.submit(_fetch_one_biquote_asset, "eurjpy", "EUR/JPY", eurjpy_symbols, now)
         ecb_rows, ecb_ok, ecb_err = f_ecb.result()
         eu_rows, eu_cal_ok, eu_cal_err = f_cal.result()
         gb_rows, gb_cal_ok, gb_cal_err = f_gb_cal.result()
@@ -2369,10 +2372,12 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         _, fx_quote, fx_errors = f_fx.result()
         _, gbp_quote, gbp_fx_errors = f_gbp_fx.result()
         _, jpy_quote, jpy_fx_errors = f_jpy_fx.result()
+        _, eurjpy_quote, eurjpy_fx_errors = f_eurjpy_fx.result()
 
     eur_state = str(fx_quote.get("market_state") or "unknown")
     gbp_state = str(gbp_quote.get("market_state") or "unknown")
     jpy_state = str(jpy_quote.get("market_state") or "unknown")
+    eurjpy_state = str(eurjpy_quote.get("market_state") or eur_state or jpy_state or "unknown")
     if str(dxy_state).upper() == "UNKNOWN":
         for candidate_state in (eur_state, gbp_state, jpy_state):
             if candidate_state.upper() in ("OPEN", "CLOSED"):
@@ -2385,11 +2390,13 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
         f_eur_h4 = pool.submit(_fetch_one_fonda_h4, "eurusd", fx_symbols, now, eur_state)
         f_gbp_h4 = pool.submit(_fetch_one_fonda_h4, "gbpusd", gbpusd_symbols, now, gbp_state)
         f_jpy_h4 = pool.submit(_fetch_one_fonda_h4, "usdjpy", usdjpy_symbols, now, jpy_state)
+        f_eurjpy_h4 = pool.submit(_fetch_one_fonda_h4, "eurjpy", eurjpy_symbols, now, eurjpy_state)
         _, dxy_h4, dxy_h4_errors = f_dxy_h4.result()
         _, xau_h4, xau_h4_errors = f_xau_h4.result()
         _, eur_h4, eur_h4_errors = f_eur_h4.result()
         _, gbp_h4, gbp_h4_errors = f_gbp_h4.result()
         _, jpy_h4, jpy_h4_errors = f_jpy_h4.result()
+        _, eurjpy_h4, eurjpy_h4_errors = f_eurjpy_h4.result()
 
     errors: list[str] = []
     for e in (ecb_err, eu_cal_err, gb_cal_err, jp_cal_err):
@@ -2398,11 +2405,13 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     errors.extend(f"EURUSD: {e}" for e in fx_errors[-2:])
     errors.extend(f"GBPUSD: {e}" for e in gbp_fx_errors[-2:])
     errors.extend(f"USDJPY: {e}" for e in jpy_fx_errors[-2:])
+    errors.extend(f"EURJPY: {e}" for e in eurjpy_fx_errors[-2:])
     errors.extend(dxy_h4_errors[-2:])
     errors.extend(xau_h4_errors[-2:])
     errors.extend(eur_h4_errors[-2:])
     errors.extend(gbp_h4_errors[-2:])
     errors.extend(jpy_h4_errors[-2:])
+    errors.extend(eurjpy_h4_errors[-2:])
 
     us_rows = src.get("economic_calendar", []) or []
     us_cal_ok = bool(src.get("sources", {}).get("calendar_biquote_actual_forecast", {}).get("ok"))
@@ -2450,7 +2459,7 @@ def build_v13(config: dict[str, Any], report: dict[str, Any], src: dict[str, Any
     gold_usd = _v13_bucket(usd_pct, 0.5, 0.15)
     spread_b = _v13_bucket(spread_bps, 12.0, 5.0)
     technical_scores, technical_details, technical_quality = _build_fonda_technical_mapping(
-        dxy_h4, xau_h4, eur_h4, gbp_h4, jpy_h4,
+        dxy_h4, xau_h4, eur_h4, gbp_h4, jpy_h4, eurjpy_h4,
     )
 
     auto: dict[str, dict[str, int | None]] = {
