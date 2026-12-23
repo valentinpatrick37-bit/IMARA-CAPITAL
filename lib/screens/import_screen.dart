@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../app_language.dart';
-import '../app_language.dart';
 import '../pine_import.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -114,7 +113,8 @@ class _ImportScreenState extends State<ImportScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           const Panel(
-            child: Text(AppLanguage.tr('Export « Pine Logs » de TradingView (CSV Date,Message). Les doublons sont détectés avec strategy + heure UTC + direction + prix d’entrée : réimporter un fichier ne duplique rien.'),
+            child: Text(
+              'Export « Pine Logs » de TradingView (CSV Date,Message). Les doublons sont détectés avec strategy + heure UTC + direction + prix d’entrée : réimporter un fichier ne duplique rien.',
               style: TextStyle(color: Palette.muted),
             ),
           ),
@@ -141,7 +141,7 @@ class _ImportScreenState extends State<ImportScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text(AppLanguage.tr('${p.rows.length} signaux lus'), style: const TextStyle(color: Palette.muted)),
+                  Text('${p.rows.length} signaux lus', style: const TextStyle(color: Palette.muted)),
                 ],
               ),
             ),
