@@ -763,9 +763,9 @@ class _FondaTabState extends State<FondaTab> {
                           Pill(
                             _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy, fusedEurJpy) == null && gateOn
                                 ? '$side INDISPONIBLE'
-                                : '$side ${!gateOn || gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) ?? 0.0, thr) ? 'OK' : 'REFUSÉ'}',
-                            !gateOn || (_scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy) != null &&
-                                gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy)!, thr))
+                                : '$side ${!gateOn || gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy, fusedEurJpy) ?? 0.0, thr) ? 'OK' : 'REFUSÉ'}',
+                            !gateOn || (_scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy, fusedEurJpy) != null &&
+                                gateAllows(side, _scoreForGate(sym, fusedXau, fusedEur, fusedGbp, fusedJpy, fusedEurJpy)!, thr))
                                 ? Palette.green
                                 : Palette.red,
                           ),
