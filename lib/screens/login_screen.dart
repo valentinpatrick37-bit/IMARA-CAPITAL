@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../logo.dart';
 import '../theme.dart';
@@ -47,20 +48,20 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           const Center(child: ImaraMark(size: 90)),
           const SizedBox(height: 24),
-          const Text('Connexion',
+          Text(AppLanguage.tr('Connexion'),
               style: TextStyle(color: Palette.gold, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2)),
           const SizedBox(height: 20),
           TextField(
             controller: email,
             keyboardType: TextInputType.emailAddress,
             autocorrect: false,
-            decoration: const InputDecoration(labelText: 'E-mail'),
+            decoration: const InputDecoration(labelText: AppLanguage.tr('E-mail')),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: pass,
             obscureText: true,
-            decoration: const InputDecoration(labelText: 'Mot de passe'),
+            decoration: const InputDecoration(labelText: AppLanguage.tr('Mot de passe')),
             onSubmitted: (_) => submit(),
           ),
           if (error != null) ...[
@@ -72,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
             onPressed: busy ? null : submit,
             child: busy
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('SE CONNECTER'),
+                : Text(AppLanguage.tr('SE CONNECTER')),
           ),
         ],
       ),
