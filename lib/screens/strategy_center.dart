@@ -243,9 +243,9 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(AppLanguage.tr('Stratégies intelligentes')), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
     body: loading ? const LoadingBox() : error != null ? Center(child: Text(AppLanguage.tr('Erreur : ') + error!))
-      : accounts.isEmpty ? const Center(child: Text(AppLanguage.tr('Ajoute un compte MT5 dans IMARA.')))
+      : accounts.isEmpty ? Center(child: Text(AppLanguage.tr('Ajoute un compte MT5 dans IMARA.')))
       : RefreshIndicator(onRefresh: load, child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(left: 2, bottom: 8),
           child: Text(AppLanguage.tr('PILOTAGE DES STRATÉGIES'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
@@ -256,19 +256,19 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
           onChanged: (v) { setState(() => accountId = v); load(); },
         ),
         const SizedBox(height: 14),
-        const SectionTitle(AppLanguage.tr('Gouverneur de stratégies')),
+        SectionTitle(AppLanguage.tr('Gouverneur de stratégies')),
         Text(AppLanguage.tr('AUTO laisse le gouverneur décider et respecte aussi les interrupteurs compte/paire de TradeSync. ON et OFF sont des commandes manuelles prioritaires. Le bot continue à suivre les résultats fantômes même en OFF.'),
           style: TextStyle(color: Palette.muted, fontSize: 12)),
         const SizedBox(height: 8),
-        if (states.isEmpty) const Panel(child: Text(AppLanguage.tr('Les états apparaîtront après le démarrage du bot.'))),
+        if (states.isEmpty) Panel(child: Text(AppLanguage.tr('Les états apparaîtront après le démarrage du bot.'))),
         ...states.map(stateCard),
         const SizedBox(height: 12),
-        const SectionTitle(AppLanguage.tr('Propositions de paramètres')),
-        if (proposals.isEmpty) const Panel(child: Text(AppLanguage.tr('Aucune proposition. L’optimiseur analyse l’historique MT5 au démarrage.'))),
+        SectionTitle(AppLanguage.tr('Propositions de paramètres')),
+        if (proposals.isEmpty) Panel(child: Text(AppLanguage.tr('Aucune proposition. L’optimiseur analyse l’historique MT5 au démarrage.'))),
         ...proposals.map(proposalCard),
         const SizedBox(height: 12),
-        const SectionTitle(AppLanguage.tr('Historique fantôme · 100 derniers trades')),
-        if (shadowTrades.isEmpty) const Panel(child: Text(AppLanguage.tr('Les trades simulés apparaîtront ici au fil des clôtures MT5.'))),
+        SectionTitle(AppLanguage.tr('Historique fantôme · 100 derniers trades')),
+        if (shadowTrades.isEmpty) Panel(child: Text(AppLanguage.tr('Les trades simulés apparaîtront ici au fil des clôtures MT5.'))),
         ...shadowTrades.map((t) => ListTile(
           dense: true, contentPadding: EdgeInsets.zero,
           leading: Icon(t['status'] == 'WIN' ? Icons.trending_up : t['status'] == 'LOSS' ? Icons.trending_down : Icons.horizontal_rule,
@@ -279,7 +279,7 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
             style: const TextStyle(fontWeight: FontWeight.w800)),
         )),
         const SizedBox(height: 12),
-        const SectionTitle(AppLanguage.tr('Journal des décisions')),
+        SectionTitle(AppLanguage.tr('Journal des décisions')),
         ...events.map((e) => ListTile(contentPadding: EdgeInsets.zero,
           title: Text((e['title'] ?? e['event_type']).toString()),
           subtitle: Text((e['message'] ?? '').toString() + ' · ' + (e['symbol'] ?? '').toString() + ' · ' + (e['strategy'] ?? '').toString()),
