@@ -79,14 +79,14 @@ class _CalendarTabState extends State<CalendarTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(left: 2, bottom: 10),
           child: Text(AppLanguage.tr('AGENDA MACROÉCONOMIQUE'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<String>(
-            segments: const [
+            segments: [
               ButtonSegment(value: 'high', label: Text(AppLanguage.tr('Impact fort'))),
               ButtonSegment(value: 'medium', label: Text(AppLanguage.tr('Fort + moyen'))),
             ],
@@ -96,7 +96,7 @@ class _CalendarTabState extends State<CalendarTab> {
         ),
         const SizedBox(height: 14),
         if (filtered.isEmpty)
-          const EmptyBox(
+          EmptyBox(
             icon: Icons.event_busy,
             title: 'Aucun événement',
             text: 'Ajoute les événements avec +. Le moteur fonda v1.3 les alimentera automatiquement.',
@@ -252,7 +252,7 @@ class _EventFormState extends State<_EventForm> {
             children: [
               Expanded(
                 child: SegmentedButton<String>(
-                  segments: const [ButtonSegment(value: 'US', label: Text(AppLanguage.tr('US'))), ButtonSegment(value: 'EU', label: Text(AppLanguage.tr('EU')))],
+                  segments: [ButtonSegment(value: 'US', label: Text(AppLanguage.tr('US'))), ButtonSegment(value: 'EU', label: Text(AppLanguage.tr('EU')))],
                   selected: {country},
                   onSelectionChanged: (s) => setState(() => country = s.first),
                 ),
@@ -261,7 +261,7 @@ class _EventFormState extends State<_EventForm> {
           ),
           const SizedBox(height: 10),
           SegmentedButton<String>(
-            segments: const [
+            segments: [
               ButtonSegment(value: 'high', label: Text(AppLanguage.tr('Fort'))),
               ButtonSegment(value: 'medium', label: Text(AppLanguage.tr('Moyen'))),
               ButtonSegment(value: 'low', label: Text(AppLanguage.tr('Faible'))),
