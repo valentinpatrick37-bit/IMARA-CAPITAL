@@ -244,6 +244,9 @@ class _DashboardTabState extends State<DashboardTab> {
     final sc = latest['scores'] is Map ? Map<String, dynamic>.from(latest['scores'] as Map) : <String, dynamic>{};
     final gold = toD(sc['xauusd']) ?? 0.0;
     final eu = toD(sc['eurusd']) ?? 0.0;
+    final gbp = toD(sc['gbpusd']) ?? 0.0;
+    final jpy = toD(sc['usdjpy']) ?? 0.0;
+    final eurjpy = toD(sc['eurjpy']) ?? 0.0;
     Widget bias(String name, double b) => Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -276,6 +279,10 @@ class _DashboardTabState extends State<DashboardTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [bias('XAUUSD', gold), bias('EURUSD', eu)]),
+            const SizedBox(height: 12),
+            Row(children: [bias('GBPUSD', gbp), bias('USDJPY', jpy)]),
+            const SizedBox(height: 12),
+            Row(children: [bias('EURJPY', eurjpy)]),
             const SizedBox(height: 12),
             Row(
               children: [

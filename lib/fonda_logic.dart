@@ -135,7 +135,7 @@ double assetScore(String asset, Map<String, int> vals) {
 }
 
 /// Scores de devises normalisés : XAUUSD = Gold, EURUSD = (EUR - USD) / 2,
-/// GBPUSD = (GBP - USD) / 2 et USDJPY = (USD - JPY) / 2.
+/// GBPUSD = (GBP - USD) / 2, USDJPY = (USD - JPY) / 2 et EURJPY = (EUR - JPY) / 2.
 Map<String, double> allScores(Map<String, Map<String, int>> vals) {
   final usd = assetScore('usd', vals['usd']!);
   final eur = assetScore('eur', vals['eur']!);
@@ -146,6 +146,7 @@ Map<String, double> allScores(Map<String, Map<String, int>> vals) {
     'usd': usd, 'eur': eur, 'gold': gold, 'gbp': gbp, 'jpy': jpy,
     'xauusd': gold, 'eurusd': (eur - usd) / 2.0,
     'gbpusd': (gbp - usd) / 2.0, 'usdjpy': (usd - jpy) / 2.0,
+    'eurjpy': (eur - jpy) / 2.0,
   };
 }
 
