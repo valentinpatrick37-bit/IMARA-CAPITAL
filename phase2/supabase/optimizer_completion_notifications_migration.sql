@@ -6,7 +6,8 @@ alter table public.strategy_events
   add constraint strategy_events_event_type_check
   check (event_type in (
     'WATCH','OFF','PROBATION','ACTIVE',
-    'OPTIMIZER_PROPOSAL','OPTIMIZER_COMPLETED','OPTIMIZER_APPLIED','OPTIMIZER_REJECTED',
+    'OPTIMIZER_PROPOSAL','OPTIMIZER_COMPLETED','OPTIMIZER_APPROVAL_CONFLICT',
+    'OPTIMIZER_APPLIED','OPTIMIZER_REJECTED',
     'BROKER_COST_WARNING'
   ));
 commit;
