@@ -55,8 +55,6 @@ class MoreTab extends StatelessWidget {
         const SectionTitle('Données & outils'),
         tile(Icons.upload_file, 'Importer le log Pine', 'CSV TradingView, sans doublons',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen()))),
-        tile(Icons.sensors, 'Ajouter un signal', 'Saisie manuelle', () => showAddSignalSheet(context)),
-        tile(Icons.edit_note, 'Ajouter un trade', 'Saisie manuelle', () => showAddTradeSheet(context)),
         const SectionTitle('Configuration du système'),
         tile(Icons.account_balance_wallet_outlined, 'Comptes', 'Prop firms, live, démo',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
