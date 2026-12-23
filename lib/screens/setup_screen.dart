@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../app_language.dart';
-import '../app_language.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core.dart';
 import '../logo.dart';
@@ -64,7 +63,8 @@ class _SetupScreenState extends State<SetupScreen> {
             Text(AppLanguage.tr('Configuration'),
                 style: TextStyle(color: Palette.gold, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2)),
             const SizedBox(height: 8),
-            Text(AppLanguage.tr('Colle l’URL du projet Supabase et la clé « anon public ». Jamais la clé service_role.'),
+            const Text(
+              'Colle l’URL du projet Supabase et la clé « anon public ». Jamais la clé service_role.',
               style: TextStyle(color: Palette.muted),
             ),
             const SizedBox(height: 20),
