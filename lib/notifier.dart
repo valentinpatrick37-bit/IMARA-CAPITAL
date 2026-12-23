@@ -163,6 +163,7 @@ class Notifier {
       'ACTIVE' => '✅ Stratégie active',
       'OPTIMIZER_PROPOSAL' => '🧠 Nouvelle proposition',
       'OPTIMIZER_COMPLETED' => '📊 Analyse Optimizer terminée',
+      'OPTIMIZER_APPROVAL_CONFLICT' => '⚠️ Validation Optimizer bloquée',
       'OPTIMIZER_APPLIED' => '✅ Paramètres appliqués',
       'OPTIMIZER_REJECTED' => 'ℹ️ Proposition refusée',
       'BROKER_COST_WARNING' => '⚠️ Coûts broker',

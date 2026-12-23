@@ -59,10 +59,18 @@ class FondaConsumerTests(unittest.TestCase):
         self.assertTrue(jpy_long)
         self.assertFalse(jpy_short)
 
-    def test_pair_mapping_does_not_activate_eurjpy(self):
+    def test_pair_mapping_includes_eurjpy(self):
         self.assertEqual(self.fonda.asset("GBPUSD.a"), "gbpusd")
         self.assertEqual(self.fonda.asset("USDJPY.pro"), "usdjpy")
-        self.assertIsNone(self.fonda.asset("EURJPY"))
+        self.assertEqual(self.fonda.asset("EURJPY"), "eurjpy")
+
+    def test_eurjpy_uses_its_pair_specific_shared_bias(self):
+        self.fonda.available = True
+        self.fonda.st["eurjpy"] = "BEAR"
+        allowed_long, _ = self.fonda.allows("EURJPY", 1)
+        allowed_short, _ = self.fonda.allows("EURJPY", -1)
+        self.assertFalse(allowed_long)
+        self.assertTrue(allowed_short)
 
     def test_news_blackout_is_scoped_to_pair_currencies(self):
         import time

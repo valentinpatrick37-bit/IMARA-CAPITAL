@@ -37,6 +37,9 @@ class _StrategyCenterScreenState extends State<StrategyCenterScreen> {
       .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'strategy_shadow_trades',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
         callback: (_) => load())
+      .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'strategy_events',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => load())
       .subscribe();
   }
 
