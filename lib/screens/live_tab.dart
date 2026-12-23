@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../app_language.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -116,16 +117,16 @@ class _LiveTabState extends State<LiveTab> {
       padding: const EdgeInsets.all(12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('${p['symbol']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          Text(AppLanguage.tr('${p[')symbol']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
           const SizedBox(width: 8),
           Pill(buy ? 'BUY' : 'SELL', buy ? Palette.green : Palette.red),
           const Spacer(),
-          Text('${profit >= 0 ? '+' : ''}${profit.toStringAsFixed(2)}', style: TextStyle(color: profit >= 0 ? Palette.green : Palette.red, fontWeight: FontWeight.w800, fontSize: 18)),
+          Text(AppLanguage.tr('${profit >= 0 ? ')+' : ''}${profit.toStringAsFixed(2)}', style: TextStyle(color: profit >= 0 ? Palette.green : Palette.red, fontWeight: FontWeight.w800, fontSize: 18)),
         ]),
         const SizedBox(height: 6),
-        Text('${_f(p['volume'])} lot · entrée ${_f(p['price_open'], dec: 3)} → ${_f(p['price_current'], dec: 3)}', style: const TextStyle(color: Palette.text)),
+        Text(AppLanguage.tr('${_f(p[')volume'])} lot · entrée ${_f(p['price_open'], dec: 3)} → ${_f(p['price_current'], dec: 3)}', style: const TextStyle(color: Palette.text)),
         const SizedBox(height: 2),
-        Text('SL ${_f(p['sl'], dec: 3)} · TP ${_f(p['tp'], dec: 3)} · ${p['strategy'] ?? ''}', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+        Text(AppLanguage.tr('SL ${_f(p[')sl'], dec: 3)} · TP ${_f(p['tp'], dec: 3)} · ${p['strategy'] ?? ''}', style: const TextStyle(color: Palette.muted, fontSize: 12)),
         const SizedBox(height: 2),
         Row(children: [
           Expanded(child: Text(_accName(p['account_id']), style: const TextStyle(color: Palette.muted, fontSize: 12))),
@@ -151,8 +152,8 @@ class _LiveTabState extends State<LiveTab> {
     return ListTile(
       dense: true, contentPadding: EdgeInsets.zero,
       leading: Icon(icon, color: color, size: 20),
-      title: Text('$label · $detail', style: const TextStyle(fontSize: 13)),
-      subtitle: Text('${t == null ? '' : fmtDateTime(t)} · ${_accName(e['account_id'])}', style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      title: Text(AppLanguage.tr('$label · $detail'), style: const TextStyle(fontSize: 13)),
+      subtitle: Text(AppLanguage.tr('${t == null ? ')' : fmtDateTime(t)} · ${_accName(e['account_id'])}', style: const TextStyle(color: Palette.muted, fontSize: 11)),
     );
   }
 
@@ -171,22 +172,22 @@ class _LiveTabState extends State<LiveTab> {
           child: ListView(padding: const EdgeInsets.all(16), children: [
             const Padding(
               padding: EdgeInsets.only(left: 2, bottom: 10),
-              child: Text('POSITIONS & EXÉCUTION LIVE', style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+              child: Text(AppLanguage.tr('POSITIONS & EXÉCUTION LIVE'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
             ),
             AccountPicker(accounts: _accounts),
             if (_error != null)
-              Panel(child: Text('Synchronisation indisponible : $_error\nVérifie que les tables live_positions / trade_events existent (SQL imara_live_sync.sql).', style: const TextStyle(color: Palette.red, fontSize: 12))),
+              Panel(child: Text(AppLanguage.tr('Synchronisation indisponible : $_error\nVérifie que les tables live_positions / trade_events existent (SQL imara_live_sync.sql).'), style: const TextStyle(color: Palette.red, fontSize: 12))),
             Panel(padding: const EdgeInsets.all(12), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Kpi('TRADES EN COURS', '${pos.length}'),
               Kpi('P/L FLOTTANT', '${total >= 0 ? '+' : ''}${total.toStringAsFixed(2)}', color: total >= 0 ? Palette.green : Palette.red),
             ])),
             const SizedBox(height: 12),
             if (pos.isEmpty)
-              const EmptyBox(icon: Icons.hourglass_empty, title: 'Aucun trade en cours', text: 'Les positions ouvertes du compte apparaissent ici en temps réel, publiées par le bot.')
+              const EmptyBox(icon: Icons.hourglass_empty, title: AppLanguage.tr('Aucun trade en cours'), text: AppLanguage.tr('Les positions ouvertes du compte apparaissent ici en temps réel, publiées par le bot.'))
             else
               for (final p in pos) _card(p),
-            const SectionTitle('Derniers événements'),
-            if (evs.isEmpty) const Text('Aucun événement pour le moment.', style: TextStyle(color: Palette.muted)) else for (final e in evs) _eventTile(e),
+            const SectionTitle(AppLanguage.tr('Derniers événements')),
+            if (evs.isEmpty) Text(AppLanguage.tr('Aucun événement pour le moment.'), style: TextStyle(color: Palette.muted)) else for (final e in evs) _eventTile(e),
           ]),
         );
       },
