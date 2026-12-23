@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../app_language.dart';
-import '../app_language.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -99,8 +98,8 @@ class _CalendarTabState extends State<CalendarTab> {
         if (filtered.isEmpty)
           const EmptyBox(
             icon: Icons.event_busy,
-            title: AppLanguage.tr('Aucun événement'),
-            text: AppLanguage.tr('Ajoute les événements avec +. Le moteur fonda v1.3 les alimentera automatiquement.'),
+            title: 'Aucun événement',
+            text: 'Ajoute les événements avec +. Le moteur fonda v1.3 les alimentera automatiquement.',
           )
         else
           for (final e in filtered) _tile(e, now),
@@ -152,9 +151,9 @@ class _CalendarTabState extends State<CalendarTab> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(AppLanguage.tr('${e[')title']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text('${e['title']}', style: const TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
-          Text(AppLanguage.tr('Précédent ${v(')previous')} · Prévu ${v('forecast')} · Réel ${v('actual')}',
+          Text('Précédent ${v('previous')} · Prévu ${v('forecast')} · Réel ${v('actual')}',
               style: const TextStyle(color: Palette.muted, fontSize: 12)),
         ],
       ),
