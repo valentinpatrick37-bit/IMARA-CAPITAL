@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_language.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../notifier.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -52,38 +52,25 @@ class MoreTab extends StatelessWidget {
           padding: EdgeInsets.only(left: 2, bottom: 8),
           child: Text(AppLanguage.tr('CENTRE DE CONFIGURATION'), style: TextStyle(color: Palette.gold, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
         ),
-        SectionTitle(AppLanguage.text('Données & outils', 'Data & tools')),
-        tile(Icons.language, 'Langue / Language', AppLanguage.text('Langue actuelle : Français', 'Current language: English'), () async {
-          final selected = await showDialog<String>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: Text(AppLanguage.tr('Language / Langue')),
-              content: Column(mainAxisSize: MainAxisSize.min, children: [
-                RadioListTile<String>(value: 'fr', groupValue: AppLanguage.code.value, title: Text(AppLanguage.tr('Français')), onChanged: (v) => Navigator.pop(ctx, v)),
-                RadioListTile<String>(value: 'en', groupValue: AppLanguage.code.value, title: Text(AppLanguage.tr('English')), onChanged: (v) => Navigator.pop(ctx, v)),
-              ]),
-            ),
-          );
-          if (selected != null) await AppLanguage.set(selected);
-        }),
-        tile(Icons.upload_file, AppLanguage.text('Importer le log Pine', 'Import Pine log'), AppLanguage.text('CSV TradingView, sans doublons', 'TradingView CSV, no duplicates'),
+        const SectionTitle(AppLanguage.tr('Données & outils')),
+        tile(Icons.upload_file, 'Importer le log Pine', 'CSV TradingView, sans doublons',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen()))),
-        SectionTitle(AppLanguage.text('Configuration du système', 'System settings')),
-        tile(Icons.account_balance_wallet_outlined, AppLanguage.text('Comptes', 'Accounts'), AppLanguage.text('Prop firms, live, démo', 'Prop firms, live, demo'),
+        const SectionTitle(AppLanguage.tr('Configuration du système')),
+        tile(Icons.account_balance_wallet_outlined, 'Comptes', 'Prop firms, live, démo',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
-        tile(Icons.tune, 'TradeSync Execution', AppLanguage.text('Modifier les limites de risque et les protections', 'Edit risk limits and protections'),
+        tile(Icons.tune, 'TradeSync Execution', 'Modifier les limites de risque et les protections',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExecutionSettingsScreen()))),
-        tile(Icons.notifications_active_outlined, AppLanguage.text('Notifications de trades', 'Trade notifications'), AppLanguage.text('Son, vibration, ON/OFF', 'Sound, vibration, ON/OFF'),
+        tile(Icons.notifications_active_outlined, 'Notifications de trades', 'Son, vibration, ON/OFF',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifSettingsScreen()))),
-        tile(Icons.auto_graph, AppLanguage.text('Optimiseur & Gouverneur', 'Optimizer & Governor'), AppLanguage.text('Paramètres proposés, états AUTO / ON / OFF', 'Proposed settings, AUTO / ON / OFF states'),
+        tile(Icons.auto_graph, 'Optimiseur & Gouverneur', 'Paramètres proposés, états AUTO / ON / OFF',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StrategyCenterScreen()))),
-        tile(Icons.logout, AppLanguage.text('Se déconnecter', 'Sign out'), AppLanguage.text('Fermer la session', 'End your session'), () async {
+        tile(Icons.logout, 'Se déconnecter', 'Fermer la session', () async {
           await Notifier.instance.stop();
           await Supabase.instance.client.auth.signOut();
           if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
         }),
         const SizedBox(height: 20),
-        Center(child: Text(AppLanguage.tr('IMARA Capital · v1.0 · phase 1'), style: TextStyle(color: Palette.muted, fontSize: 11))),
+        const Center(child: Text(AppLanguage.tr('IMARA Capital · v1.0 · phase 1'), style: TextStyle(color: Palette.muted, fontSize: 11))),
       ],
     );
   }
@@ -215,17 +202,17 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     if (accounts.isEmpty)
                       const EmptyBox(
                         icon: Icons.account_balance_wallet_outlined,
-                        title: AppLanguage.tr('Aucun compte'),
-                        text: AppLanguage.tr('Crée un compte par prop firm / broker (Blueberry, The5ers, AquaFunded, TraderScale...).'),
+                        title: 'Aucun compte',
+                        text: 'Crée un compte par prop firm / broker (Blueberry, The5ers, AquaFunded, TraderScale...).',
                       ),
                     for (final a in accounts)
                       Panel(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(AppLanguage.tr('${a[')name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                            Text('${a['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                             const SizedBox(height: 3),
-                            Text(AppLanguage.tr('${a[')kind']} · ${a['currency']}${a['broker'] != null ? ' · ${a['broker']}' : ''}${a['mt5_login'] != null ? ' · MT5 ${a['mt5_login']} / ${a['mt5_server'] ?? ''}' : ''}',
+                            Text('${a['kind']} · ${a['currency']}${a['broker'] != null ? ' · ${a['broker']}' : ''}${a['mt5_login'] != null ? ' · MT5 ${a['mt5_login']} / ${a['mt5_server'] ?? ''}' : ''}',
                                 style: const TextStyle(color: Palette.muted, fontSize: 12)),
                           ],
                         ),
@@ -421,7 +408,7 @@ class _ExecutionSettingsScreenState extends State<ExecutionSettingsScreen> {
       const Panel(child: Text(AppLanguage.tr('Ces paramètres sont enregistrés dans ton compte IMARA et synchronisés avec l’EA MT5. Les changements restent soumis aux contrôles de sécurité du compte.'))),
       const SectionTitle(AppLanguage.tr('Compte MT5 concerné')),
       if (_accounts.isEmpty) const Panel(child: Text(AppLanguage.tr('Aucun compte MT5 enregistré. Ajoute d’abord ton compte dans Comptes.')))
-      else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: const InputDecoration(labelText: AppLanguage.tr('Compte')), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text(AppLanguage.tr('${a[')name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
+      else DropdownButtonFormField<String>(value: _selectedAccountId, decoration: const InputDecoration(labelText: AppLanguage.tr('Compte')), items: [for (final a in _accounts) DropdownMenuItem(value: a['id'].toString(), child: Text('${a['name']} · ${a['kind']} · ${a['mt5_login']}'))], onChanged: (v) async { setState(() => _selectedAccountId = v); await _loadSelectedPolicy(); }),
       const SectionTitle(AppLanguage.tr('Gestion du risque')),
       _number('Risque maximum par trade', _risk, '%'),
       _number('Perte quotidienne maximale', _daily, '%'),
