@@ -217,6 +217,20 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
     ]);
   }
 
+  Widget _pythonMonthlyHeatmap(List<dynamic> monthly){
+    final grouped=<String,List<Map<String,dynamic>>>{};
+    final monthKeys=<String>{};
+    for(final raw in monthly){
+      if(raw is! Map)continue;
+      final month=raw['month'].toString();
+      final key=raw['symbol'].toString()+'|'+raw['strategy'].toString();
+      monthKeys.add(month);
+      grouped.putIfAbsent(key,()=>[]).add({'close_time':month+'-01T00:00:00Z','net_r':raw['net_r']});
+    }
+    final keys=monthKeys.toList()..sort();
+    return Column(children:[for(final entry in grouped.entries)_heat(entry.key,entry.value,keys)]);
+  }
+
   Widget _pythonHistoryPanel(){
     final completed=jobs.where((j)=>j['action'].toString().startsWith('HISTORY_')&&j['status']=='completed').toList();
     if(completed.isEmpty)return const SizedBox.shrink();
@@ -252,10 +266,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       ],
       if(monthly.isNotEmpty)...[
         SectionTitle(AppLanguage.text('Heatmap recalculée par Python','Python recalculated heatmap')),
-        for(final row in monthly.whereType<Map>())ListTile(dense:true,contentPadding:EdgeInsets.zero,
-          title:Text(row['month'].toString()+' · '+row['symbol'].toString()+' · '+strat(row['strategy'].toString())),
-          subtitle:Text((row['trades']??0).toString()+' trades · PF '+f(row['profit_factor'])+' · DD '+f(row['max_dd_r'])+'R'),
-          trailing:Text(f(row['net_r'])+'R',style:TextStyle(color:rColor(n(row['net_r'])),fontWeight:FontWeight.w800))),
+        _pythonMonthlyHeatmap(monthly),
       ],
       if(recent.isNotEmpty)...[
         SectionTitle(AppLanguage.text('Trades issus du recalcul Python','Trades from Python recalculation')),
