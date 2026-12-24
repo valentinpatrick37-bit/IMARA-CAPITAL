@@ -181,6 +181,40 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
     ]);
   }
 
+  Widget _pythonHistoryPanel(){
+    final completed=jobs.where((j)=>j['action'].toString().startsWith('HISTORY_')&&j['status']=='completed').toList();
+    if(completed.isEmpty)return const SizedBox.shrink();
+    final result=completed.first['result'] is Map?Map<String,dynamic>.from(completed.first['result']):<String,dynamic>{};
+    final overall=result['overall'] is Map?Map<String,dynamic>.from(result['overall']):<String,dynamic>{};
+    final monthly=result['monthly'] is List?result['monthly'] as List:[];
+    final recent=result['recent_trades'] is List?result['recent_trades'] as List:[];
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      SectionTitle(AppLanguage.text('Dernier recalcul Python · données MT5','Latest Python recalculation · MT5 data')),
+      Panel(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text((result['completed_pairs']??0).toString()+' paires · '+(result['days']??0).toString()+' jours',style:const TextStyle(color:Palette.muted,fontSize:11)),
+        const SizedBox(height:6),
+        Text('Net '+f(overall['net'])+'R · '+(overall['n']??0).toString()+' trades · WR '+f(overall['wr'])+'% · PF '+f(overall['pf'])+' · MaxDD '+f(overall['dd'])+'R',
+          style:const TextStyle(fontWeight:FontWeight.w800)),
+        if(result['errors'] is List&&(result['errors'] as List).isNotEmpty)
+          Text((result['errors'] as List).join(' | '),style:const TextStyle(color:Palette.amber,fontSize:10)),
+      ])),
+      if(monthly.isNotEmpty)...[
+        SectionTitle(AppLanguage.text('Heatmap recalculée par Python','Python recalculated heatmap')),
+        for(final row in monthly.whereType<Map>())ListTile(dense:true,contentPadding:EdgeInsets.zero,
+          title:Text(row['month'].toString()+' · '+row['symbol'].toString()+' · '+strat(row['strategy'].toString())),
+          subtitle:Text((row['trades']??0).toString()+' trades · PF '+f(row['profit_factor'])+' · DD '+f(row['max_dd_r'])+'R'),
+          trailing:Text(f(row['net_r'])+'R',style:TextStyle(color:rColor(n(row['net_r'])),fontWeight:FontWeight.w800))),
+      ],
+      if(recent.isNotEmpty)...[
+        SectionTitle(AppLanguage.text('Trades issus du recalcul Python','Trades from Python recalculation')),
+        for(final row in recent.take(100).whereType<Map>())ListTile(dense:true,contentPadding:EdgeInsets.zero,
+          title:Text(row['symbol'].toString()+' · '+strat(row['strategy'].toString())+' · '+row['side'].toString()),
+          subtitle:Text((DateTime.tryParse(row['close_time'].toString())?.toLocal().toString().substring(0,16)??'—')+' · '+row['status'].toString()),
+          trailing:Text(f(row['net_r'])+'R',style:TextStyle(color:rColor(n(row['net_r'])),fontWeight:FontWeight.w800))),
+      ],
+    ]);
+  }
+
   Widget historyTab(){
     final all=rowsFor(null,null,period:months);final m=metrics(all);
     final grouped=<String,List<Map<String,dynamic>>>{};
@@ -207,6 +241,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
         _metric('TRADES',m['trades'].toString()),const SizedBox(width:5),_metric('WIN RATE',n(m['wr']).toStringAsFixed(1)+'%')]),
       const SizedBox(height:5),Row(children:[_metric('PROFIT FACTOR',m['pf']==double.infinity?'∞':n(m['pf']).toStringAsFixed(2)),
         const SizedBox(width:5),_metric('MAX DD R',n(m['dd']).toStringAsFixed(2)+'R'),const SizedBox(width:5),_metric('RECOVERY',n(m['recovery']).toStringAsFixed(2))]),
+      const SizedBox(height:12),_pythonHistoryPanel(),
       const SizedBox(height:12),SectionTitle(AppLanguage.text('Governor · glissant 3 / 6 / 12 mois','Governor · rolling 3 / 6 / 12 months')),
       for(final e in grouped.entries)_rolling(e.key,e.value),
       const SizedBox(height:12),SectionTitle(AppLanguage.text('Heatmap mensuelle · Net R par paire × stratégie','Monthly heatmap · Net R by pair × strategy')),
