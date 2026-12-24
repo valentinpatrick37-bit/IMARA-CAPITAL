@@ -2473,7 +2473,7 @@ class Bot:
         """
         C = s.C
         requested_days = int(days if days is not None else getattr(C, "optimizer_history_days", 730))
-        requested_days = max(120, min(730, requested_days))
+        requested_days = max(30, min(730, requested_days))
         dc = s.fetch_history_days(E.sym, C.chart_tf, requested_days)
         dh = s.fetch_history_days(E.sym, C.htfTimeframe, requested_days)
         db = s.fetch_history_days(E.sym, C.wk_iBiasTF, requested_days)
