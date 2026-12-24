@@ -53,26 +53,26 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
     }catch(e){if(mounted)setState(()=>{error=e.toString(),loading=false});}
   }
 
-  Future<void> send(String action,{Map<String,dynamic> payload=const {},Map<String,dynamic>? params}) async {
+  Future<void> send(String action,{Map<String,dynamic> payload=const {},Map<String,dynamic>? params,String? pair,String? stratKey}) async {
     if(accountId==null||sending)return;
     setState(()=>sending=true);
     try{
       await Repo.sb.from('strategy_lab_jobs').insert({'account_id':accountId,'user_id':Repo.uid,
-        'action':action,'symbol':symbol,'strategy':strategy,'payload':params==null?payload:{'params':params}});
+        'action':action,'symbol':pair??symbol,'strategy':stratKey??strategy,'payload':params==null?payload:{'params':params}});
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(AppLanguage.text('Commande envoyée au bot Python.','Command sent to Python bot.'))));
       await load();
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Erreur: '+e.toString())));}
     finally{if(mounted)setState(()=>sending=false);}
   }
 
-  Future<void> apply(Map<String,dynamic> params) async {
+  Future<void> apply(Map<String,dynamic> params,{String? pair,String? stratKey}) async {
     if(params.isEmpty)return;
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
       title:Text(AppLanguage.text('Appliquer au live ?','Apply to live?')),
       content:Text(AppLanguage.text('Python valide les paramètres et bloque l’application si une position de cette paire/stratégie est ouverte. Les changements concernent les prochains signaux.','Python validates the parameters and blocks application if a position for this pair/strategy is open. Changes affect future signals.')),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(AppLanguage.text('Annuler','Cancel'))),
         FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(AppLanguage.text('Confirmer','Confirm')))]));
-    if(ok==true)await send('APPLY_PARAMS',params:params);
+    if(ok==true)await send('APPLY_PARAMS',params:params,pair:pair,stratKey:stratKey);
   }
 
   Map<String,dynamic> metrics(List<Map<String,dynamic>> rows){
@@ -108,24 +108,24 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
         const SizedBox(height:6),LinearProgressIndicator(value:status=='queued'?null:progress/100)],
       if(status=='failed')Text(j['error'].toString(),style:const TextStyle(color:Palette.red,fontSize:11)),
       if(status=='completed'&&action=='SCORE_WHATIF'&&result['results'] is List)
-        for(final x in (result['results'] as List).whereType<Map>().take(10))_scoreLine(Map<String,dynamic>.from(x)),
+        for(final x in (result['results'] as List).whereType<Map>().take(10))_scoreLine(Map<String,dynamic>.from(x),j['symbol'].toString(),j['strategy'].toString()),
       if(status=='completed'&&action=='PARAM_WHATIF'&&result['best'] is Map)
-        _bestLine(Map<String,dynamic>.from(result['best']),result['reliable']==true),
+        _bestLine(Map<String,dynamic>.from(result['best']),result['reliable']==true,j['symbol'].toString(),j['strategy'].toString()),
       if(status=='completed'&&action.startsWith('HISTORY_'))
         Text(result['completed_pairs'].toString()+' paires · '+result['days'].toString()+' jours',style:const TextStyle(color:Palette.green,fontSize:12)),
     ]));
   }
 
-  Widget _scoreLine(Map<String,dynamic> x){
-    final threshold=n(x['threshold']).round();final key=strategy=='ema'?'qualityM5':strategy=='wick'?'wk_iScoreMin':'arMinScore';
-    final params=strategy=='ema'?{'qualityM5':threshold,'qualityM30':threshold}:{key:threshold};
+  Widget _scoreLine(Map<String,dynamic> x,String pair,String stratKey){
+    final threshold=n(x['threshold']).round();final key=stratKey=='ema'?'qualityM5':stratKey=='wick'?'wk_iScoreMin':'arMinScore';
+    final params=stratKey=='ema'?{'qualityM5':threshold,'qualityM30':threshold}:{key:threshold};
     final r=n(x['net_r']);
     return Row(children:[Expanded(child:Text('Score '+threshold.toString()+' · '+x['trades'].toString()+' trades · WR '+f(x['wr'])+'%')),
       Text((r>=0?'+':'')+r.toStringAsFixed(2)+'R',style:TextStyle(color:rColor(r),fontWeight:FontWeight.w800)),
-      IconButton(onPressed:()=>apply(params),icon:const Icon(Icons.check_circle_outline,color:Palette.gold))]);
+      IconButton(onPressed:()=>apply(params,pair:pair,stratKey:stratKey),icon:const Icon(Icons.check_circle_outline,color:Palette.gold))]);
   }
 
-  Widget _bestLine(Map<String,dynamic> best,bool reliable){
+  Widget _bestLine(Map<String,dynamic> best,bool reliable,String pair,String stratKey){
     final changed=best['changed'] is Map?Map<String,dynamic>.from(best['changed']):<String,dynamic>{};
     final train=best['train'] is Map?Map<String,dynamic>.from(best['train']):<String,dynamic>{};
     final test=best['test'] is Map?Map<String,dynamic>.from(best['test']):<String,dynamic>{};
@@ -135,7 +135,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       Text('Train '+f(train['net_r'])+'R · DD '+f(train['max_dd_r'])+'R · PF '+f(train['pf'])),
       Text('Test '+f(test['net_r'])+'R · DD '+f(test['max_dd_r'])+'R · PF '+f(test['pf'])),
       Text(changed.entries.map((e)=>e.key+'='+e.value.toString()).join(' · '),style:const TextStyle(fontSize:10,color:Palette.muted)),
-      Align(alignment:Alignment.centerRight,child:FilledButton(onPressed:reliable&&changed.isNotEmpty?()=>apply(changed):null,
+      Align(alignment:Alignment.centerRight,child:FilledButton(onPressed:reliable&&changed.isNotEmpty?()=>apply(changed,pair:pair,stratKey:stratKey):null,
         child:Text(AppLanguage.text('Appliquer le meilleur (live)','Apply best (live)')))),
     ]);
   }
