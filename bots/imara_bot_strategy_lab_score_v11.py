@@ -2200,6 +2200,7 @@ class Bot:
         s.governor = StrategyGovernor(C.governor_watch_trades, C.governor_off_trades, C.governor_reactivate_trades, C.governor_probation_trades)
         s.strategy_params = {}; s.strategy_switches = {}; s.backtest_history = {}; s.optimizer_busy = False; s.lab_busy = False; s.optimizer_last_run = 0.0; s.optimizer_thread = None; s.optimizer_seen = set()
         s.shadow_published = {}; s.shadow_live_seen = set(); s.strategy_control_poll_t = 0.0
+        s.strategy_lab_poll_t = 0.0; s.strategy_lab_job_busy = False; s.strategy_lab_job_thread = None
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
         s.acct = None
         s.remote_t = 0.0; s.remote_busy = False; s.remote_err = None
@@ -3279,6 +3280,185 @@ class Bot:
         except Exception as ex:
             s.log("Validation optimiseur: %s"%str(ex)[:160])
 
+    # ---------- Command queue : Strategy Lab mobile -> moteur Python ----------
+    def _lab_job_patch(s, job_id, payload):
+        cfg = s._sb_cfg()
+        if not cfg: raise RuntimeError("Connexion Supabase indisponible")
+        url, key, uid, aid, headers = cfg
+        response = requests.patch(
+            url + "/rest/v1/strategy_lab_jobs",
+            params={"id": "eq." + str(job_id), "account_id": "eq." + aid, "user_id": "eq." + uid},
+            json=payload, headers=dict(headers, Prefer="return=minimal"), timeout=15)
+        response.raise_for_status()
+
+    def _lab_job_claim(s):
+        cfg = s._sb_cfg()
+        if not cfg: return None
+        url, key, uid, aid, headers = cfg
+        response = requests.get(url + "/rest/v1/strategy_lab_jobs",
+            params={"select":"id,action,symbol,strategy,payload", "account_id":"eq."+aid,
+                    "user_id":"eq."+uid, "status":"eq.queued", "order":"requested_at.asc", "limit":"1"},
+            headers=headers, timeout=10)
+        response.raise_for_status()
+        rows = response.json()
+        if not rows: return None
+        job = rows[0]
+        claimed = requests.patch(url + "/rest/v1/strategy_lab_jobs",
+            params={"id":"eq."+str(job["id"]), "account_id":"eq."+aid,
+                    "user_id":"eq."+uid, "status":"eq.queued"},
+            json={"status":"running","progress":1,"started_at":datetime.now(timezone.utc).isoformat()},
+            headers=dict(headers, Prefer="return=representation"), timeout=10)
+        claimed.raise_for_status()
+        if not claimed.json(): return None
+        return job
+
+    def _lab_json_safe(s, value):
+        if isinstance(value, dict): return {str(k):s._lab_json_safe(v) for k,v in value.items()}
+        if isinstance(value, (list, tuple)): return [s._lab_json_safe(v) for v in value]
+        if isinstance(value, (np.integer,)): return int(value)
+        if isinstance(value, (np.floating, float)):
+            v = float(value)
+            return v if math.isfinite(v) else None
+        if isinstance(value, (np.bool_,)): return bool(value)
+        if isinstance(value, (str, int, bool)) or value is None: return value
+        return str(value)
+
+    def _lab_apply_params(s, sym, strat, params):
+        if not isinstance(params, dict) or not params: raise ValueError("Aucun parametre a appliquer")
+        valid = validate_proposal_params(strat, params)
+        if valid is None or not valid: raise ValueError("Parametres invalides pour cette strategie")
+        sid = next((k for k,v in STRATEGY_IDS.items() if v == strat), None)
+        if sid is None: raise ValueError("Strategie inconnue")
+        E = s.engines.get(sym)
+        has_live = any(x.get("sym") == sym and int(x.get("strat",0) or 0) == sid for x in s.live.values())
+        has_sim = bool(E is not None and any(
+            getattr(getattr(x,"sig",None),"strat",None) == sid for x in getattr(E,"openSims",[])))
+        has_wick = bool(strat == "wick" and E is not None and E.wk.inTrade)
+        if has_live or has_sim or has_wick:
+            raise RuntimeError("Application bloquee : une position %s %s est encore ouverte" % (sym,strat))
+        cfg = s._sb_cfg()
+        if not cfg: raise RuntimeError("Supabase non configure pour ce compte MT5")
+        url,key,uid,aid,headers = cfg
+        old = requests.get(url + "/rest/v1/strategy_parameter_sets",
+            params={"select":"version","account_id":"eq."+aid,"symbol":"eq."+sym,"strategy":"eq."+strat,"limit":"1"},
+            headers=headers, timeout=10)
+        old.raise_for_status()
+        version = int(old.json()[0].get("version",0))+1 if old.json() else 1
+        set_strategy_params(s.strategy_params, sym, strat, valid)
+        s.save_state()
+        s.refresh_engine_cfgs()
+        row = {"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,"params":valid,
+               "version":version,"updated_at":datetime.now(timezone.utc).isoformat()}
+        saved = requests.post(url + "/rest/v1/strategy_parameter_sets?on_conflict=account_id,symbol,strategy",
+            json=row, headers=dict(headers,Prefer="resolution=merge-duplicates,return=minimal"), timeout=15)
+        saved.raise_for_status()
+        event = {"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
+                 "event_type":"OPTIMIZER_APPLIED","title":"Strategy Lab mobile · paramètres appliqués",
+                 "message":"Paramètres validés par Python et actifs pour les prochains signaux uniquement.",
+                 "metadata":{"params":valid,"version":version},
+                 "dedupe_key":"mobile-lab-applied|%s|%s|%s"%(sym,strat,version)}
+        requests.post(url + "/rest/v1/strategy_events", json=event,
+            headers=dict(headers,Prefer="return=minimal"), timeout=10).raise_for_status()
+        return {"params":valid,"version":version,"applied":True}
+
+    def _run_strategy_lab_job(s, job):
+        job_id = job["id"]
+        try:
+            payload = job.get("payload") if isinstance(job.get("payload"),dict) else {}
+            action = str(job.get("action","")).upper()
+            sym = str(job.get("symbol","")).upper()
+            strat = str(job.get("strategy",""))
+            sid = next((k for k,v in STRATEGY_IDS.items() if v == strat), None)
+            if action in ("SCORE_WHATIF","PARAM_WHATIF","APPLY_PARAMS") and (not sym or sid is None):
+                raise ValueError("Paire ou strategie invalide")
+            if action == "SCORE_WHATIF":
+                s._lab_job_patch(job_id,{"progress":10})
+                effective, overrides = s.lab_effective_params(sym,sid)
+                thresholds = payload.get("thresholds")
+                results = s.whatif_score_sweep(sym,sid,thresholds=thresholds)
+                result = {"pair":sym,"strategy":strat,"results":results,
+                          "params_used":effective,"overrides":overrides}
+            elif action == "PARAM_WHATIF":
+                s._lab_job_patch(job_id,{"progress":5})
+                passes = max(1,min(4,int(payload.get("passes",2))))
+                train_frac = max(0.55,min(0.85,float(payload.get("train_frac",0.70))))
+                max_evals = max(10,min(300,int(payload.get("max_evals",150))))
+                result = s.whatif_param_sweep(sym,sid,passes=passes,train_frac=train_frac,
+                    min_train=max(5,min(100,int(payload.get("min_train",20)))),
+                    min_test=max(3,min(50,int(payload.get("min_test",8)))),
+                    max_evals=max_evals)
+                result["params_used"] = s.lab_effective_params(sym,sid)[0]
+            elif action in ("HISTORY_LOAD","HISTORY_RECALCULATE"):
+                days = max(30,min(730,int(payload.get("days",365))))
+                configured = [x.strip().upper() for x in str(s.C.symbols).split(",") if x.strip()]
+                requested = payload.get("symbols")
+                symbols = [str(x).upper() for x in requested if str(x).strip()] if isinstance(requested,list) else configured
+                symbols = list(dict.fromkeys(symbols))
+                if not symbols: raise ValueError("Aucune paire configuree dans le bot")
+                monthly = {}; grouped = {}; pair_results = {}; errors = []
+                for index, symbol in enumerate(symbols):
+                    try:
+                        s.backtest(symbol,days=days)
+                        rows = [r for r in s.backtest_history.get(symbol,[]) if int(r.get("stat",0) or 0)!=0]
+                        pair_results[symbol] = {"trades":len(rows),"net_r":stats(rows).get("net",0.0)}
+                        for strategy_id,strategy_name in STRATEGY_IDS.items():
+                            subset = [r for r in rows if int(r.get("strat",0) or 0)==strategy_id]
+                            grouped[symbol+"|"+strategy_name] = s._lab_json_safe(stats(subset))
+                            for trade in subset:
+                                close = int(trade.get("close") or trade.get("open") or 0)
+                                if close <= 0: continue
+                                month_key = datetime.fromtimestamp(close,timezone.utc).strftime("%Y-%m")
+                                key = month_key+"|"+symbol+"|"+strategy_name
+                                monthly.setdefault(key,[]).append(trade)
+                    except Exception as ex:
+                        errors.append(symbol+": "+str(ex)[:160])
+                    s._lab_job_patch(job_id,{"progress":int((index+1)*90/max(1,len(symbols)))})
+                monthly_rows = []
+                for key, trades in monthly.items():
+                    month_key,symbol,strategy_name = key.split("|",2)
+                    m = stats(trades)
+                    monthly_rows.append({"month":month_key,"symbol":symbol,"strategy":strategy_name,
+                        "trades":m.get("n",len(trades)),"wins":m.get("w",0),"be":m.get("be",0),
+                        "losses":m.get("l",0),"net_r":m.get("net",0.0),"max_dd_r":m.get("dd",0.0),
+                        "profit_factor":m.get("pf")})
+                all_rows = [r for rows in s.backtest_history.values() for r in rows
+                            if int(r.get("stat",0) or 0)!=0]
+                result = {"days":days,"symbols":symbols,"pair_metrics":pair_results,
+                          "strategy_metrics":grouped,"monthly":monthly_rows,
+                          "overall":s._lab_json_safe(stats(all_rows)),"errors":errors,
+                          "completed_pairs":len(pair_results)}
+            elif action == "APPLY_PARAMS":
+                result = s._lab_apply_params(sym,strat,payload.get("params"))
+            else:
+                raise ValueError("Commande Strategy Lab non prise en charge : "+action)
+            s._lab_job_patch(job_id,{"status":"completed","progress":100,
+                "result":s._lab_json_safe(result),"finished_at":datetime.now(timezone.utc).isoformat(),"error":None})
+            s.log("Strategy Lab mobile : %s termine (%s %s)."%(action,sym,strat))
+        except Exception as ex:
+            message = str(ex)[:1000]
+            try:
+                s._lab_job_patch(job_id,{"status":"failed","progress":100,"error":message,
+                    "finished_at":datetime.now(timezone.utc).isoformat()})
+            except Exception as patch_ex:
+                s.log("Strategy Lab mobile : impossible de publier l'echec du job %s : %s"%(job_id,str(patch_ex)[:120]))
+            s.log("Strategy Lab mobile : job %s en echec : %s"%(job_id,message))
+        finally:
+            s.strategy_lab_job_busy = False
+
+    def poll_strategy_lab_jobs(s):
+        if s.strategy_lab_job_busy or mt5 is None: return
+        thread = s.strategy_lab_job_thread
+        if thread is not None and thread.is_alive(): return
+        try:
+            job = s._lab_job_claim()
+            if not job: return
+            s.strategy_lab_job_busy = True
+            s.strategy_lab_job_thread = threading.Thread(
+                target=s._run_strategy_lab_job,args=(job,),daemon=True)
+            s.strategy_lab_job_thread.start()
+        except Exception as ex:
+            s.log("Strategy Lab mobile : lecture file impossible : %s"%str(ex)[:160])
+
     def run(s):
         C = s.C
         try:
@@ -3326,6 +3506,9 @@ class Bot:
                                     s.handle(E, sigs, now)
                                     s.update_governor(E, bootstrap=True)
                     s.remote_tick()
+                    if time.time() - s.strategy_lab_poll_t >= 5:
+                        s.strategy_lab_poll_t = time.time()
+                        s.poll_strategy_lab_jobs()
                     s.optimizer_start()
                     if time.time() - s.strategy_control_poll_t >= 30:
                         s.strategy_control_poll_t = time.time()
