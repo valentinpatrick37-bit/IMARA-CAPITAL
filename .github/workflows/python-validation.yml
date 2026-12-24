@@ -46,6 +46,8 @@ jobs:
         run: IMARA_BOT_FILE=imara_bot_the5ers_account_guard.py python bots/test_riskguard.py
       - name: Test The5ers account identity guard and per-pair risk
         run: python bots/test_the5ers_variant.py
+      - name: Compile V11 Strategy Lab bot
+        run: python -m py_compile bots/imara_bot_strategy_lab_score_v11.py bots/strategy_governor.py bots/strategy_optimizer.py
       - name: Test adaptive strategy governor and optimizer
         run: python -m unittest bots.tests.test_strategy_governor_optimizer -v
       - name: Test What-If multi-scenario optimizer
