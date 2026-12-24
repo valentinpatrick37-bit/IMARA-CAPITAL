@@ -212,18 +212,20 @@ class StrategyGovernor:
             elif len(recent12) >= self.min_watch_trades and sum(recent12) > 0.5 and sum(recent12) / len(recent12) > 0.05:
                 st.state, st.reason = "ACTIVE", "Reprise confirmée sur la fenêtre récente"
         elif old == "OFF":
-            ghost_records = [row for row in records if _trade_key(row) > st.state_change_key]
-            ghost_records = ghost_records[-self.min_reactivate_trades:]
-            ghost_r = [float(row.get("R", 0.0)) for row in ghost_records]
-            ghost_metrics = _metrics(ghost_records)
-            if (len(ghost_r) >= self.min_reactivate_trades and sum(ghost_r) > 1.0
-                    and sum(ghost_r) / len(ghost_r) >= 0.08 and ghost_metrics["max_dd_r"] <= 4.0):
+            ghost_all = [row for row in records if _trade_key(row) > st.state_change_key]
+            ghost_decisive = [row for row in ghost_all if int(row.get("stat", 0) or 0) in (-1, 1)]
+            ghost_r = [float(row.get("R", 0.0)) for row in ghost_all]
+            ghost_metrics = _metrics(ghost_all)
+            if (len(ghost_decisive) >= self.min_reactivate_trades and ghost_r
+                    and sum(ghost_r) > 1.0 and sum(ghost_r) / len(ghost_r) >= 0.08
+                    and ghost_metrics["max_dd_r"] <= 4.0):
                 st.state, st.reason = "PROBATION", "Edge fantôme positif avec drawdown contenu"
                 st.trades_at_change = count
         elif old == "PROBATION":
             probation_rows = [row for row in records if _trade_key(row) > st.state_change_key]
+            decisive_probation = [row for row in probation_rows if int(row.get("stat", 0) or 0) in (-1, 1)]
             probation = [float(row.get("R", 0.0)) for row in probation_rows]
-            if len(probation) >= self.probation_trades:
+            if len(decisive_probation) >= self.probation_trades and probation:
                 avg = sum(probation) / len(probation)
                 probation_dd = _metrics(probation_rows)["max_dd_r"]
                 if avg > 0.0 and probation_dd <= 2.5:
