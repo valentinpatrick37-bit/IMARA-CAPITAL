@@ -3378,21 +3378,26 @@ class Bot:
             headers=headers, timeout=10)
         old.raise_for_status()
         version = int(old.json()[0].get("version",0))+1 if old.json() else 1
-        set_strategy_params(s.strategy_params, sym, strat, valid)
-        s.save_state()
-        s.refresh_engine_cfgs()
         row = {"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,"params":valid,
                "version":version,"updated_at":datetime.now(timezone.utc).isoformat()}
         saved = requests.post(url + "/rest/v1/strategy_parameter_sets?on_conflict=account_id,symbol,strategy",
             json=row, headers=dict(headers,Prefer="resolution=merge-duplicates,return=minimal"), timeout=15)
         saved.raise_for_status()
+        # Persist centrally first. If the local state write is interrupted, the
+        # normal remote-parameter poll will restore the committed version.
+        set_strategy_params(s.strategy_params, sym, strat, valid)
+        s.save_state()
+        s.refresh_engine_cfgs()
         event = {"account_id":aid,"user_id":uid,"symbol":sym,"strategy":strat,
                  "event_type":"OPTIMIZER_APPLIED","title":"Strategy Lab mobile · paramètres appliqués",
                  "message":"Paramètres validés par Python et actifs pour les prochains signaux uniquement.",
                  "metadata":{"params":valid,"version":version},
                  "dedupe_key":"mobile-lab-applied|%s|%s|%s"%(sym,strat,version)}
-        requests.post(url + "/rest/v1/strategy_events", json=event,
-            headers=dict(headers,Prefer="return=minimal"), timeout=10).raise_for_status()
+        try:
+            requests.post(url + "/rest/v1/strategy_events", json=event,
+                headers=dict(headers,Prefer="return=minimal"), timeout=10).raise_for_status()
+        except Exception as ex:
+            s.log("Journal Strategy Lab indisponible après application : %s"%str(ex)[:120])
         return {"params":valid,"version":version,"applied":True}
 
     def _run_strategy_lab_job(s, job):
