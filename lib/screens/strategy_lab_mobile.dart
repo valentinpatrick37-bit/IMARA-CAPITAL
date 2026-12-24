@@ -16,7 +16,7 @@ class StrategyLabMobileScreen extends StatefulWidget {
 class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
   static const pairs=['XAUUSD','EURUSD','GBPUSD','USDJPY','EURJPY'];
   static const strategies={'ema':'EMA Pullback','asian_reint':'Asian Reintegration','asian_brk':'Asian Breakout','wick':'Wick Impulse'};
-  Rows accounts=[],states=[],proposals=[],jobs=[],shadow=[];
+  Rows accounts=[],states=[],proposals=[],jobs=[],shadow=[],rawSignals=[];
   String? accountId;
   String symbol='XAUUSD', strategy='ema', shadowMode='LIVE-MIRROR';
   int section=0, months=12;
@@ -49,15 +49,24 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       for(var offset=0;offset<5000;offset+=1000){
         final page=await Repo.sb.from('strategy_shadow_trades')
           .select('symbol,strategy,side,status,net_r,close_time,mode,broker')
-          .eq('account_id',selected).eq('mode',shadowMode).gte('close_time',since)
+          .eq('account_id',selected).eq('mode','LIVE-MIRROR').gte('close_time',since)
           .order('close_time',ascending:false).range(offset,offset+999);
         shadowRows.addAll(List<Map<String,dynamic>>.from(page));
+        if(page.length<1000)break;
+      }
+      final rawRows=<Map<String,dynamic>>[];
+      for(var offset=0;offset<3000;offset+=1000){
+        final page=await Repo.sb.from('strategy_shadow_signals')
+          .select('symbol,strategy,side,status,signal_time,entry,sl,tp,score,rr')
+          .eq('account_id',selected).gte('signal_time',since)
+          .order('signal_time',ascending:false).range(offset,offset+999);
+        rawRows.addAll(List<Map<String,dynamic>>.from(page));
         if(page.length<1000)break;
       }
       if(!mounted)return;
       setState(() { accounts=eligible; accountId=selected; states=List<Map<String,dynamic>>.from(r[0] as List);
         proposals=List<Map<String,dynamic>>.from(r[1] as List); jobs=List<Map<String,dynamic>>.from(r[2] as List);
-        shadow=shadowRows; loading=false; error=null; });
+        shadow=shadowRows; rawSignals=rawRows; loading=false; error=null; });
     }catch(e){if(mounted)setState(() { error=e.toString(); loading=false; });}
   }
 
@@ -194,10 +203,17 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
         const ButtonSegment(value:'RAW',label:Text('SHADOW RAW')),
         const ButtonSegment(value:'LIVE-MIRROR',label:Text('SHADOW LIVE')),
       ],selected:{shadowMode},onSelectionChanged:(v){setState(()=>shadowMode=v.first);load();}),
-      for(final x in rowsFor(symbol,strategy).take(20))ListTile(dense:true,contentPadding:EdgeInsets.zero,
-        title:Text(x['symbol'].toString()+' · '+x['side'].toString()+' · '+x['status'].toString()),
-        subtitle:Text(x['close_time'].toString()),
-        trailing:Text(f(x['net_r'])+'R',style:TextStyle(color:rColor(n(x['net_r'])),fontWeight:FontWeight.w800))),
+      if(shadowMode=='RAW')
+        for(final x in rawSignals.where((x)=>x['symbol']==symbol&&x['strategy']==strategy).take(20))
+          ListTile(dense:true,contentPadding:EdgeInsets.zero,
+            title:Text(x['symbol'].toString()+' · '+x['side'].toString()+' · '+x['status'].toString()),
+            subtitle:Text(x['signal_time'].toString()+' · score '+f(x['score'])+' · entry '+f(x['entry'])),
+            trailing:Text('SL '+f(x['sl']),style:const TextStyle(color:Palette.muted,fontSize:10))),
+      if(shadowMode=='LIVE-MIRROR')
+        for(final x in rowsFor(symbol,strategy).take(20))ListTile(dense:true,contentPadding:EdgeInsets.zero,
+          title:Text(x['symbol'].toString()+' · '+x['side'].toString()+' · '+x['status'].toString()),
+          subtitle:Text(x['close_time'].toString()),
+          trailing:Text(f(x['net_r'])+'R',style:TextStyle(color:rColor(n(x['net_r'])),fontWeight:FontWeight.w800))),
     ]);
   }
 
@@ -245,8 +261,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
     final keys=monthly.keys.toList()..sort();
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SectionTitle(AppLanguage.text('HISTORIQUE · PERFORMANCES','HISTORY · PERFORMANCE')),
-      Row(children:[Expanded(child:select(AppLanguage.text('Période','Period'),months,[3,6,12,24],(v){if(v!=null){setState(()=>months=v);load();}},(v)=>v.toString()+' '+AppLanguage.text('mois','months'))),
-        const SizedBox(width:8),Expanded(child:select('Shadow',shadowMode,['LIVE-MIRROR','RAW'],(v){if(v!=null){setState(()=>shadowMode=v);load();}},(v)=>v))]),
+      select(AppLanguage.text('Période','Period'),months,[3,6,12,24],(v){if(v!=null){setState(()=>months=v);load();}},(v)=>v.toString()+' '+AppLanguage.text('mois','months')),
       const SizedBox(height:8),
       Row(children:[
         Expanded(child:OutlinedButton(onPressed:sending?null:()=>send('HISTORY_LOAD',payload:{'days':months*30}),child:Text(AppLanguage.text('Charger l’historique','Load history')))),
