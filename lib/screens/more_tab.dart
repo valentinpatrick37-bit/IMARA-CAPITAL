@@ -8,6 +8,7 @@ import '../widgets.dart';
 import 'import_screen.dart';
 import 'notif_settings.dart';
 import 'strategy_center.dart';
+import 'strategy_lab_mobile.dart';
 
 class MoreTab extends StatelessWidget {
   const MoreTab({super.key});
@@ -62,7 +63,9 @@ class MoreTab extends StatelessWidget {
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExecutionSettingsScreen()))),
         tile(Icons.notifications_active_outlined, 'Notifications de trades', 'Son, vibration, ON/OFF',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifSettingsScreen()))),
-        tile(Icons.auto_graph, 'Optimiseur & Gouverneur', 'Paramètres proposés, états AUTO / ON / OFF',
+        tile(Icons.auto_graph, 'STRAT & HISTORIQUE', 'Score What-If, optimisation Python, Governor et historique 3/6/12/24 mois',
+            () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StrategyLabMobileScreen()))),
+        tile(Icons.rule_folder_outlined, 'Gouverneur avancé', 'États, propositions et journal des décisions',
             () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StrategyCenterScreen()))),
         tile(Icons.logout, 'Se déconnecter', 'Fermer la session', () async {
           await Notifier.instance.stop();
