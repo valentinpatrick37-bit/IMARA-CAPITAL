@@ -3495,7 +3495,8 @@ class Bot:
                     if repr(v) == repr(best[k]): continue
                     cand = dict(best); cand[k] = v
                     tr, te = run(cand); evals += 1
-                    o = objective(tr, min_train)                    tested.append(dict(param=k, value=v, train_trades=tr["closed"], train_net=tr["net"],
+                    o = objective(tr, min_train)
+                    tested.append(dict(param=k, value=v, train_trades=tr["closed"], train_net=tr["net"],
                                        test_trades=te["closed"], test_net=te["net"], objective=o))
                     if o > best_obj + 1e-9:
                         best, b_tr, b_te, best_obj = cand, tr, te, o; improved = True
