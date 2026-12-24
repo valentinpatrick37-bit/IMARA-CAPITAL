@@ -127,6 +127,9 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       if(result['params_used'] is Map && (result['params_used'] as Map).isNotEmpty)
         Text(AppLanguage.text('Paramètres utilisés : ','Parameters used: ')+(result['params_used'] as Map).entries.map((e)=>e.key+'='+e.value.toString()).join(' · '),
           style:const TextStyle(color:Palette.muted,fontSize:10)),
+      if(result['overrides'] is Map && (result['overrides'] as Map).isNotEmpty)
+        Text(AppLanguage.text('Overrides paire/stratégie : ','Pair/strategy overrides: ')+(result['overrides'] as Map).entries.map((e)=>e.key+'='+e.value.toString()).join(' · '),
+          style:const TextStyle(color:Palette.muted,fontSize:10)),
       if(status=='completed'&&action=='SCORE_WHATIF'&&result['results'] is List)
         for(final x in (result['results'] as List).whereType<Map>().take(10))_scoreLine(Map<String,dynamic>.from(x),j['symbol'].toString(),j['strategy'].toString()),
       if(status=='completed'&&action=='PARAM_WHATIF'&&result['best'] is Map)
@@ -175,6 +178,9 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
         Expanded(child:FilledButton(onPressed:sending?null:()=>send('PARAM_WHATIF',payload:{'passes':2,'train_frac':0.70,'min_train':20,'min_test':8,'max_evals':150}),
           child:Text(AppLanguage.text('Optimiser tous les paramètres','Optimize all parameters')))),
       ]),
+      const SizedBox(height:6),
+      SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:sending?null:()=>send('GET_PARAMS'),
+        icon:const Icon(Icons.visibility_outlined),label:Text(AppLanguage.text('Voir les paramètres utilisés','View active parameters')))),
       const SizedBox(height:5),
       Text(AppLanguage.text('Calculs exécutés par le bot Python connecté au compte MT5. Aucun paramètre n’est appliqué automatiquement.','Calculations run on the Python bot connected to the MT5 account. No parameter is applied automatically.'),
         style:const TextStyle(color:Palette.muted,fontSize:11)),
@@ -197,7 +203,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
         ]),
       ])),
       const SizedBox(height:10),SectionTitle(AppLanguage.text('Commandes récentes','Recent jobs')),
-      for(final j in jobs.where((x)=>['SCORE_WHATIF','PARAM_WHATIF','APPLY_PARAMS'].contains(x['action'])).take(6))jobCard(j),
+      for(final j in jobs.where((x)=>['SCORE_WHATIF','PARAM_WHATIF','APPLY_PARAMS','GET_PARAMS'].contains(x['action'])).take(6))jobCard(j),
       const SizedBox(height:10),SectionTitle(AppLanguage.text('Shadow RAW / LIVE','Shadow RAW / LIVE')),
       SegmentedButton<String>(showSelectedIcon:false,segments:[
         const ButtonSegment(value:'RAW',label:Text('SHADOW RAW')),
