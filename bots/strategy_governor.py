@@ -43,28 +43,39 @@ def _closed(rows):
             for row in _closed_records(rows)]
 
 def _metrics(rows):
-    values = [r for _, r in _closed(rows)]
-    eq = peak = dd = 0.0
-    wins = gross_win = gross_loss = 0
+    records = _closed_records(rows)
+    values = [float(row.get("R", 0.0)) for row in records]
+    # Keep actual net R (including small BE costs) in expectancy and drawdown,
+    # but never classify a BE as a win or a loss for WR / losing-streak logic.
+    decisive = [row for row in records if int(row.get("stat", 0) or 0) in (-1, 1)]
+    wins = sum(1 for row in decisive if int(row.get("stat", 0) or 0) == 1)
+    losses = sum(1 for row in decisive if int(row.get("stat", 0) or 0) == -1)
+    eq = peak = dd = gross_win = gross_loss = 0.0
     for value in values:
         eq += value
         peak = max(peak, eq)
         dd = max(dd, peak - eq)
-        if value > 0:
-            wins += 1
-            gross_win += value
-        elif value < 0:
-            gross_loss += abs(value)
+    for row in decisive:
+        value = float(row.get("R", 0.0))
+        if int(row.get("stat", 0) or 0) == 1:
+            gross_win += max(0.0, value)
+        elif int(row.get("stat", 0) or 0) == -1:
+            gross_loss += abs(min(0.0, value))
+    outcome_values = [1.0 if int(row.get("stat", 0) or 0) == 1 else -1.0
+                      for row in decisive]
     n = len(values)
+    decisive_n = len(decisive)
     return {
         "trades": n,
+        "decisive_trades": decisive_n,
+        "breakeven_trades": n - decisive_n,
         "net_r": round(sum(values), 4),
         "expectancy_r": round(sum(values) / n, 4) if n else 0.0,
         "max_dd_r": round(dd, 4),
         "profit_factor": round(gross_win / gross_loss, 4) if gross_loss else (99.0 if gross_win else 0.0),
-        "win_rate": round(wins / n, 4) if n else 0.0,
-        "loss_streak": _max_loss_streak(values),
-        "loss_streak_99": _loss_streak_99(values[-25:]),
+        "win_rate": round(wins / decisive_n, 4) if decisive_n else 0.0,
+        "loss_streak": _max_loss_streak(outcome_values),
+        "loss_streak_99": _loss_streak_99([float(row.get("R", 0.0)) for row in decisive][-25:]),
     }
 
 def _max_loss_streak(values):
@@ -170,10 +181,17 @@ class StrategyGovernor:
         st.last_evaluated_key = latest_key
         if st.manual_mode != "AUTO":
             return st, None
-        recent12 = [r for _, r in closed[-12:]]
-        recent25_rows = closed[-25:]
+        # Governor transitions are based on decisive closed trades only.
+        # BE rows remain in net expectancy / drawdown, but cannot create a
+        # false win-rate improvement or an artificial losing streak.
+        decisive_records = [row for row in records if int(row.get("stat", 0) or 0) in (-1, 1)]
+        recent12_rows = decisive_records[-12:]
+        recent25_records = decisive_records[-25:]
+        recent12 = [float(row.get("R", 0.0)) for row in recent12_rows]
+        recent25_rows = [(int(row.get("close") or row.get("open") or 0), float(row.get("R", 0.0)))
+                         for row in recent25_records]
         recent25 = [r for _, r in recent25_rows]
-        recent25_metrics = _metrics([{"stat": 1 if r > 0 else -1, "R": r, "open": t, "close": t} for t, r in recent25_rows])
+        recent25_metrics = _metrics(recent25_records)
         streak99_12 = _loss_streak_99(recent12)
         streak99_25 = _loss_streak_99(recent25)
         # One-sided CUSUM against a modest +0.10R reference expectancy.
