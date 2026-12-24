@@ -171,7 +171,13 @@ class StrategyGovernor:
         st = self.get(symbol, strategy)
         records = _closed_records(rows)
         latest_key = _trade_key(records[-1]) if records else ""
-        if not latest_key or latest_key == st.last_evaluated_key:
+        if not latest_key:
+            return st, None
+        if latest_key == st.last_evaluated_key:
+            # Refresh diagnostics after a code upgrade even when no new trade
+            # arrived. Do not trigger a state transition without a new close.
+            st.metrics = _metrics(rows)
+            st.last_evaluated_count = st.metrics["trades"]
             return st, None
         closed = [(int(row.get("close") or row.get("open") or 0), float(row.get("R", 0.0))) for row in records]
         metrics = _metrics(rows)
