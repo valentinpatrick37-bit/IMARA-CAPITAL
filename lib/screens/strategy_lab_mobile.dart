@@ -37,7 +37,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       final a=await Repo.accounts();
       final eligible=a.where((x)=>x['mt5_login']!=null&&x['mt5_server']!=null).toList();
       final selected=accountId??(eligible.isEmpty?null:eligible.first['id'].toString());
-      if(selected==null){if(mounted)setState(()=>{accounts=eligible,loading=false});return;}
+      if(selected==null){if(mounted)setState(() { accounts=eligible; loading=false; });return;}
       final since=DateTime.now().toUtc().subtract(Duration(days:months*31)).toIso8601String();
       final r=await Future.wait<dynamic>([
         Repo.sb.from('strategy_states').select().eq('account_id',selected).order('symbol'),
@@ -47,10 +47,10 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
           .eq('account_id',selected).eq('mode',shadowMode).gte('close_time',since).order('close_time',ascending:false).limit(5000),
       ]);
       if(!mounted)return;
-      setState(()=>{accounts=eligible,accountId=selected,states=List<Map<String,dynamic>>.from(r[0] as List),
-        proposals=List<Map<String,dynamic>>.from(r[1] as List),jobs=List<Map<String,dynamic>>.from(r[2] as List),
-        shadow=List<Map<String,dynamic>>.from(r[3] as List),loading=false,error=null});
-    }catch(e){if(mounted)setState(()=>{error=e.toString(),loading=false});}
+      setState(() { accounts=eligible; accountId=selected; states=List<Map<String,dynamic>>.from(r[0] as List);
+        proposals=List<Map<String,dynamic>>.from(r[1] as List); jobs=List<Map<String,dynamic>>.from(r[2] as List);
+        shadow=List<Map<String,dynamic>>.from(r[3] as List); loading=false; error=null; });
+    }catch(e){if(mounted)setState(() { error=e.toString(); loading=false; });}
   }
 
   Future<void> send(String action,{Map<String,dynamic> payload=const {},Map<String,dynamic>? params,String? pair,String? stratKey}) async {
