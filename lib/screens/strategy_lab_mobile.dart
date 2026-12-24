@@ -224,6 +224,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
     final overall=result['overall'] is Map?Map<String,dynamic>.from(result['overall']):<String,dynamic>{};
     final monthly=result['monthly'] is List?result['monthly'] as List:[];
     final recent=result['recent_trades'] is List?result['recent_trades'] as List:[];
+    final rolling=result['rolling_metrics'] is Map?Map<String,dynamic>.from(result['rolling_metrics']):<String,dynamic>{};
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SectionTitle(AppLanguage.text('Dernier recalcul Python · données MT5','Latest Python recalculation · MT5 data')),
       Panel(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -234,6 +235,21 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
         if(result['errors'] is List&&(result['errors'] as List).isNotEmpty)
           Text((result['errors'] as List).join(' | '),style:const TextStyle(color:Palette.amber,fontSize:10)),
       ])),
+      if(rolling.isNotEmpty)...[
+        SectionTitle(AppLanguage.text('Governor Python · glissant 3 / 6 / 12 mois','Python governor · rolling 3 / 6 / 12 months')),
+        for(final entry in rolling.entries)Builder(builder:(context){
+          final periods=entry.value is Map?Map<String,dynamic>.from(entry.value):<String,dynamic>{};
+          final parts=entry.key.split('|');
+          return Panel(padding:const EdgeInsets.all(9),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(parts.first+' · '+strat(parts.length>1?parts[1]:''),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:11)),
+            Row(children:[for(final period in ['3','6','12'])Expanded(child:Builder(builder:(context){
+              final m=periods[period] is Map?Map<String,dynamic>.from(periods[period]):<String,dynamic>{};
+              return Text(period+'M '+(m['n']??0).toString()+' · '+f(m['net'])+'R',
+                style:TextStyle(fontSize:10,color:rColor(n(m['net']))));
+            }))]),
+          ]));
+        }),
+      ],
       if(monthly.isNotEmpty)...[
         SectionTitle(AppLanguage.text('Heatmap recalculée par Python','Python recalculated heatmap')),
         for(final row in monthly.whereType<Map>())ListTile(dense:true,contentPadding:EdgeInsets.zero,
@@ -253,6 +269,15 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
 
   Widget historyTab(){
     final all=rowsFor(null,null,period:months);final m=metrics(all);
+    final historyJobs=jobs.where((j)=>j['action'].toString().startsWith('HISTORY_')&&j['status']=='completed').toList();
+    final pyResult=historyJobs.isEmpty?null:(historyJobs.first['result'] is Map?Map<String,dynamic>.from(historyJobs.first['result']):null);
+    final pyOverall=pyResult!=null&&pyResult['overall'] is Map?Map<String,dynamic>.from(pyResult['overall']):<String,dynamic>{};
+    final displayNet=pyResult==null?n(m['net']):n(pyOverall['net']);
+    final displayTrades=pyResult==null?m['trades']:pyOverall['n'];
+    final displayWr=pyResult==null?n(m['wr']):n(pyOverall['wr']);
+    final displayPf=pyResult==null?m['pf']:pyOverall['pf'];
+    final displayDd=pyResult==null?n(m['dd']):n(pyOverall['dd']);
+    final displayRecovery=pyResult==null?n(m['recovery']):pyOverall['recov'];
     final grouped=<String,List<Map<String,dynamic>>>{};
     for(final x in all){final k=x['symbol'].toString()+'|'+x['strategy'].toString();grouped.putIfAbsent(k,()=>[]).add(x);}
     final monthly=<String,double>{};
@@ -272,10 +297,10 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       Text(AppLanguage.text('Python rejoue les données MT5. Les statistiques affichées sont calculées sur les trades fantômes synchronisés du mode choisi.','Python replays MT5 data. Displayed statistics use synchronized shadow trades in the selected mode.'),
         style:const TextStyle(color:Palette.muted,fontSize:11)),
       const SizedBox(height:12),SectionTitle(AppLanguage.text('Statistiques globales','Global statistics')),
-      Row(children:[_metric('NET R',n(m['net']).toStringAsFixed(2)+'R',rColor(n(m['net']))),const SizedBox(width:5),
-        _metric('TRADES',m['trades'].toString()),const SizedBox(width:5),_metric('WIN RATE',n(m['wr']).toStringAsFixed(1)+'%')]),
-      const SizedBox(height:5),Row(children:[_metric('PROFIT FACTOR',m['pf']==double.infinity?'∞':n(m['pf']).toStringAsFixed(2)),
-        const SizedBox(width:5),_metric('MAX DD R',n(m['dd']).toStringAsFixed(2)+'R'),const SizedBox(width:5),_metric('RECOVERY',n(m['recovery']).toStringAsFixed(2))]),
+      Row(children:[_metric('NET R',displayNet.toStringAsFixed(2)+'R',rColor(displayNet)),const SizedBox(width:5),
+        _metric('TRADES',displayTrades.toString()),const SizedBox(width:5),_metric('WIN RATE',displayWr.toStringAsFixed(1)+'%')]),
+      const SizedBox(height:5),Row(children:[_metric('PROFIT FACTOR',displayPf==double.infinity?'∞':n(displayPf).toStringAsFixed(2)),
+        const SizedBox(width:5),_metric('MAX DD R',displayDd.toStringAsFixed(2)+'R'),const SizedBox(width:5),_metric('RECOVERY',displayRecovery==null?'—':n(displayRecovery).toStringAsFixed(2))]),
       const SizedBox(height:12),_pythonHistoryPanel(),
       const SizedBox(height:12),SectionTitle(AppLanguage.text('Governor · glissant 3 / 6 / 12 mois','Governor · rolling 3 / 6 / 12 months')),
       for(final e in grouped.entries)_rolling(e.key,e.value),
