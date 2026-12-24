@@ -48,7 +48,7 @@ jobs:
           python -m pip install -r bots/requirements-ci.txt
           python -m pip install certifi
           python -m py_compile bots/imara_bot_remote_switches_fixed.py bots/imara_bot_the5ers_account_guard.py bots/test_riskguard.py fonda_engine_v1_3_0.py
-          python -m py_compile bots/strategy_governor.py bots/strategy_optimizer.py
+          python -m py_compile bots/strategy_governor.py bots/strategy_optimizer.py bots/imara_bot_strategy_lab_score_v11.py
           python -m unittest bots.tests.test_strategy_governor_optimizer -v
           IMARA_BOT_FILE="$PWD/bots/imara_bot_remote_switches_fixed.py" python bots/test_riskguard.py
           IMARA_BOT_FILE="$PWD/bots/imara_bot_the5ers_account_guard.py" python bots/test_riskguard.py
