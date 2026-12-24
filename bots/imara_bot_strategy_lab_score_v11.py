@@ -2496,7 +2496,8 @@ class Bot:
             names = [str(getattr(x, "name", "")) for x in broker_symbols]
             for base in sorted(rules):
                 base = str(base).upper()
-                if base not in allowed or base in s.pair_engine_attempts: continue                if any(name.upper().startswith(base) for name in s.engines): 
+                if base not in allowed or base in s.pair_engine_attempts: continue
+                if any(name.upper().startswith(base) for name in s.engines):
                     s.pair_engine_attempts.add(base); continue
                 exact = [name for name in names if name.upper() == base]
                 candidates = exact or [name for name in names if name.upper().startswith(base)]
