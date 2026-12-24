@@ -2996,7 +2996,8 @@ class Bot:
         except Exception as ex:
             s.log("Lecture controles/parametres strategie: %s"%str(ex)[:140])
 
-    # ---------- Optimiseur MT5 : historique natif, sans CSV ----------    def optimizer_start(s):
+    # ---------- Optimiseur MT5 : historique natif, sans CSV ----------
+    def optimizer_start(s):
         if not s.C.optimizer_on or s.optimizer_busy or mt5 is None: return
         if s.optimizer_thread and s.optimizer_thread.is_alive(): return
         refresh_seconds=max(1,int(s.C.optimizer_refresh_days))*86400
