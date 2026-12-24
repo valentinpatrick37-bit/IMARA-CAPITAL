@@ -43,13 +43,20 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
         Repo.sb.from('strategy_states').select().eq('account_id',selected).order('symbol'),
         Repo.sb.from('strategy_optimizer_proposals').select().eq('account_id',selected).order('created_at',ascending:false).limit(30),
         Repo.sb.from('strategy_lab_jobs').select().eq('account_id',selected).order('requested_at',ascending:false).limit(20),
-        Repo.sb.from('strategy_shadow_trades').select('symbol,strategy,side,status,net_r,close_time,mode,broker')
-          .eq('account_id',selected).eq('mode',shadowMode).gte('close_time',since).order('close_time',ascending:false).limit(5000),
       ]);
+      final shadowRows=<Map<String,dynamic>>[];
+      for(var offset=0;offset<5000;offset+=1000){
+        final page=await Repo.sb.from('strategy_shadow_trades')
+          .select('symbol,strategy,side,status,net_r,close_time,mode,broker')
+          .eq('account_id',selected).eq('mode',shadowMode).gte('close_time',since)
+          .order('close_time',ascending:false).range(offset,offset+999);
+        shadowRows.addAll(List<Map<String,dynamic>>.from(page));
+        if(page.length<1000)break;
+      }
       if(!mounted)return;
       setState(() { accounts=eligible; accountId=selected; states=List<Map<String,dynamic>>.from(r[0] as List);
         proposals=List<Map<String,dynamic>>.from(r[1] as List); jobs=List<Map<String,dynamic>>.from(r[2] as List);
-        shadow=List<Map<String,dynamic>>.from(r[3] as List); loading=false; error=null; });
+        shadow=shadowRows; loading=false; error=null; });
     }catch(e){if(mounted)setState(() { error=e.toString(); loading=false; });}
   }
 
