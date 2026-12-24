@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../app_language.dart';
@@ -31,35 +32,64 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
   double n(dynamic v)=>v is num?v.toDouble():double.tryParse(v.toString())??0;
   String f(dynamic v)=>v is num?v.toStringAsFixed(2):'—';
 
+  Future<T> _withNetworkRetry<T>(Future<T> Function() operation) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await operation().timeout(const Duration(seconds: 18));
+      } on SocketException catch (e) {
+        lastError = e;
+      } on TimeoutException catch (e) {
+        lastError = e;
+      }
+      if (attempt < 2) {
+        await Future<void>.delayed(Duration(seconds: attempt + 1));
+      }
+    }
+    throw lastError ?? Exception('Connexion réseau indisponible.');
+  }
+
+  String _friendlyNetworkError(Object e) {
+    final raw = e.toString();
+    if (e is SocketException || raw.contains('Failed host lookup') ||
+        raw.contains('No address associated with hostname')) {
+      return AppLanguage.text(
+        'Supabase est momentanément inaccessible depuis le téléphone (DNS/réseau). Vérifie la connexion Internet ou le DNS privé, puis réessaie. Les dernières données restent affichées.',
+        'Supabase is temporarily unreachable from this phone (DNS/network). Check the Internet connection or Private DNS, then retry. The last available data remains visible.',
+      );
+    }
+    return raw;
+  }
+
   Future<void> load({bool silent=false}) async {
     if(!mounted||(silent&&loading))return;
     if(!silent)setState(()=>loading=true);
     try{
-      final a=await Repo.accounts();
+      final a=await _withNetworkRetry(Repo.accounts);
       final eligible=a.where((x)=>x['mt5_login']!=null&&x['mt5_server']!=null).toList();
       final selected=accountId??(eligible.isEmpty?null:eligible.first['id'].toString());
       if(selected==null){if(mounted)setState(() { accounts=eligible; loading=false; });return;}
       final since=DateTime.now().toUtc().subtract(Duration(days:months*31)).toIso8601String();
-      final r=await Future.wait<dynamic>([
+      final r=await _withNetworkRetry(() => Future.wait<dynamic>([
         Repo.sb.from('strategy_states').select().eq('account_id',selected).order('symbol'),
         Repo.sb.from('strategy_optimizer_proposals').select().eq('account_id',selected).order('created_at',ascending:false).limit(30),
         Repo.sb.from('strategy_lab_jobs').select().eq('account_id',selected).order('requested_at',ascending:false).limit(20),
-      ]);
+      ]));
       final shadowRows=<Map<String,dynamic>>[];
       for(var offset=0;offset<5000;offset+=1000){
-        final page=await Repo.sb.from('strategy_shadow_trades')
+        final page=await _withNetworkRetry(() => Repo.sb.from('strategy_shadow_trades')
           .select('symbol,strategy,side,status,net_r,close_time,mode,broker')
           .eq('account_id',selected).eq('mode','LIVE-MIRROR').gte('close_time',since)
-          .order('close_time',ascending:false).range(offset,offset+999);
+          .order('close_time',ascending:false).range(offset,offset+999));
         shadowRows.addAll(List<Map<String,dynamic>>.from(page));
         if(page.length<1000)break;
       }
       final rawRows=<Map<String,dynamic>>[];
       for(var offset=0;offset<3000;offset+=1000){
-        final page=await Repo.sb.from('strategy_shadow_signals')
+        final page=await _withNetworkRetry(() => Repo.sb.from('strategy_shadow_signals')
           .select('symbol,strategy,side,status,signal_time,entry,sl,tp,score,rr')
           .eq('account_id',selected).gte('signal_time',since)
-          .order('signal_time',ascending:false).range(offset,offset+999);
+          .order('signal_time',ascending:false).range(offset,offset+999));
         rawRows.addAll(List<Map<String,dynamic>>.from(page));
         if(page.length<1000)break;
       }
@@ -67,7 +97,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       setState(() { accounts=eligible; accountId=selected; states=List<Map<String,dynamic>>.from(r[0] as List);
         proposals=List<Map<String,dynamic>>.from(r[1] as List); jobs=List<Map<String,dynamic>>.from(r[2] as List);
         shadow=shadowRows; rawSignals=rawRows; loading=false; error=null; });
-    }catch(e){if(mounted)setState(() { error=e.toString(); loading=false; });}
+    }catch(e){if(mounted)setState(() { error=_friendlyNetworkError(e); loading=false; });}
   }
 
   Future<void> send(String action,{Map<String,dynamic> payload=const {},Map<String,dynamic>? params,String? pair,String? stratKey}) async {
@@ -384,15 +414,22 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
 
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:Text(AppLanguage.text('Strategy Lab & Historique','Strategy Lab & History')),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),
-    body:loading?const LoadingBox():error!=null?ErrorBox(message:error!,onRetry:load):accounts.isEmpty
-      ?Center(child:Text(AppLanguage.text('Ajoute un compte MT5 dans IMARA.','Add an MT5 account in IMARA.')))
-      :RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,30),children:[
-        select<String>(AppLanguage.text('Compte MT5','MT5 account'),accountId!,accounts.map((x)=>x['id'].toString()).toList(),
-          (v){if(v!=null){setState(()=>accountId=v);load();}},(v){final a=accounts.firstWhere((x)=>x['id'].toString()==v);return a['name'].toString()+' · '+(a['broker']??a['mt5_server']).toString();}),
-        const SizedBox(height:12),
-        SegmentedButton<int>(showSelectedIcon:false,segments:[ButtonSegment(value:0,label:Text('STRAT')),ButtonSegment(value:1,label:Text('HISTORIQUE'))],
-          selected:{section},onSelectionChanged:(v)=>setState(()=>section=v.first)),
-        const SizedBox(height:12),if(section==0)stratTab()else historyTab(),
-      ])),
+    body:loading&&accounts.isEmpty?const LoadingBox():error!=null&&accounts.isEmpty
+      ?ErrorBox(message:error!,onRetry:load)
+      :accounts.isEmpty
+        ?Center(child:Text(AppLanguage.text('Ajoute un compte MT5 dans IMARA.','Add an MT5 account in IMARA.')))
+        :RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,30),children:[
+          if(error!=null)Panel(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Icon(Icons.wifi_off,color:Palette.amber,size:20),const SizedBox(width:9),
+            Expanded(child:Text(error!,style:const TextStyle(color:Palette.amber,fontSize:11))),
+            IconButton(tooltip:AppLanguage.text('Réessayer','Retry'),onPressed:loading?null:load,icon:const Icon(Icons.refresh)),
+          ])),
+          select<String>(AppLanguage.text('Compte MT5','MT5 account'),accountId!,accounts.map((x)=>x['id'].toString()).toList(),
+            (v){if(v!=null){setState(()=>accountId=v);load();}},(v){final a=accounts.firstWhere((x)=>x['id'].toString()==v);return a['name'].toString()+' · '+(a['broker']??a['mt5_server']).toString();}),
+          const SizedBox(height:12),
+          SegmentedButton<int>(showSelectedIcon:false,segments:[ButtonSegment(value:0,label:Text('STRAT')),ButtonSegment(value:1,label:Text('HISTORIQUE'))],
+            selected:{section},onSelectionChanged:(v)=>setState(()=>section=v.first)),
+          const SizedBox(height:12),if(section==0)stratTab()else historyTab(),
+        ])),
   );
 }
