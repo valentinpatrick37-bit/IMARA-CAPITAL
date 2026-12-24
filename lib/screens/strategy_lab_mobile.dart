@@ -20,6 +20,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
   String? accountId;
   String symbol='XAUUSD', strategy='ema', shadowMode='LIVE-MIRROR';
   int section=0, months=12;
+  bool showSeasonal=false;
   bool loading=true, sending=false;
   String? error;
   Timer? timer;
@@ -114,6 +115,9 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       if(status=='queued'||status=='running')...[
         const SizedBox(height:6),LinearProgressIndicator(value:status=='queued'?null:progress/100)],
       if(status=='failed')Text(j['error'].toString(),style:const TextStyle(color:Palette.red,fontSize:11)),
+      if(result['params_used'] is Map && (result['params_used'] as Map).isNotEmpty)
+        Text(AppLanguage.text('Paramètres utilisés : ','Parameters used: ')+(result['params_used'] as Map).entries.map((e)=>e.key+'='+e.value.toString()).join(' · '),
+          style:const TextStyle(color:Palette.muted,fontSize:10)),
       if(status=='completed'&&action=='SCORE_WHATIF'&&result['results'] is List)
         for(final x in (result['results'] as List).whereType<Map>().take(10))_scoreLine(Map<String,dynamic>.from(x),j['symbol'].toString(),j['strategy'].toString()),
       if(status=='completed'&&action=='PARAM_WHATIF'&&result['best'] is Map)
@@ -185,6 +189,15 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       ])),
       const SizedBox(height:10),SectionTitle(AppLanguage.text('Commandes récentes','Recent jobs')),
       for(final j in jobs.where((x)=>['SCORE_WHATIF','PARAM_WHATIF','APPLY_PARAMS'].contains(x['action'])).take(6))jobCard(j),
+      const SizedBox(height:10),SectionTitle(AppLanguage.text('Shadow RAW / LIVE','Shadow RAW / LIVE')),
+      SegmentedButton<String>(showSelectedIcon:false,segments:[
+        const ButtonSegment(value:'RAW',label:Text('SHADOW RAW')),
+        const ButtonSegment(value:'LIVE-MIRROR',label:Text('SHADOW LIVE')),
+      ],selected:{shadowMode},onSelectionChanged:(v){setState(()=>shadowMode=v.first);load();}),
+      for(final x in rowsFor(symbol,strategy).take(20))ListTile(dense:true,contentPadding:EdgeInsets.zero,
+        title:Text(x['symbol'].toString()+' · '+x['side'].toString()+' · '+x['status'].toString()),
+        subtitle:Text(x['close_time'].toString()),
+        trailing:Text(f(x['net_r'])+'R',style:TextStyle(color:rColor(n(x['net_r'])),fontWeight:FontWeight.w800))),
     ]);
   }
 
@@ -252,6 +265,11 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       const SizedBox(height:12),SectionTitle(AppLanguage.text('Governor · glissant 3 / 6 / 12 mois','Governor · rolling 3 / 6 / 12 months')),
       for(final e in grouped.entries)_rolling(e.key,e.value),
       const SizedBox(height:12),SectionTitle(AppLanguage.text('Heatmap mensuelle · Net R par paire × stratégie','Monthly heatmap · Net R by pair × strategy')),
+      OutlinedButton.icon(onPressed:()=>setState(()=>showSeasonal=!showSeasonal),
+        icon:const Icon(Icons.calendar_view_month),label:Text(AppLanguage.text('Governor saisonnier (indicatif)','Seasonal governor (indicative)'))),
+      if(showSeasonal)...[
+        for(final e in grouped.entries)_seasonal(e.key,e.value),
+      ],
       if(keys.isEmpty)Text(AppLanguage.text('Aucun trade sur la période.','No trades in this period.')),
       for(final e in grouped.entries)_heat(e.key,e.value,keys),
       const SizedBox(height:12),SectionTitle(AppLanguage.text('Trades fantômes récents','Recent shadow trades')),
@@ -280,6 +298,18 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       }))]),
     ]));
   }
+  Widget _seasonal(String key,List<Map<String,dynamic>> rows){
+    final byMonth=<int,List<Map<String,dynamic>>>{};
+    for(final x in rows){final d=DateTime.tryParse(x['close_time'].toString())?.toUtc();if(d!=null)byMonth.putIfAbsent(d.month,()=>[]).add(x);}
+    final p=key.split('|');
+    const names=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return Panel(padding:const EdgeInsets.all(9),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(p[0]+' · '+strat(p[1]),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:11)),
+      Wrap(spacing:8,runSpacing:4,children:[for(var m=1;m<=12;m++)Text(names[m-1]+' '+(byMonth.containsKey(m)?n(metrics(byMonth[m]!)['net']).toStringAsFixed(1)+'R':'—'),
+        style:TextStyle(fontSize:10,color:byMonth.containsKey(m)?rColor(n(metrics(byMonth[m]!)['net'])):Palette.muted))]),
+    ]));
+  }
+
   Widget _heat(String key,List<Map<String,dynamic>> rows,List<String> keys){
     final values=<String,double>{};
     for(final x in rows){final d=DateTime.tryParse(x['close_time'].toString())?.toUtc();if(d==null)continue;
