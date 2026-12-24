@@ -3408,9 +3408,12 @@ class Bot:
             sym = str(job.get("symbol","")).upper()
             strat = str(job.get("strategy",""))
             sid = next((k for k,v in STRATEGY_IDS.items() if v == strat), None)
-            if action in ("SCORE_WHATIF","PARAM_WHATIF","APPLY_PARAMS") and (not sym or sid is None):
+            if action in ("SCORE_WHATIF","PARAM_WHATIF","APPLY_PARAMS","GET_PARAMS") and (not sym or sid is None):
                 raise ValueError("Paire ou strategie invalide")
-            if action == "SCORE_WHATIF":
+            if action == "GET_PARAMS":
+                effective, overrides = s.lab_effective_params(sym,sid)
+                result = {"pair":sym,"strategy":strat,"params_used":effective,"overrides":overrides}
+            elif action == "SCORE_WHATIF":
                 s._lab_job_patch(job_id,{"progress":10})
                 effective, overrides = s.lab_effective_params(sym,sid)
                 thresholds = payload.get("thresholds")
