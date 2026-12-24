@@ -1996,7 +1996,8 @@ class RiskGuard:
             if "pair_rules" in p:
                 raw_pairs = p["pair_rules"]
                 if not isinstance(raw_pairs, dict): raise ValueError("pair_rules doit etre un objet")
-                normalized_pairs = {}                for pair, rule in raw_pairs.items():
+                normalized_pairs = {}
+                for pair, rule in raw_pairs.items():
                     pair_key = str(pair).upper().strip()
                     if pair_key not in RG_UNIVERSE: raise ValueError("pair_rules: instrument non autorise (%s)" % pair_key)
                     if not isinstance(rule, dict): raise ValueError("pair_rules[%s] doit etre un objet" % pair_key)
