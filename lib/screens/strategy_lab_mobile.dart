@@ -285,6 +285,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
   }
 
   Widget historyTab(){
+    final periodDays=months==3?90:months==6?183:months==12?365:730;
     final all=rowsFor(null,null,period:months);final m=metrics(all);
     final historyJobs=jobs.where((j)=>j['action'].toString().startsWith('HISTORY_')&&j['status']=='completed').toList();
     final pyResult=historyJobs.isEmpty?null:(historyJobs.first['result'] is Map?Map<String,dynamic>.from(historyJobs.first['result']):null);
@@ -306,7 +307,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
       select(AppLanguage.text('Période','Period'),months,[3,6,12,24],(v){if(v!=null){setState(()=>months=v);load();}},(v)=>v.toString()+' '+AppLanguage.text('mois','months')),
       const SizedBox(height:8),
       Row(children:[
-        Expanded(child:OutlinedButton(onPressed:sending?null:()=>send('HISTORY_LOAD',payload:{'days':months*30}),child:Text(AppLanguage.text('Charger l’historique','Load history')))),
+        Expanded(child:OutlinedButton(onPressed:sending?null:()=>send('HISTORY_LOAD',payload:{'days':periodDays}),child:Text(AppLanguage.text('Charger l’historique','Load history')))),
         const SizedBox(width:8),
         Expanded(child:FilledButton(onPressed:sending?null:()=>send('HISTORY_RECALCULATE',payload:{'days':months*30}),child:Text(AppLanguage.text('Recalculer','Recalculate')))),
       ]),
