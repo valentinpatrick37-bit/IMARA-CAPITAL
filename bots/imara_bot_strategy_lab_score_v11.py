@@ -3423,8 +3423,35 @@ class Bot:
                         "profit_factor":m.get("pf")})
                 all_rows = [r for rows in s.backtest_history.values() for r in rows
                             if int(r.get("stat",0) or 0)!=0]
+                recent_trades = []
+                rolling_metrics = {}
+                now_epoch = int(datetime.now(timezone.utc).timestamp())
+                for symbol in symbols:
+                    symbol_rows = s.backtest_history.get(symbol, [])
+                    for strategy_id, strategy_name in STRATEGY_IDS.items():
+                        subset = [trade for trade in symbol_rows if int(trade.get("strat",0) or 0)==strategy_id
+                                  and int(trade.get("stat",0) or 0)!=0]
+                        roll = {}
+                        for period in (3,6,12):
+                            cutoff = now_epoch - period*31*86400
+                            period_rows = [trade for trade in subset
+                                           if int(trade.get("close") or 0)>=cutoff]
+                            roll[str(period)] = s._lab_json_safe(stats(period_rows))
+                        rolling_metrics[symbol+"|"+strategy_name] = roll
+                        for trade in subset:
+                            close = int(trade.get("close") or 0)
+                            recent_trades.append({
+                                "symbol":symbol,"strategy":strategy_name,
+                                "side":"BUY" if int(trade.get("side",1))>0 else "SELL",
+                                "close_time":datetime.fromtimestamp(close,timezone.utc).isoformat() if close>0 else None,
+                                "status":"WIN" if float(trade.get("R",0.0))>0 else "LOSS" if float(trade.get("R",0.0))<0 else "BE",
+                                "net_r":float(trade.get("R",0.0)),
+                                "entry":trade.get("entry"),"sl":trade.get("sl"),"tp":trade.get("tp"),
+                                "score":trade.get("score")})
+                recent_trades.sort(key=lambda trade:trade.get("close_time") or "",reverse=True)
                 result = {"days":days,"symbols":symbols,"pair_metrics":pair_results,
-                          "strategy_metrics":grouped,"monthly":monthly_rows,
+                          "strategy_metrics":grouped,"rolling_metrics":rolling_metrics,
+                          "monthly":monthly_rows,"recent_trades":recent_trades[:300],
                           "overall":s._lab_json_safe(stats(all_rows)),"errors":errors,
                           "completed_pairs":len(pair_results)}
             elif action == "APPLY_PARAMS":
