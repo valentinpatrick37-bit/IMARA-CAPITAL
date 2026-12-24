@@ -2199,7 +2199,7 @@ class Bot:
         s.pair_engine_attempts = set()
         s.governor = StrategyGovernor(C.governor_watch_trades, C.governor_off_trades, C.governor_reactivate_trades, C.governor_probation_trades)
         s.strategy_params = {}; s.strategy_switches = {}; s.backtest_history = {}; s.optimizer_busy = False; s.lab_busy = False; s.optimizer_last_run = 0.0; s.optimizer_thread = None; s.optimizer_seen = set()
-        s.shadow_published = {}; s.shadow_live_seen = set(); s.strategy_control_poll_t = 0.0
+        s.shadow_published = {}; s.shadow_live_seen = set(); s.shadow_raw_published = {}; s.strategy_control_poll_t = 0.0
         s.strategy_lab_poll_t = 0.0; s.strategy_lab_job_busy = False; s.strategy_lab_job_thread = None
         s.running = False; s.started = False; s.thread = None; s.off = 0; s.off_t = 0; s.cur_open = {}; s.need_reset = False
         s.acct = None
@@ -2225,7 +2225,7 @@ class Bot:
     def load_state(s):
         try:
             if os.path.exists(STATE_FILE):
-                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk")); s.governor.load(d.get("governor", {})); s.strategy_params = d.get("strategy_params", {}) if isinstance(d.get("strategy_params"), dict) else {}; s.strategy_switches = d.get("strategy_switches", {}) if isinstance(d.get("strategy_switches"), dict) else {}; s.shadow_published = d.get("shadow_published", {}) if isinstance(d.get("shadow_published"), dict) else {}
+                d = json.load(open(STATE_FILE, encoding="utf-8")); s.live = d.get("live", {}); s.executed = set(d.get("executed", [])); s.risk.load(d.get("risk")); s.governor.load(d.get("governor", {})); s.strategy_params = d.get("strategy_params", {}) if isinstance(d.get("strategy_params"), dict) else {}; s.strategy_switches = d.get("strategy_switches", {}) if isinstance(d.get("strategy_switches"), dict) else {}; s.shadow_published = d.get("shadow_published", {}) if isinstance(d.get("shadow_published"), dict) else {}; s.shadow_raw_published = d.get("shadow_raw_published", {}) if isinstance(d.get("shadow_raw_published"), dict) else {}
                 s.shadow_live_seen = set(d.get("shadow_live_seen", []))
                 # Normalize the new pair -> strategy layout without deleting legacy
                 # pair-wide values. Existing state files remain readable.
@@ -2236,7 +2236,7 @@ class Bot:
             pass
     def save_state(s):
         try:
-            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump(), governor=s.governor.dump(), strategy_params=s.strategy_params, strategy_switches=s.strategy_switches, shadow_published=s.shadow_published, shadow_live_seen=list(s.shadow_live_seen)[-50000:]), open(STATE_FILE, "w", encoding="utf-8"))
+            json.dump(dict(live=s.live, executed=list(s.executed)[-500:], risk=s.risk.dump(), governor=s.governor.dump(), strategy_params=s.strategy_params, strategy_switches=s.strategy_switches, shadow_published=s.shadow_published, shadow_raw_published=s.shadow_raw_published, shadow_live_seen=list(s.shadow_live_seen)[-50000:]), open(STATE_FILE, "w", encoding="utf-8"))
         except Exception:
             pass
         try: s.rebuild_strategy_cfgs()
@@ -2880,7 +2880,7 @@ class Bot:
             net=float(r.get("R",0.0))
             payload.append({
                 "account_id":aid,"user_id":uid,"broker":broker,"symbol":sym,"strategy":strat,
-                "trade_key":trade_key(r),
+                "mode":"LIVE-MIRROR","trade_key":trade_key(r),
                 "open_time":datetime.fromtimestamp(int(r.get("open") or 0),timezone.utc).isoformat(),
                 "close_time":datetime.fromtimestamp(int(r.get("close") or 0),timezone.utc).isoformat(),
                 "side":"BUY" if int(r.get("side",1))>0 else "SELL",
@@ -2889,12 +2889,46 @@ class Bot:
                 "net_r":net,"score":r.get("score"),
                 "metadata":{"why":r.get("why"),"mfe":r.get("mfe"),"id":r.get("id")}
             })
-        requests.post(url+"/rest/v1/strategy_shadow_trades?on_conflict=account_id,symbol,strategy,trade_key",
+        requests.post(url+"/rest/v1/strategy_shadow_trades?on_conflict=account_id,symbol,strategy,mode,trade_key",
             json=payload,headers=dict(headers,Prefer="resolution=ignore-duplicates,return=minimal"),timeout=15).raise_for_status()
         s.shadow_published[scope]=trade_key(new_rows[-1])
         s.save_state()
 
+    def publish_shadow_raw(s, E):
+        if not bool(getattr(s.C,"shadow_raw_on",True)): return
+        cfg=s._sb_cfg()
+        if not cfg: return
+        url,key,uid,aid,headers=cfg
+        events=getattr(E,"signal_events",[]) or []
+        scope=str(E.sym)
+        last=str(s.shadow_raw_published.get(scope,""))
+        def event_key(event):
+            return "%020d|%s"%(int(event.get("time") or 0),str(event.get("event_id") or ""))
+        ordered=sorted((event for event in events if isinstance(event,dict)),key=event_key)
+        fresh=[event for event in ordered if event_key(event)>last]
+        if not last: fresh=fresh[-5000:]
+        if not fresh: return
+        payload=[]
+        for event in fresh:
+            sid=int(event.get("strategy",0) or 0)
+            strat=STRATEGY_IDS.get(sid)
+            if not strat: continue
+            payload.append({"account_id":aid,"user_id":uid,"symbol":str(event.get("symbol") or E.sym),
+                "strategy":strat,"signal_key":str(event.get("event_id") or event_key(event)),
+                "signal_time":datetime.fromtimestamp(int(event.get("time") or 0),timezone.utc).isoformat(),
+                "side":"BUY" if int(event.get("side",1))>0 else "SELL","entry":event.get("entry"),
+                "sl":event.get("sl"),"tp":event.get("tp"),"score":event.get("score"),"rr":event.get("rr"),
+                "status":str(event.get("status") or "ENGINE_SIGNAL_EMITTED"),"metadata":{"info":event.get("info",{}),
+                "sl_pips":event.get("sl_pips"),"cost_r":event.get("cost_r")}})
+        if payload:
+            requests.post(url+"/rest/v1/strategy_shadow_signals?on_conflict=account_id,signal_key",
+                json=payload,headers=dict(headers,Prefer="resolution=ignore-duplicates,return=minimal"),timeout=15).raise_for_status()
+            s.shadow_raw_published[scope]=event_key(fresh[-1])
+            s.save_state()
+
     def update_governor(s, E, bootstrap=False):
+        try: s.publish_shadow_raw(E)
+        except Exception as ex: s.log("Shadow RAW %s : %s"%(E.sym,str(ex)[:140]))
         rows=E.history_rows()
         # SHADOW LIVE: persist closed simulations produced by the current strategy
         # configuration. This path never calls order_send and is independent of MT5 execution.
