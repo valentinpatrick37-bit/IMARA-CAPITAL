@@ -1496,7 +1496,8 @@ class Engine:
                 l1 = calc_lots(risk * qf, C.accAEquity, C.accARisk, C.wk_iContractA, C.accALotStep, C.accAMinLot, C.accAMaxLot)
                 l2 = calc_lots(risk * qf, C.accBEquity, C.accBRisk, C.wk_iContractB, C.accBLotStep, C.accBMinLot, C.accBMaxLot)
                 w.inTrade = True; w.dir = sigDir; w.bar = s.bidx; w.tTime = t; w.entry = entry; w.sl = sl; w.sl0 = sl; w.risk = risk; w.lotsA = l1
-                w.tp = (entry + sigDir * C.wk_iTpR * risk) if C.wk_iTpR > 0 else None                w.mfe = 0.0; w.mae = 0.0; w.stage = 0; w.score = score
+                w.tp = (entry + sigDir * C.wk_iTpR * risk) if C.wk_iTpR > 0 else None
+                w.mfe = 0.0; w.mae = 0.0; w.stage = 0; w.score = score
                 info = dict(wick=wickA / rngA, body=bodyA / rngA, imp=bodyC / rngC, bias=bias, inS=inS, stopPips=stopPips, m15atr=s.m15atr[j])
                 return s.mk_sig(4, sigDir, t, c, sl, (c + sigDir * C.wk_iTpR * abs(c - sl)) if C.wk_iTpR > 0 else None,
                                 score, None, info, l1, l2)
