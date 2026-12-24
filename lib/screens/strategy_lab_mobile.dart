@@ -78,7 +78,7 @@ class _StrategyLabMobileScreenState extends State<StrategyLabMobileScreen> {
   Map<String,dynamic> metrics(List<Map<String,dynamic>> rows){
     final ordered=[...rows]..sort((a,b)=>a['close_time'].toString().compareTo(b['close_time'].toString()));
     var net=0.0,peak=0.0,dd=0.0,win=0,loss=0,be=0,gw=0.0,gl=0.0;
-    for(final x in ordered){final r=n(x['net_r']);net+=r;peak=math.max(peak,net);dd=math.max(dd,peak-net);
+    for(final x in ordered){final r=n(x['net_r']);net+=r;peak=math.max(peak,net).toDouble();dd=math.max(dd,peak-net).toDouble();
       if(r>0){win++;gw+=r;}else if(r<0){loss++;gl+=r.abs();}else{be++;}}
     final count=win+loss+be;
     return {'trades':count,'net':net,'dd':dd,'wr':count==0?0.0:win*100.0/count,
