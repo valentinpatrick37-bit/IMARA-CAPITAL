@@ -62,6 +62,19 @@ class GovernorTests(unittest.TestCase):
         state, _ = g.evaluate("XAUUSD", "ema", rows)
         self.assertNotEqual(state.last_evaluated_key, previous_key)
 
+    def test_breakeven_rows_do_not_trigger_governor_win_or_loss_streaks(self):
+        g = StrategyGovernor(min_watch_trades=12)
+        rows = []
+        for i in range(1, 13):
+            rows.append({"id": i, "stat": 2, "R": -0.02, "open": i, "close": i + 1})
+        state, event = g.evaluate("XAUUSD", "ema", rows)
+        self.assertEqual(state.state, "ACTIVE")
+        self.assertIsNone(event)
+        self.assertEqual(state.metrics["trades"], 12)
+        self.assertEqual(state.metrics["decisive_trades"], 0)
+        self.assertEqual(state.metrics["breakeven_trades"], 12)
+        self.assertEqual(state.metrics["win_rate"], 0.0)
+
     def test_metric_drawdown(self):
         m = metrics([
             {"stat": 1, "R": 2.0, "open": 1, "close": 2},
